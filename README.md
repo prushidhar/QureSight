@@ -148,21 +148,60 @@ QureSight/
 
 Each folder that needs deeper explanation has its own README — see the [documentation map](#documentation-map) below.
 
-## Getting Started
+## 🚀 Quick Start & Setup
 
-**Live Demo:** You can view the live deployment of the platform at [https://quresight.vercel.app](https://quresight.vercel.app).
+You can test QureSight immediately via our live cloud deployment or run it locally in under 3 minutes:
 
-New to this repo? Everything you need — prerequisites, account setup (including getting real quantum hardware access), running the frontend and backend, and verifying it all works — is in **[`SETUP.md`](./SETUP.md)**. It's written to be followed step by step with no prior context.
+> **Live Deployment (No Installation Needed):**  
+> • **Frontend Station:** [https://quresight.vercel.app](https://quresight.vercel.app)  
+> • **Backend API Docs (Swagger):** [https://quresight-backend.onrender.com/docs](https://quresight-backend.onrender.com/docs)
 
-Short version, once set up:
+---
 
+### Local Installation (Run in 3 Steps)
+
+#### 1. Clone the Repository
 ```bash
-# Backend
-cd Backend && source .venv/bin/activate && uvicorn app.main:app --reload
-
-# Frontend (separate terminal)
-cd Frontend && npm run dev
+git clone https://github.com/prushidhar/SIH26139.git
+cd SIH26139
 ```
+
+#### 2. Start the Python QML Backend
+```bash
+cd Backend
+
+# Create & activate virtual environment
+# Windows (PowerShell):
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+
+# Linux / macOS:
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Install dependencies & run API server
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+> Backend runs at `http://localhost:8000`. Interactive Swagger API docs are at `http://localhost:8000/docs`.
+
+#### 3. Start the Next.js Frontend (in a separate terminal)
+```bash
+cd Frontend
+npm install
+npm run dev
+```
+> Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+---
+
+### Hardware Configuration (Local Simulator vs Real QPU)
+* **Default Mode (Local CPU Simulator):** By default, all 7 pipelines run on local PennyLane statevector simulation with sub-200ms latency on standard dual-core laptops. No GPU, cryogenic hardware, or API tokens required.
+* **Optional Real IBM Quantum QPU Mode:** To dispatch jobs directly to 127-qubit IBM superconducting quantum processors (e.g., `ibm_brisbane`), provide your free token in `Backend/.env`:
+  ```env
+  IBM_QUANTUM_TOKEN=your_ibm_quantum_api_token
+  ```
+  Or pass it dynamically via the API request payload. Full details in [`SETUP.md`](./SETUP.md).
 
 ## Documentation Map
 
