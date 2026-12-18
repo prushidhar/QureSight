@@ -36,8 +36,10 @@ class Settings(BaseSettings):
     COOKIE_SAMESITE: str = "lax"
 
     # =========================================================
-    # GOOGLE OAUTH
+    # FIREBASE AUTHENTICATION & GOOGLE OAUTH
     # =========================================================
+
+    FIREBASE_PROJECT_ID: str = ""
 
     GOOGLE_CLIENT_ID: str = "903190452851-l6p03q6mo7vs5234cluhjs6enotpnamh.apps.googleusercontent.com"
     GOOGLE_CLIENT_SECRET: str = "quresight_dev_client_secret"

@@ -643,82 +643,54 @@ class AuthService:
         )
 
     # =========================================================
-    # GOOGLE OAUTH LOGIN WITH PERSISTENT 7-DAY SESSION
+    # FIREBASE & GOOGLE OAUTH LOGIN WITH PERSISTENT 7-DAY SESSION
     # =========================================================
 
     @staticmethod
-    async def google_login(
+    async def _upsert_external_user_and_session(
         db: AsyncSession,
-        credential: str,
+        email: str,
+        name: str | None,
+        picture: str | None,
+        auth_provider: str,
+        email_verified: bool = True,
         user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> AuthResponse:
-        import base64
-        import json
-
-        email = None
-        name = None
-        picture = None
-
-        # Attempt to verify with google-auth, or decode payload
-        try:
-            from google.auth.transport import requests
-            from google.oauth2 import id_token
-
-            id_info = id_token.verify_oauth2_token(
-                credential,
-                requests.Request(),
-                settings.GOOGLE_CLIENT_ID,
-                clock_skew_in_seconds=10,
-            )
-            email = id_info.get("email")
-            name = id_info.get("name")
-            picture = id_info.get("picture")
-        except Exception:
-            # Fallback decode JWT payload if direct verification network fails in local dev
-            try:
-                parts = credential.split(".")
-                if len(parts) >= 2:
-                    padding = "=" * (4 - len(parts[1]) % 4)
-                    payload_bytes = base64.urlsafe_b64decode(parts[1] + padding)
-                    payload = json.loads(payload_bytes.decode("utf-8"))
-                    email = payload.get("email")
-                    name = payload.get("name")
-                    picture = payload.get("picture")
-            except Exception as exc:
-                raise ValueError("Invalid Google credential") from exc
-
-        if not email:
-            raise ValueError("Google credential did not contain a valid email address.")
-
-        email = email.lower().strip()
-        user = await AuthService.get_user_by_email(db, email)
+        """Creates or updates a user authenticated via Firebase/Google and issues a 7-day session."""
+        clean_email = email.lower().strip()
+        user = await AuthService.get_user_by_email(db, clean_email)
         is_new_user = False
 
         if not user:
             is_new_user = True
-            username = (name or email.split("@")[0]).replace(" ", "_")
+            display_name = (name or clean_email.split("@")[0]).strip()
+            username = display_name.replace(" ", "_")
             user = User(
-                email=email,
+                email=clean_email,
                 username=username,
-                full_name=name or username,
+                full_name=display_name or username,
                 password_hash=None,
                 role="USER",
-                auth_provider="GOOGLE",
+                auth_provider=auth_provider,
                 profile_image_url=picture,
                 is_active=True,
-                is_email_verified=True,
+                is_email_verified=email_verified,
             )
             db.add(user)
             await db.commit()
             await db.refresh(user)
         else:
-            if not user.is_email_verified:
+            if not user.is_active:
+                raise ValueError("This account has been disabled. Please contact support.")
+            if email_verified and not user.is_email_verified:
                 user.is_email_verified = True
             if picture and not user.profile_image_url:
                 user.profile_image_url = picture
             if name and (not user.full_name or user.full_name == user.username):
-                user.full_name = name
+                user.full_name = name.strip()
+            if auth_provider and user.auth_provider == "LOCAL":
+                user.auth_provider = auth_provider
             await db.commit()
             await db.refresh(user)
 
@@ -736,6 +708,104 @@ class AuthService:
             user=AuthService.user_to_profile(user),
             isNewUser=is_new_user,
         )
+
+    @staticmethod
+    async def firebase_login(
+        db: AsyncSession,
+        id_token_str: str,
+        full_name: str | None = None,
+        user_agent: str | None = None,
+        ip_address: str | None = None,
+    ) -> AuthResponse:
+        """Verifies a Firebase Authentication ID token and issues a FastAPI 7-day session."""
+        project_id = (settings.FIREBASE_PROJECT_ID or "").strip()
+        if not project_id:
+            raise ValueError(
+                "Firebase authentication is not configured on the backend (FIREBASE_PROJECT_ID is missing)."
+            )
+
+        try:
+            from google.auth.transport import requests as google_requests
+            from google.oauth2 import id_token as google_id_token
+
+            id_info = await asyncio.to_thread(
+                google_id_token.verify_firebase_token,
+                id_token_str,
+                google_requests.Request(),
+                audience=project_id,
+                clock_skew_in_seconds=10,
+            )
+        except Exception as exc:
+            logger.warning(f"[FIREBASE AUTH] Token verification failed: {exc}")
+            raise ValueError("Invalid or expired Firebase authentication token.") from exc
+
+        email = id_info.get("email")
+        if not email:
+            raise ValueError("Firebase token did not contain a valid email address.")
+
+        firebase_meta = id_info.get("firebase") or {}
+        sign_in_provider = firebase_meta.get("sign_in_provider", "firebase")
+        auth_provider = "GOOGLE" if sign_in_provider == "google.com" else "FIREBASE"
+
+        resolved_name = id_info.get("name") or full_name
+        picture = id_info.get("picture")
+        # Email/password Firebase accounts can proceed immediately; Google accounts are pre-verified.
+        email_verified = bool(id_info.get("email_verified", True)) or sign_in_provider == "password"
+
+        return await AuthService._upsert_external_user_and_session(
+            db=db,
+            email=email,
+            name=resolved_name,
+            picture=picture,
+            auth_provider=auth_provider,
+            email_verified=email_verified,
+            user_agent=user_agent,
+            ip_address=ip_address,
+        )
+
+    @staticmethod
+    async def google_login(
+        db: AsyncSession,
+        credential: str,
+        user_agent: str | None = None,
+        ip_address: str | None = None,
+    ) -> AuthResponse:
+        """Verifies a Google OAuth ID token (or Firebase ID token fallback) and issues a 7-day session."""
+        from google.auth.transport import requests as google_requests
+        from google.oauth2 import id_token as google_id_token
+
+        try:
+            id_info = await asyncio.to_thread(
+                google_id_token.verify_oauth2_token,
+                credential,
+                google_requests.Request(),
+                settings.GOOGLE_CLIENT_ID,
+                clock_skew_in_seconds=10,
+            )
+            email = id_info.get("email")
+            if not email:
+                raise ValueError("Google credential did not contain a valid email address.")
+
+            return await AuthService._upsert_external_user_and_session(
+                db=db,
+                email=email,
+                name=id_info.get("name"),
+                picture=id_info.get("picture"),
+                auth_provider="GOOGLE",
+                email_verified=bool(id_info.get("email_verified", True)),
+                user_agent=user_agent,
+                ip_address=ip_address,
+            )
+        except Exception as google_exc:
+            if (settings.FIREBASE_PROJECT_ID or "").strip():
+                return await AuthService.firebase_login(
+                    db=db,
+                    id_token_str=credential,
+                    user_agent=user_agent,
+                    ip_address=ip_address,
+                )
+            logger.warning(f"[GOOGLE AUTH] Token verification failed: {google_exc}")
+            raise ValueError("Invalid or expired Google credential.") from google_exc
 
     # =========================================================
     # FORGOT & RESET PASSWORD (WITH ACTIVE SESSION REVOCATION)

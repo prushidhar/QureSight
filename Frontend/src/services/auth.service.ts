@@ -1,4 +1,16 @@
+import {
+  confirmPasswordReset,
+  createUserWithEmailAndPassword,
+  getRedirectResult,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import { apiClient, setTokens, setUserData, clearAuth, getRefreshToken, getAccessToken, initAuthSession } from '../lib/api';
+import { createGoogleAuthProvider, getFirebaseAuth, isFirebaseConfigured, mapFirebaseAuthError } from '../lib/firebase';
 import { isLiveRenderPlatform } from './backend-warmer.service';
 
 // ============================================================================
@@ -11,7 +23,7 @@ export interface UserProfile {
   email: string;
   fullName?: string | null;
   role: string;
-  authProvider: 'LOCAL' | 'GOOGLE';
+  authProvider: 'LOCAL' | 'GOOGLE' | 'FIREBASE';
   emailVerified: boolean;
   profileImageUrl: string | null;
   createdAt: string | null;
@@ -228,6 +240,180 @@ export class AuthService {
   }
 
   /**
+   * Exchange a Firebase ID token for a FastAPI 7-day sliding session.
+   */
+  static async exchangeFirebaseToken(
+    idToken: string,
+    fullName?: string,
+    retries = 2
+  ): Promise<AuthResponse> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        const response = await apiClient.post<AuthResponse>(
+          '/auth/firebase',
+          { idToken, ...(fullName ? { fullName } : {}) },
+          { timeout: 75000 }
+        );
+        const data = response.data;
+
+        setTokens(data.accessToken, data.refreshToken);
+        setUserData(data.user as unknown as Record<string, unknown>);
+
+        return data;
+      } catch (error) {
+        lastError = error;
+        const status = (error as { response?: { status?: number } })?.response?.status;
+        if (status && status >= 400 && status < 500) {
+          throw new Error(extractErrorMessage(error));
+        }
+        if (attempt < retries) {
+          await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+          continue;
+        }
+      }
+    }
+    throw new Error(extractErrorMessage(lastError));
+  }
+
+  /**
+   * Sign in with Google via Firebase Authentication (popup with redirect fallback).
+   */
+  static async firebaseGoogleLogin(): Promise<{
+    authResponse: AuthResponse | null;
+    firebaseUser: { email: string; displayName: string; photoURL: string | null };
+    redirecting?: boolean;
+  }> {
+    const auth = getFirebaseAuth();
+    const provider = createGoogleAuthProvider();
+    try {
+      const cred = await signInWithPopup(auth, provider);
+      const idToken = await cred.user.getIdToken();
+      const firebaseUser = {
+        email: cred.user.email || 'doctor@quresight.ai',
+        displayName: (cred.user.displayName || cred.user.email?.split('@')[0] || 'Doctor').replace(/_/g, ' ').trim(),
+        photoURL: cred.user.photoURL || null,
+      };
+      const authResponse = await AuthService.exchangeFirebaseToken(idToken, firebaseUser.displayName);
+      return { authResponse, firebaseUser };
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'auth/popup-blocked') {
+        await signInWithRedirect(auth, provider);
+        return {
+          authResponse: null,
+          firebaseUser: { email: '', displayName: 'Doctor', photoURL: null },
+          redirecting: true,
+        };
+      }
+      if (error instanceof Error && !code) {
+        throw error;
+      }
+      throw new Error(mapFirebaseAuthError(error));
+    }
+  }
+
+  /**
+   * Complete a pending Firebase redirect sign-in (if any) and exchange for a FastAPI session.
+   */
+  static async checkFirebaseRedirectResult(): Promise<{
+    authResponse: AuthResponse;
+    firebaseUser: { email: string; displayName: string; photoURL: string | null };
+  } | null> {
+    if (!isFirebaseConfigured()) return null;
+    try {
+      const auth = getFirebaseAuth();
+      const cred = await getRedirectResult(auth);
+      if (!cred) return null;
+      const idToken = await cred.user.getIdToken();
+      const firebaseUser = {
+        email: cred.user.email || 'doctor@quresight.ai',
+        displayName: (cred.user.displayName || cred.user.email?.split('@')[0] || 'Doctor').replace(/_/g, ' ').trim(),
+        photoURL: cred.user.photoURL || null,
+      };
+      const authResponse = await AuthService.exchangeFirebaseToken(idToken, firebaseUser.displayName);
+      return { authResponse, firebaseUser };
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code) {
+        throw new Error(mapFirebaseAuthError(error));
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Register a new user with Firebase Email/Password and exchange for a FastAPI session.
+   */
+  static async firebaseRegister(payload: {
+    fullName: string;
+    email: string;
+    password: string;
+  }): Promise<AuthResponse> {
+    const auth = getFirebaseAuth();
+    let idToken: string;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, payload.email.trim(), payload.password);
+      if (payload.fullName.trim()) {
+        await updateProfile(cred.user, { displayName: payload.fullName.trim() }).catch(() => {});
+      }
+      idToken = await cred.user.getIdToken(true);
+    } catch (error) {
+      throw new Error(mapFirebaseAuthError(error));
+    }
+    return AuthService.exchangeFirebaseToken(idToken, payload.fullName.trim());
+  }
+
+  /**
+   * Sign in with Firebase Email/Password and exchange for a FastAPI session.
+   */
+  static async firebaseLogin(credentials: { email: string; password: string }): Promise<AuthResponse> {
+    const auth = getFirebaseAuth();
+    let idToken: string;
+    let displayName: string | undefined;
+    try {
+      const cred = await signInWithEmailAndPassword(auth, credentials.email.trim(), credentials.password);
+      displayName = cred.user.displayName || undefined;
+      idToken = await cred.user.getIdToken();
+    } catch (error) {
+      throw new Error(mapFirebaseAuthError(error));
+    }
+    return AuthService.exchangeFirebaseToken(idToken, displayName);
+  }
+
+  /**
+   * Send a Firebase password reset email.
+   */
+  static async firebaseForgotPassword(email: string): Promise<MessageResponse> {
+    try {
+      const auth = getFirebaseAuth();
+      await sendPasswordResetEmail(auth, email.trim());
+      return {
+        message: 'Recovery instructions have been dispatched to your email.',
+        success: true,
+      };
+    } catch (error) {
+      throw new Error(mapFirebaseAuthError(error));
+    }
+  }
+
+  /**
+   * Complete a Firebase password reset using the oobCode from the email link.
+   */
+  static async firebaseConfirmPasswordReset(oobCode: string, newPassword: string): Promise<MessageResponse> {
+    try {
+      const auth = getFirebaseAuth();
+      await confirmPasswordReset(auth, oobCode, newPassword);
+      return {
+        message: 'Password has been reset successfully.',
+        success: true,
+      };
+    } catch (error) {
+      throw new Error(mapFirebaseAuthError(error));
+    }
+  }
+
+  /**
    * Authenticate with Google OAuth credential.
    */
   static async googleLogin(credential: string, retries = 2): Promise<AuthResponse> {
@@ -341,6 +527,9 @@ export class AuthService {
     try {
       const refreshToken = getRefreshToken();
       await apiClient.post('/auth/logout', { refreshToken: refreshToken || undefined }).catch(() => {});
+      if (isFirebaseConfigured()) {
+        await signOut(getFirebaseAuth()).catch(() => {});
+      }
     } finally {
       clearAuth();
     }

@@ -167,7 +167,7 @@ apiClient.interceptors.response.use(
     // Handle 401 Unauthorized — attempt token refresh with sliding window
     if (error.response?.status === 401 && !originalRequest._retry) {
       const url = originalRequest.url || '';
-      if (url.includes('/auth/refresh') || url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/verify-email')) {
+      if (url.includes('/auth/refresh') || url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/verify-email') || url.includes('/auth/firebase') || url.includes('/auth/google')) {
         return Promise.reject(error);
       }
 

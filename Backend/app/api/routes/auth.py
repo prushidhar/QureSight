@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.models.user import User
 from app.schemas.auth import (
     AuthResponse,
+    FirebaseLoginRequest,
     ForgotPasswordRequest,
     GoogleLoginRequest,
     LoginRequest,
@@ -247,6 +248,45 @@ async def google_auth(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Google login error: {str(exc)}",
+        ) from exc
+
+
+# =========================================================
+# FIREBASE AUTHENTICATION (GOOGLE + EMAIL/PASSWORD)
+# =========================================================
+
+@router.post(
+    "/firebase",
+    response_model=AuthResponse,
+)
+async def firebase_auth(
+    data: FirebaseLoginRequest,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    user_agent = request.headers.get("user-agent")
+    ip_address = request.client.host if request.client else None
+
+    try:
+        auth_data = await AuthService.firebase_login(
+            db=db,
+            id_token_str=data.idToken,
+            full_name=data.fullName,
+            user_agent=user_agent,
+            ip_address=ip_address,
+        )
+        set_auth_cookies(response, auth_data, request)
+        return auth_data
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Firebase login error: {str(exc)}",
         ) from exc
 
 

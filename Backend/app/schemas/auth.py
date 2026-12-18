@@ -109,11 +109,20 @@ class RefreshTokenRequest(BaseModel):
 
 
 # =========================================================
-# GOOGLE LOGIN
+# GOOGLE & FIREBASE LOGIN
 # =========================================================
 
 class GoogleLoginRequest(BaseModel):
     credential: str
+
+
+class FirebaseLoginRequest(BaseModel):
+    idToken: str = Field(min_length=1, alias="id_token")
+    fullName: str | None = Field(default=None, alias="full_name")
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
 
 
 # =========================================================

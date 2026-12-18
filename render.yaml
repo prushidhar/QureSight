@@ -16,6 +16,8 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         value: "*"
+      - key: FIREBASE_PROJECT_ID
+        sync: false
       - key: OMP_NUM_THREADS
         value: "1"
       - key: OPENBLAS_NUM_THREADS
@@ -40,5 +42,9 @@ services:
         value: 20.11.0
       - key: NEXT_PUBLIC_API_URL
         value: https://quresight-backend.onrender.com
-      - key: NEXT_PUBLIC_GOOGLE_CLIENT_ID
-        value: 903190452851-l6p03q6mo7vs5234cluhjs6enotpnamh.apps.googleusercontent.com
+      - key: NEXT_PUBLIC_FIREBASE_API_KEY
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+        sync: false

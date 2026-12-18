@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft, Loader2, Mail, X } from "lucide-react";
 import { AuthService } from "@/services/auth.service";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import BrandLogo from "@/components/common/BrandLogo";
 
 const easeOut = [0.16, 1, 0.3, 1] as const;
@@ -27,7 +28,11 @@ export default function ForgotPasswordPage() {
     setIsLoading(true);
 
     try {
-      await AuthService.forgotPassword(email.trim());
+      if (isFirebaseConfigured()) {
+        await AuthService.firebaseForgotPassword(email.trim());
+      } else {
+        await AuthService.forgotPassword(email.trim());
+      }
       setIsSubmitted(true);
       setIsLoading(false);
     } catch (err) {

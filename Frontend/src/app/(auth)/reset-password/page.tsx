@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import { Eye, EyeOff, Loader2, Check, CheckCircle2, ArrowLeft, X } from "lucide-react";
 import { AuthService } from "@/services/auth.service";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import BrandLogo from "@/components/common/BrandLogo";
 
 const easeOut = [0.16, 1, 0.3, 1] as const;
@@ -15,6 +16,7 @@ function ResetPasswordForm() {
   const searchParams = useSearchParams();
 
   const [token, setToken] = useState<string | null>(null);
+  const [isFirebaseCode, setIsFirebaseCode] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -24,11 +26,16 @@ function ResetPasswordForm() {
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
+    const oobCode = searchParams.get("oobCode");
     const t = searchParams.get("token");
-    if (!t) {
-      setErrorMessage("Missing or invalid cryptographic recovery token. Please request a new link.");
-    } else {
+    if (oobCode) {
+      setToken(oobCode);
+      setIsFirebaseCode(true);
+    } else if (t) {
       setToken(t);
+      setIsFirebaseCode(false);
+    } else {
+      setErrorMessage("Missing or invalid cryptographic recovery token. Please request a new link.");
     }
   }, [searchParams]);
 
@@ -91,7 +98,11 @@ function ResetPasswordForm() {
     setIsLoading(true);
 
     try {
-      await AuthService.resetPassword(token, password);
+      if (isFirebaseCode && isFirebaseConfigured()) {
+        await AuthService.firebaseConfirmPasswordReset(token, password);
+      } else {
+        await AuthService.resetPassword(token, password);
+      }
       setIsSuccess(true);
       setIsLoading(false);
 

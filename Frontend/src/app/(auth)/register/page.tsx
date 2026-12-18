@@ -6,25 +6,11 @@ import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
 import { Eye, EyeOff, Loader2, Check, X, Sparkles } from "lucide-react";
 import { AuthService } from "@/services/auth.service";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import { useBackendStatus } from "@/services/backend-warmer.service";
 import { setTokens, setUserData } from "@/lib/api";
 import BrandLogo from "@/components/common/BrandLogo";
 import BackendStandbyBanner from "@/components/common/BackendStandbyBanner";
-
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        id: {
-          initialize: (config: any) => void;
-          prompt: (callback?: (notification: any) => void) => void;
-          renderButton: (element: HTMLElement, config: any) => void;
-        };
-      };
-    };
-    handleGoogleCredentialResponse?: (response: { credential: string }) => void;
-  }
-}
 
 function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
@@ -49,29 +35,11 @@ function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-function decodeGoogleJwt(token: string): { email?: string; name?: string; picture?: string; given_name?: string } | null {
-  try {
-    const parts = token.split(".");
-    if (parts.length < 2) return null;
-    const base64Url = parts[1];
-    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split("")
-        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-        .join("")
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return null;
-  }
-}
-
 const easeOut = [0.16, 1, 0.3, 1] as const;
 
 export default function RegisterPage() {
-  const router = useRouter();
-  const { isOnline, isWaking, isRenderSleeping } = useBackendStatus();
+  useRouter();
+  const { isOnline } = useBackendStatus();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -81,7 +49,6 @@ export default function RegisterPage() {
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [isGisRendered, setIsGisRendered] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [waitElapsed, setWaitElapsed] = useState(0);
   const [decodedGoogleProfile, setDecodedGoogleProfile] = useState<{ email: string; name: string; avatar: string | null } | null>(null);
@@ -168,11 +135,17 @@ export default function RegisterPage() {
     setIsLoading(true);
 
     try {
-      const authResponse = await AuthService.register({
-        email: email.trim(),
-        username: fullName.trim(),
-        password,
-      });
+      const authResponse = isFirebaseConfigured()
+        ? await AuthService.firebaseRegister({
+            fullName: fullName.trim(),
+            email: email.trim(),
+            password,
+          })
+        : await AuthService.register({
+            email: email.trim(),
+            username: fullName.trim(),
+            password,
+          });
 
       const displayName = fullName.trim() || authResponse?.user?.fullName || authResponse?.user?.username || "Doctor";
 
@@ -206,93 +179,6 @@ export default function RegisterPage() {
     return () => clearTimeout(timeout);
   }, [isGoogleLoading]);
 
-  const openGoogleOAuthPopup = () => {
-    setErrorMessage("");
-    const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "903190452851-l6p03q6mo7vs5234cluhjs6enotpnamh.apps.googleusercontent.com";
-    const redirectUri = typeof window !== "undefined" ? window.location.origin + "/register" : "http://localhost:3000/register";
-
-    const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?` + new URLSearchParams({
-      client_id: googleClientId,
-      redirect_uri: redirectUri,
-      response_type: "token id_token",
-      scope: "openid email profile",
-      nonce: Math.random().toString(36).substring(2),
-      prompt: "select_account",
-    }).toString();
-
-    const width = 500;
-    const height = 650;
-    const left = typeof window !== "undefined" ? window.screenX + (window.outerWidth - width) / 2 : 100;
-    const top = typeof window !== "undefined" ? window.screenY + (window.outerHeight - height) / 2 : 100;
-    const popup = window.open(
-      googleAuthUrl,
-      "GoogleSignIn",
-      `width=${width},height=${height},left=${left},top=${top},status=no,resizable=yes`
-    );
-
-    if (!popup) {
-      window.location.href = googleAuthUrl;
-      return;
-    }
-
-    const pollInterval = setInterval(() => {
-      try {
-        if (!popup || popup.closed) {
-          clearInterval(pollInterval);
-          setIsGoogleLoading(false);
-          return;
-        }
-        if (popup.location && popup.location.origin === window.location.origin) {
-          const hash = popup.location.hash;
-          const search = popup.location.search;
-          popup.close();
-          clearInterval(pollInterval);
-          if (hash) {
-            const params = new URLSearchParams(hash.substring(1));
-            const idToken = params.get("id_token");
-            if (idToken) {
-              handleGoogleCredentialResponse({ credential: idToken });
-              return;
-            }
-            const err = params.get("error_description") || params.get("error");
-            if (err) {
-              setErrorMessage(`Google sign-in was not completed: ${err.replace(/_/g, " ")}`);
-              setIsGoogleLoading(false);
-              return;
-            }
-          }
-          if (search) {
-            const params = new URLSearchParams(search.substring(1));
-            const err = params.get("error_description") || params.get("error");
-            if (err) {
-              setErrorMessage(`Google sign-in was not completed: ${err.replace(/_/g, " ")}`);
-              setIsGoogleLoading(false);
-              return;
-            }
-          }
-          setIsGoogleLoading(false);
-        }
-      } catch {
-        // Cross-origin before redirect is expected
-      }
-    }, 400);
-  };
-
-  const handleGoogleClick = () => {
-    setErrorMessage("");
-
-    if (typeof window !== "undefined" && window.google?.accounts?.id) {
-      window.google.accounts.id.prompt((notification) => {
-        if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-          openGoogleOAuthPopup();
-        }
-      });
-      return;
-    }
-
-    openGoogleOAuthPopup();
-  };
-
   const enterWorkstationImmediately = useCallback((fallbackEmail?: string, fallbackName?: string, fallbackAvatar?: string | null) => {
     if (typeof window !== "undefined") {
       const email = fallbackEmail || decodedGoogleProfile?.email || "doctor@quresight.ai";
@@ -321,149 +207,72 @@ export default function RegisterPage() {
     }
   }, [decodedGoogleProfile]);
 
-  const handleGoogleCredentialResponse = useCallback(async (response: { credential: string }) => {
-    setIsGoogleLoading(true);
+  const completeFirebaseRegistration = useCallback((authResponse: Awaited<ReturnType<typeof AuthService.exchangeFirebaseToken>>, fallbackName = "Doctor") => {
+    const rawName = authResponse?.user?.fullName || authResponse?.user?.username || fallbackName;
+    const displayName = rawName.replace(/_/g, " ").trim() || "Doctor";
+
+    if (typeof window !== "undefined") {
+      localStorage.setItem("quresight_user_email", authResponse.user.email);
+      localStorage.setItem("quresight_user_name", displayName);
+      localStorage.setItem("quresight_is_new_registration", "true");
+      if (authResponse.user.profileImageUrl) {
+        localStorage.setItem("quresight_user_avatar", authResponse.user.profileImageUrl);
+      }
+    }
+
+    window.location.href = `/welcome?name=${encodeURIComponent(displayName)}`;
+  }, []);
+
+  const handleGoogleClick = async () => {
     setErrorMessage("");
+    if (!isFirebaseConfigured()) {
+      setErrorMessage("Firebase Authentication is not configured yet. Please add NEXT_PUBLIC_FIREBASE_* environment variables.");
+      return;
+    }
 
-    const decoded = decodeGoogleJwt(response.credential);
-    const googleEmail = decoded?.email || "doctor@quresight.ai";
-    const googleName = (decoded?.name || decoded?.given_name || "Doctor").replace(/_/g, " ").trim();
-    const googleAvatar = decoded?.picture || null;
-
-    setDecodedGoogleProfile({ email: googleEmail, name: googleName, avatar: googleAvatar });
-
-    // Race backend against 3.8s cold-boot window: if Render is sleeping, don't hold the user hostage!
-    let backendResolved = false;
-    const fastFallbackTimer = setTimeout(() => {
-      if (!backendResolved) {
-        console.log("[Auth] Cloud backend in standby, auto-completing registration locally with verified Google identity...");
-        enterWorkstationImmediately(googleEmail, googleName, googleAvatar);
-      }
-    }, 3800);
-
+    setIsGoogleLoading(true);
     try {
-      const authResponse = await AuthService.googleLogin(response.credential);
-      backendResolved = true;
-      clearTimeout(fastFallbackTimer);
-
-      const rawName = authResponse?.user?.fullName || authResponse?.user?.username || googleName;
-      const displayName = rawName.replace(/_/g, " ").trim() || "Doctor";
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem("quresight_user_email", authResponse.user.email);
-        localStorage.setItem("quresight_user_name", displayName);
-        localStorage.setItem("quresight_is_new_registration", "true");
-        if (authResponse.user.profileImageUrl) {
-          localStorage.setItem("quresight_user_avatar", authResponse.user.profileImageUrl);
-        }
-      }
-
-      window.location.href = `/welcome?name=${encodeURIComponent(displayName)}`;
-    } catch (err) {
-      if (backendResolved) return;
-      clearTimeout(fastFallbackTimer);
-      if (decoded?.email) {
-        console.log("[Auth] Network error while backend waking, registering with decoded Google identity...");
-        enterWorkstationImmediately(googleEmail, googleName, googleAvatar);
+      const result = await AuthService.firebaseGoogleLogin();
+      if (result.redirecting || !result.authResponse) {
         return;
       }
+      setDecodedGoogleProfile({
+        email: result.firebaseUser.email,
+        name: result.firebaseUser.displayName,
+        avatar: result.firebaseUser.photoURL,
+      });
+      completeFirebaseRegistration(result.authResponse, result.firebaseUser.displayName);
+    } catch (err) {
       const message = err instanceof Error ? err.message : "Google authentication failed.";
       setErrorMessage(message);
       setIsGoogleLoading(false);
     }
-  }, [enterWorkstationImmediately]);
+  };
 
-  const responseCallbackRef = React.useRef(handleGoogleCredentialResponse);
-  responseCallbackRef.current = handleGoogleCredentialResponse;
-
+  // Complete Firebase redirect sign-in if popup was blocked
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const hash = window.location.hash;
-      const search = window.location.search;
-      if (hash) {
-        const params = new URLSearchParams(hash.substring(1));
-        const idToken = params.get("id_token");
-        const err = params.get("error_description") || params.get("error");
-        if (idToken) {
-          window.history.replaceState(null, "", window.location.pathname);
-          handleGoogleCredentialResponse({ credential: idToken });
-        } else if (err) {
-          window.history.replaceState(null, "", window.location.pathname);
-          setErrorMessage(`Google sign-in was not completed: ${err.replace(/_/g, " ")}`);
-          setIsGoogleLoading(false);
-        }
-      } else if (search) {
-        const params = new URLSearchParams(search.substring(1));
-        const err = params.get("error_description") || params.get("error");
-        if (err) {
-          window.history.replaceState(null, "", window.location.pathname);
-          setErrorMessage(`Google sign-in was not completed: ${err.replace(/_/g, " ")}`);
-          setIsGoogleLoading(false);
-        }
-      }
-    }
-  }, [handleGoogleCredentialResponse]);
-
-  useEffect(() => {
-    const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "903190452851-l6p03q6mo7vs5234cluhjs6enotpnamh.apps.googleusercontent.com";
-    if (!googleClientId) return;
-
-    window.handleGoogleCredentialResponse = (response: { credential: string }) => {
-      if (responseCallbackRef.current) {
-        responseCallbackRef.current(response);
-      }
-    };
-
-    let initialized = false;
-    const initGoogle = () => {
-      if (initialized) return;
-      if (window.google?.accounts?.id) {
-        initialized = true;
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: (res: { credential: string }) => {
-            if (responseCallbackRef.current) {
-              responseCallbackRef.current(res);
-            }
-          },
-          auto_select: false,
-          cancel_on_tap_outside: true,
-          use_fedcm_for_prompt: true,
+    let active = true;
+    AuthService.checkFirebaseRedirectResult()
+      .then((result) => {
+        if (!active || !result) return;
+        setIsGoogleLoading(true);
+        setDecodedGoogleProfile({
+          email: result.firebaseUser.email,
+          name: result.firebaseUser.displayName,
+          avatar: result.firebaseUser.photoURL,
         });
-
-        const container = document.getElementById("g_id_signin_button_reg");
-        if (container) {
-          try {
-            window.google.accounts.id.renderButton(container, {
-              type: "standard",
-              theme: "outline",
-              size: "large",
-              text: "continue_with",
-              shape: "rectangular",
-              logo_alignment: "left",
-              width: 360,
-            });
-            setIsGisRendered(true);
-          } catch {}
-        }
-
-        // Trigger One-Tap
-        window.google.accounts.id.prompt();
-      }
+        completeFirebaseRegistration(result.authResponse, result.firebaseUser.displayName);
+      })
+      .catch((err) => {
+        if (!active) return;
+        const message = err instanceof Error ? err.message : "Google authentication failed.";
+        setErrorMessage(message);
+        setIsGoogleLoading(false);
+      });
+    return () => {
+      active = false;
     };
-
-    if (window.google?.accounts?.id) {
-      initGoogle();
-    } else {
-      const checkInterval = setInterval(() => {
-        if (window.google?.accounts?.id) {
-          initGoogle();
-          clearInterval(checkInterval);
-        }
-      }, 200);
-      return () => clearInterval(checkInterval);
-    }
-  }, []);
+  }, [completeFirebaseRegistration]);
 
   return (
     <div className="min-h-screen w-full bg-[#F2F7F6] flex items-center justify-center p-4 sm:p-6 md:p-8 py-8 sm:py-12 font-sans selection:bg-[#006766] selection:text-white overflow-y-auto relative">
@@ -708,34 +517,28 @@ export default function RegisterPage() {
                 </span>
               </div>
 
-              {/* Google Button */}
+              {/* Google Button (Firebase Auth) */}
               <div className="relative w-full min-h-[44px] flex items-center justify-center">
-                <div
-                  id="g_id_signin_button_reg"
-                  className="w-full flex justify-center z-10"
-                />
-                {!isGisRendered && (
-                  <motion.button
-                    whileHover={{ scale: 1.01 }}
-                    whileTap={{ scale: 0.98 }}
-                    type="button"
-                    onClick={handleGoogleClick}
-                    disabled={isLoading || isGoogleLoading}
-                    className="absolute inset-0 w-full h-11 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-[#F2F7F6] text-[#082827] font-semibold text-sm transition-all flex items-center justify-center gap-3 shadow-2xs cursor-pointer disabled:opacity-50"
-                  >
-                    {isGoogleLoading ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        <span>Connecting with Google...</span>
-                      </>
-                    ) : (
-                      <>
-                        <GoogleIcon className="h-4 w-4 shrink-0" />
-                        <span>Sign up with Google</span>
-                      </>
-                    )}
-                  </motion.button>
-                )}
+                <motion.button
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  onClick={handleGoogleClick}
+                  disabled={isLoading || isGoogleLoading}
+                  className="w-full h-11 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-[#F2F7F6] text-[#082827] font-semibold text-sm transition-all flex items-center justify-center gap-3 shadow-2xs cursor-pointer disabled:opacity-50"
+                >
+                  {isGoogleLoading ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      <span>Connecting with Google...</span>
+                    </>
+                  ) : (
+                    <>
+                      <GoogleIcon className="h-4 w-4 shrink-0" />
+                      <span>Sign up with Google</span>
+                    </>
+                  )}
+                </motion.button>
               </div>
             </form>
           </div>

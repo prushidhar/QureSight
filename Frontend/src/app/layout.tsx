@@ -159,11 +159,6 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdSchema) }}
         />
-        <script
-          src="https://accounts.google.com/gsi/client"
-          async
-          defer
-        ></script>
       </head>
       <body
         className={`${geist.variable} ${newsreader.variable} ${geistMono.variable} antialiased`}
