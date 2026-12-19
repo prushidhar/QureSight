@@ -111,6 +111,50 @@ async function waitForSelector(cdp, selector, timeoutMs = 15000) {
 }
 
 async function registerAndLoginTempUser() {
+  const configuredEmail = (process.env.E2E_CLINICIAN_EMAIL || "").trim();
+  const configuredPassword = process.env.E2E_CLINICIAN_PASSWORD || "";
+
+  // Verify fb67ba1 least-privilege default on self-registration when running against an isolated DB
+  let selfRegDefaultRole = null;
+  if (configuredEmail && configuredPassword) {
+    if (process.env.E2E_VERIFY_SELF_REG_PATIENT === "1") {
+      const pTag = crypto.randomBytes(4).toString("hex");
+      const patReg = await fetch(`${BACKEND_URL}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: `e2e_pat_${pTag}@example.org`, password: `E2ePat!${pTag}9`, full_name: "E2E Least Priv" }),
+      });
+      if (patReg.status === 201) {
+        const patBody = await patReg.json();
+        selfRegDefaultRole = patBody?.user?.role || null;
+        if (selfRegDefaultRole !== "PATIENT") {
+          throw new Error(`Expected self-registration default role PATIENT, got: ${selfRegDefaultRole}`);
+        }
+      }
+    }
+    const login = await fetch(`${BACKEND_URL}/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: configuredEmail, password: configuredPassword, expectedRole: "CLINICIAN" }),
+    });
+    if (!login.ok) {
+      throw new Error(`Clinician login failed (${login.status}): ${await login.text()}`);
+    }
+    const data = await login.json();
+    const token = data.accessToken || data.access_token;
+    const refreshToken = data.refreshToken || data.refresh_token || "";
+    if (!token) throw new Error("Login did not return access token");
+    return {
+      email: configuredEmail,
+      password: configuredPassword,
+      token,
+      refreshToken,
+      selfRegDefaultRole,
+      user: data.user || { email: configuredEmail, fullName: "E2E Clinician", role: "CLINICIAN" },
+    };
+  }
+
+  // Fallback check: self-registration now defaults to least-privilege PATIENT (fb67ba1).
   const tag = crypto.randomBytes(4).toString("hex");
   const email = `e2e_${tag}@example.org`;
   const password = `E2ePass!${tag}9`;
@@ -131,10 +175,16 @@ async function registerAndLoginTempUser() {
     throw new Error(`Login failed (${login.status}): ${await login.text()}`);
   }
   const data = await login.json();
+  const role = data?.user?.role || "";
+  if (role !== "CLINICIAN") {
+    throw new Error(
+      `Self-registration correctly defaulted to least-privilege role '${role}'. Set E2E_CLINICIAN_EMAIL and E2E_CLINICIAN_PASSWORD to run clinician inference E2E checks.`
+    );
+  }
   const token = data.accessToken || data.access_token;
   const refreshToken = data.refreshToken || data.refresh_token || "";
   if (!token) throw new Error("Login did not return access token");
-  return { email, password, token, refreshToken, user: data.user || { email, fullName: "E2E Verifier", role: "CLINICIAN" } };
+  return { email, password, token, refreshToken, selfRegDefaultRole: role, user: data.user };
 }
 
 async function runAxeAndOverflow(cdp, route, viewportWidth = 360, viewportHeight = 800) {
