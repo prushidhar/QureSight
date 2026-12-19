@@ -85,3 +85,74 @@ async def test_benchmarks_and_research_endpoints_serve_measured_r2_data():
         resp_vault = await ac.get("/research/vault")
         assert resp_vault.status_code == 200
         assert "+8.3%" not in resp_vault.text
+
+        # Verify audited /benchmarks/summary removes unverified QPU & ResNet-34 / +6.7% claims
+        assert sum_data["qas_leaderboard_meta"]["verified"] is False
+        assert sum_data["latency_breakdown"]["quantum_hardware"]["verified"] is False
+        assert sum_data["latency_breakdown"]["quantum_hardware"]["inferenceTimeMs"] is None
+        assert "1240" not in json.dumps(sum_data["latency_breakdown"])
+        assert "ResNet-34" not in json.dumps(sum_data["cardiac_image_benchmark"])
+        assert "ResNet-18" in sum_data["cardiac_image_benchmark"]["architecture"]
+        assert sum_data["cardiac_image_benchmark"]["holdout_metrics"]["accuracy"] == 66.6667
+        assert sum_data["cardiac_image_benchmark"]["data_integrity"]["patient_or_ecg_level_leakage_verified"] is False
+        assert sum_data["ecg_mitdb_benchmark"]["held_out_evaluation"]["accuracy_pct"] == 97.09
+        assert round(sum_data["cxr_metrics_summary"]["accuracy"], 4) == 0.9492
+        assert round(sum_data["liver_ilpd_metrics_summary"]["accuracy"], 4) == 0.5952
+
+
+@pytest.mark.anyio
+async def test_r2_live_classical_and_vqc_same_input():
+    """Verify real classical (cx_01) and PennyLane VQC (transfinite_1) inference on the exact same WDBC #0 row."""
+    from sklearn.datasets import load_breast_cancer
+    from app.core.database import AsyncSessionLocal
+    from app.core.security import ROLE_CLINICIAN, create_access_token, hash_password
+    from app.models.user import User
+
+    async with AsyncSessionLocal() as db:
+        user = User(
+            email="r2_live_test@example.org",
+            username="r2_live_test",
+            full_name="R2 Live Test",
+            password_hash=hash_password("R2Strong!Pass9"),
+            role=ROLE_CLINICIAN,
+            auth_provider="LOCAL",
+            is_active=True,
+            is_email_verified=True,
+        )
+        db.add(user)
+        await db.commit()
+
+    row = load_breast_cancer().data[0]
+    biomarkers = {
+        "radius_mean": float(row[0]),
+        "texture_mean": float(row[1]),
+        "perimeter_mean": float(row[2]),
+        "area_mean": float(row[3]),
+        "smoothness_mean": float(row[4]),
+        "compactness_mean": float(row[5]),
+        "concavity_mean": float(row[6]),
+        "concave_points_mean": float(row[7]),
+    }
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        login = await ac.post(
+            "/auth/login",
+            json={"email": "r2_live_test@example.org", "password": "R2Strong!Pass9", "expectedRole": ROLE_CLINICIAN},
+        )
+        assert login.status_code == 200
+        headers = {"Authorization": f"Bearer {login.json()['accessToken']}"}
+        r_cx = await ac.post("/inference/breast-cancer", json={"model_name": "cx_01", "biomarkers": biomarkers}, headers=headers)
+        r_tf = await ac.post("/inference/breast-cancer", json={"model_name": "transfinite_1", "biomarkers": biomarkers}, headers=headers)
+
+    assert r_cx.status_code == 200
+    assert r_tf.status_code == 200
+    t_cx = r_cx.json()["telemetry"]
+    t_tf = r_tf.json()["telemetry"]
+    assert t_cx["model_name"] != t_tf["model_name"]
+    assert "Classical" in t_cx["model_name"]
+    assert "VQC" in t_tf["model_name"]
+    assert 0.0 <= float(t_cx["calibrated_malignancy_prob"]) <= 100.0
+    assert 0.0 <= float(t_tf["calibrated_malignancy_prob"]) <= 100.0
+    assert float(t_cx["latency_ms"]) > 0.0
+    assert float(t_tf["latency_ms"]) > 0.0
+    assert len(t_cx.get("shap_attributions") or []) >= 1
+    assert "quantum_expectation_val" in t_tf

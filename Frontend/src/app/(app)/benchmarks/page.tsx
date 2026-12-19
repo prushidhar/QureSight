@@ -21,7 +21,30 @@ import {
   ChevronRight
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
-import { apiClient } from "@/lib/api";
+import { apiClient, authFetch } from "@/lib/api";
+
+const WDBC_LIVE_SAMPLE_0 = {
+  radius_mean: 17.99,
+  texture_mean: 10.38,
+  perimeter_mean: 122.8,
+  area_mean: 1001.0,
+  smoothness_mean: 0.1184,
+  compactness_mean: 0.2776,
+  concavity_mean: 0.3001,
+  concave_points_mean: 0.1471,
+};
+
+interface LiveModelOutput {
+  model_name: string;
+  prediction_label: string;
+  calibrated_malignancy_prob: number;
+  confidence_percentage: number;
+  composite_risk_score?: number;
+  risk_tier?: string;
+  latency_ms: number;
+  quantum_expectation_val?: number;
+  execution_target?: string;
+}
 
 interface RealBenchmarkRow {
   Model: string;
@@ -108,9 +131,9 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
         models: {
           logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 94.2, accuracy_std: 1.59, f1_mean: 0.9199, f1_std: 0.0261, train_time_sec_mean: 0.0045, train_time_sec_std: 0.0004 },
           svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 94.73, accuracy_std: 2.4, f1_mean: 0.9265, f1_std: 0.0348, train_time_sec_mean: 0.0029, train_time_sec_std: 0.0007 },
-          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.23, f1_mean: 0.917, f1_std: 0.0147, train_time_sec_mean: 0.1189, train_time_sec_std: 0.0091 },
-          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.85, f1_mean: 0.9171, f1_std: 0.0252, train_time_sec_mean: 0.0436, train_time_sec_std: 0.0032 },
-          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 92.8, accuracy_std: 2.58, f1_mean: 0.9008, f1_std: 0.0363, train_time_sec_mean: 5.8302, train_time_sec_std: 0.3401 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.23, f1_mean: 0.917, f1_std: 0.0147, train_time_sec_mean: 0.1189, train_time_sec_std: 0.0042 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.85, f1_mean: 0.9171, f1_std: 0.0252, train_time_sec_mean: 0.0436, train_time_sec_std: 0.0041 },
+          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 92.8, accuracy_std: 2.58, f1_mean: 0.9008, f1_std: 0.0363, train_time_sec_mean: 5.8302, train_time_sec_std: 0.6085 },
         },
         comparison_vs_best_classical: {
           best_classical_model: "svm_rbf",
@@ -120,7 +143,7 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
           quantum_f1_mean: 0.9008,
           delta_accuracy_pct: -1.93,
           delta_f1: -0.0257,
-          paired_t_p_value: 0.239,
+          paired_t_p_value: 0.2392,
           quantum_vs_classical_time_ratio: 2010.4,
           verdict: "Competitive / Within Margin",
         },
@@ -130,11 +153,11 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
         train_samples_per_fold: 227,
         test_samples_per_fold: 114,
         models: {
-          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.74, f1_mean: 0.9148, f1_std: 0.0278, train_time_sec_mean: 0.0041, train_time_sec_std: 0.0004 },
-          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 93.33, accuracy_std: 2.94, f1_mean: 0.9068, f1_std: 0.042, train_time_sec_mean: 0.0016, train_time_sec_std: 0.0003 },
-          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 92.98, accuracy_std: 2.14, f1_mean: 0.9032, f1_std: 0.0305, train_time_sec_mean: 0.1149, train_time_sec_std: 0.0074 },
-          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 94.21, accuracy_std: 1.91, f1_mean: 0.9206, f1_std: 0.0271, train_time_sec_mean: 0.0388, train_time_sec_std: 0.0029 },
-          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 92.98, accuracy_std: 2.69, f1_mean: 0.9004, f1_std: 0.0421, train_time_sec_mean: 4.1379, train_time_sec_std: 0.1811 },
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.74, f1_mean: 0.9148, f1_std: 0.0278, train_time_sec_mean: 0.0041, train_time_sec_std: 0.0009 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 93.33, accuracy_std: 2.94, f1_mean: 0.9068, f1_std: 0.042, train_time_sec_mean: 0.0016, train_time_sec_std: 0.0002 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 92.98, accuracy_std: 2.14, f1_mean: 0.9032, f1_std: 0.0305, train_time_sec_mean: 0.1149, train_time_sec_std: 0.0136 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 94.21, accuracy_std: 1.91, f1_mean: 0.9206, f1_std: 0.0271, train_time_sec_mean: 0.0388, train_time_sec_std: 0.0025 },
+          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 92.98, accuracy_std: 2.69, f1_mean: 0.9004, f1_std: 0.0421, train_time_sec_mean: 4.1379, train_time_sec_std: 0.1086 },
         },
         comparison_vs_best_classical: {
           best_classical_model: "xgboost",
@@ -144,7 +167,7 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
           quantum_f1_mean: 0.9004,
           delta_accuracy_pct: -1.23,
           delta_f1: -0.0202,
-          paired_t_p_value: 0.159,
+          paired_t_p_value: 0.1594,
           quantum_vs_classical_time_ratio: 106.6,
           verdict: "Competitive / Within Margin",
         },
@@ -154,10 +177,10 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
         train_samples_per_fold: 68,
         test_samples_per_fold: 114,
         models: {
-          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 93.68, accuracy_std: 2.58, f1_mean: 0.9155, f1_std: 0.0322, train_time_sec_mean: 0.003, train_time_sec_std: 0.0004 },
-          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 92.45, accuracy_std: 3.07, f1_mean: 0.8951, f1_std: 0.0478, train_time_sec_mean: 0.001, train_time_sec_std: 0.0002 },
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 93.68, accuracy_std: 2.58, f1_mean: 0.9155, f1_std: 0.0322, train_time_sec_mean: 0.003, train_time_sec_std: 0.0003 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 92.45, accuracy_std: 3.07, f1_mean: 0.8951, f1_std: 0.0478, train_time_sec_mean: 0.001, train_time_sec_std: 0.0001 },
           random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 91.92, accuracy_std: 3.18, f1_mean: 0.8892, f1_std: 0.0455, train_time_sec_mean: 0.1041, train_time_sec_std: 0.0085 },
-          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 90.52, accuracy_std: 3.46, f1_mean: 0.8691, f1_std: 0.0505, train_time_sec_mean: 0.0265, train_time_sec_std: 0.0022 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 90.52, accuracy_std: 3.46, f1_mean: 0.8691, f1_std: 0.0505, train_time_sec_mean: 0.0265, train_time_sec_std: 0.0023 },
           quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 90.34, accuracy_std: 2.46, f1_mean: 0.8649, f1_std: 0.0399, train_time_sec_mean: 2.8943, train_time_sec_std: 0.1321 },
         },
         comparison_vs_best_classical: {
@@ -199,11 +222,11 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
         train_samples_per_fold: 242,
         test_samples_per_fold: 61,
         models: {
-          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 82.52, accuracy_std: 8.06, f1_mean: 0.7946, f1_std: 0.1091, train_time_sec_mean: 0.002, train_time_sec_std: 0.0003 },
-          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.52, accuracy_std: 6.93, f1_mean: 0.7629, f1_std: 0.0954, train_time_sec_mean: 0.0018, train_time_sec_std: 0.0003 },
-          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 78.53, accuracy_std: 5.88, f1_mean: 0.7315, f1_std: 0.0889, train_time_sec_mean: 0.1026, train_time_sec_std: 0.0061 },
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 82.52, accuracy_std: 8.06, f1_mean: 0.7946, f1_std: 0.1091, train_time_sec_mean: 0.002, train_time_sec_std: 0.0002 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.52, accuracy_std: 6.93, f1_mean: 0.7629, f1_std: 0.0954, train_time_sec_mean: 0.0018, train_time_sec_std: 0.0002 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 78.53, accuracy_std: 5.88, f1_mean: 0.7315, f1_std: 0.0889, train_time_sec_mean: 0.1026, train_time_sec_std: 0.0102 },
           xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 78.87, accuracy_std: 4.42, f1_mean: 0.7562, f1_std: 0.0638, train_time_sec_mean: 0.038, train_time_sec_std: 0.0025 },
-          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 81.53, accuracy_std: 7.61, f1_mean: 0.7822, f1_std: 0.099, train_time_sec_mean: 1.3945, train_time_sec_std: 0.0412 },
+          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 81.53, accuracy_std: 7.61, f1_mean: 0.7822, f1_std: 0.099, train_time_sec_mean: 1.3945, train_time_sec_std: 0.0271 },
         },
         comparison_vs_best_classical: {
           best_classical_model: "logistic_regression",
@@ -225,9 +248,9 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
         models: {
           logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 83.84, accuracy_std: 5.93, f1_mean: 0.8123, f1_std: 0.0789, train_time_sec_mean: 0.0025, train_time_sec_std: 0.0003 },
           svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.86, accuracy_std: 7.37, f1_mean: 0.7639, f1_std: 0.1143, train_time_sec_mean: 0.0012, train_time_sec_std: 0.0002 },
-          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 79.19, accuracy_std: 5.1, f1_mean: 0.7526, f1_std: 0.0814, train_time_sec_mean: 0.1053, train_time_sec_std: 0.0051 },
-          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 76.23, accuracy_std: 5.92, f1_mean: 0.7246, f1_std: 0.096, train_time_sec_mean: 0.0338, train_time_sec_std: 0.0022 },
-          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 80.54, accuracy_std: 7.17, f1_mean: 0.7722, f1_std: 0.1002, train_time_sec_mean: 1.3429, train_time_sec_std: 0.0365 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 79.19, accuracy_std: 5.1, f1_mean: 0.7526, f1_std: 0.0814, train_time_sec_mean: 0.1053, train_time_sec_std: 0.0084 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 76.23, accuracy_std: 5.92, f1_mean: 0.7246, f1_std: 0.096, train_time_sec_mean: 0.0338, train_time_sec_std: 0.001 },
+          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 80.54, accuracy_std: 7.17, f1_mean: 0.7722, f1_std: 0.1002, train_time_sec_mean: 1.3429, train_time_sec_std: 0.047 },
         },
         comparison_vs_best_classical: {
           best_classical_model: "logistic_regression",
@@ -237,7 +260,7 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
           quantum_f1_mean: 0.7722,
           delta_accuracy_pct: -3.3,
           delta_f1: -0.0401,
-          paired_t_p_value: 0.011,
+          paired_t_p_value: 0.0111,
           quantum_vs_classical_time_ratio: 537.2,
           verdict: "Classical Leads",
         },
@@ -248,8 +271,8 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
         test_samples_per_fold: 61,
         models: {
           logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 79.86, accuracy_std: 9.62, f1_mean: 0.7656, f1_std: 0.1199, train_time_sec_mean: 0.0021, train_time_sec_std: 0.0002 },
-          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.19, accuracy_std: 5.59, f1_mean: 0.7583, f1_std: 0.0784, train_time_sec_mean: 0.001, train_time_sec_std: 0.0002 },
-          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 80.17, accuracy_std: 8.09, f1_mean: 0.7526, f1_std: 0.1155, train_time_sec_mean: 0.0892, train_time_sec_std: 0.0041 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.19, accuracy_std: 5.59, f1_mean: 0.7583, f1_std: 0.0784, train_time_sec_mean: 0.001, train_time_sec_std: 0.0001 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 80.17, accuracy_std: 8.09, f1_mean: 0.7526, f1_std: 0.1155, train_time_sec_mean: 0.0892, train_time_sec_std: 0.0113 },
           xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 76.54, accuracy_std: 7.76, f1_mean: 0.7169, f1_std: 0.1131, train_time_sec_mean: 0.0263, train_time_sec_std: 0.0019 },
           quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 78.55, accuracy_std: 8.36, f1_mean: 0.7427, f1_std: 0.1055, train_time_sec_mean: 1.2648, train_time_sec_std: 0.0292 },
         },
@@ -269,7 +292,7 @@ const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
     ],
     measured_findings: {
       where_quantum_helps: [
-        "Remains statistically competitive within margin at 100% (81.53% vs LR 82.52%, p=0.207; outperforms RF 78.53%, XGB 78.87%, SVM 80.52%) and at 15% (78.55% vs SVM 80.19%, p=0.297; outperforms XGBoost 76.54%).",
+        "On this low-dimensional tabular dataset, the VQC does not beat classical baselines in mean CV accuracy at 15%, 50%, or 100%; it serves only as a secondary cross-check / discordant-case auditor alongside classical models.",
       ],
       where_quantum_does_not_help: [
         "At 15% data (n~36), 4-Qubit VQC trails SVM-RBF (78.55% vs 80.19%, Delta=-1.64%, F1 Delta=-0.0156, p=0.297) and trains 1264.8x slower (1.2648s vs 0.0010s).",
@@ -311,9 +334,9 @@ export default function BenchmarksPage() {
     pca_explained_variance: [0.2125, 0.1182, 0.0941, 0.0909],
     pca_cumulative_variance: 0.5157,
     metrics: {
-      random_forest: { accuracy: "82.84 ± 6.10%", auroc: "0.9088 ± 0.0521" },
+      random_forest: { accuracy: "83.16 ± 5.54%", auroc: "0.9090 ± 0.0514" },
       logistic_regression: { accuracy: "83.83 ± 4.07%", auroc: "0.8899 ± 0.0468" },
-      hybrid_vqc_quantum: { accuracy: "80.84 ± 5.31%", auroc: "0.8813 ± 0.0513" },
+      hybrid_vqc_quantum: { accuracy: "84.51 ± 7.04%", auroc: "0.9188 ± 0.0387" },
     }
   });
   const [summaryData, setSummaryData] = useState<RealBenchmarkRow[]>([
@@ -337,12 +360,78 @@ export default function BenchmarksPage() {
     { rank: 4, ansatz: "RealAmplitudes", layers: 2, qubits: 8, topology: "Circular", gateCount: 36, cnotCount: 16, valAuc: 0.9688, accuracy: 84.60, latencyMs: 32.4 },
     { rank: 5, ansatz: "HardwareEfficient-Qiskit", layers: 1, qubits: 8, topology: "Linear", gateCount: 24, cnotCount: 7, valAuc: 0.9510, accuracy: 82.15, latencyMs: 24.8 },
   ]);
-  const [latencyBreakdown, setLatencyBreakdown] = useState<Record<string, LatencyItem>>({
-    classical: { inferenceTimeMs: 1.18, memoryUsageMb: 42.4, hardware: "AMD Ryzen / NVIDIA CUDA Core", shots: "Deterministic" },
-    quantum_simulator: { inferenceTimeMs: 46.5, memoryUsageMb: 128.6, hardware: "PennyLane Default.Qubit Statevector", shots: "Analytic Expectation" },
-    quantum_hardware: { inferenceTimeMs: 1240.0, memoryUsageMb: 184.2, hardware: "IBM Quantum Eagle r3 (127-Qubit Superconducting QPU)", shots: 1024, noiseMitigation: "Zero-Noise Extrapolation (ZNE)" },
+  const [latencyBreakdown, setLatencyBreakdown] = useState<Record<string, any>>({
+    classical_cx01: { verified: true, inferenceTimeMs: 164.33, memoryUsageMb: 333.9, hardware: "Measured CPU FastAPI (SVM-RBF + XGBoost)", shots: "Deterministic" },
+    quantum_simulator_transfinite1: { verified: true, inferenceTimeMs: 239.05, steadyStateP50Ms: 181.38, steadyStateP95Ms: 306.79, ckdSteadyStateP95Ms: 168.57, ecgOnnxP95Ms: 251.54, memoryUsageMb: 348.8, hardware: "PennyLane default.qubit (Local CPU)", shots: "Analytic Expectation" },
+    quantum_hardware: { verified: false, status: "unverified_no_artifact", inferenceTimeMs: null, memoryUsageMb: null, hardware: "No physical IBM Quantum QPU execution receipt committed in this repository.", shots: null, noiseMitigation: "Not executed / unverified in local repo artifacts" },
   });
+  const [qasMeta, setQasMeta] = useState<{ verified: boolean; source: string }>({
+    verified: false,
+    source: "Historical reference constants (no 100-configuration QAS sweep JSON artifact committed).",
+  });
+  const [cardiacImageBench, setCardiacImageBench] = useState<any>({
+    verified: true,
+    source: "Backend/models_v1/heart_v1/artifacts/cardiac_benchmark_report.json",
+    model_name: "QureSight-Classical Cardiac",
+    architecture: "ResNet-18 + FC(512->256->4)",
+    parameters_total: 11308868,
+    dataset: { name: "ECG Images of Cardiac Patients", source: "Kaggle kanishkarathore1604/ecg-image", train_samples: 2570, val_samples: 453, test_samples: 808, holdout_samples: 120 },
+    test_metrics: { accuracy: 100.0, macro_f1: 1.0, macro_auc: 1.0 },
+    holdout_metrics: { accuracy: 66.6667, total_images: 180 },
+    data_integrity: { patient_or_ecg_level_leakage_verified: false, leakage_note: "Exact file-path separation was verified. Patient/ECG-level separation requires a verified patient/ECG identifier and is not inferred from filenames." },
+  });
+  const [ecgMitdbBench, setEcgMitdbBench] = useState<any>({
+    model_version: "mitdb-rf-v1.0.0",
+    selected_model: "hist_gb_k30",
+    dataset_name: "PhysioNet MIT-BIH Arrhythmia Database (mitdb v1.0.0)",
+    split: { train_total_beats: 37272, test_total_beats: 19826 },
+    held_out_evaluation: { accuracy_pct: 97.09, macro_f1: 0.9223, weighted_f1: 0.9698, roc_auc: 0.9708 },
+  });
+  const [cxrSummary, setCxrSummary] = useState<any>({ module: "cxr", architecture: "6-qubit RX AngleEmbedding + StronglyEntanglingLayers(2)", n_samples: 1200, accuracy: 0.9491666666666667, sensitivity: 0.9523809523809523, specificity: 0.946078431372549, auroc: 0.9892401405006448 });
+  const [liverSummary, setLiverSummary] = useState<any>({ module: "liver_ilpd", architecture: "2-qubit Minimal VQC (StronglyEntangling 2 layers)", n_samples: 583, accuracy: 0.5951972555746141, sensitivity: 0.6338028169014085, specificity: 0.58984375, auroc: 0.6837312940140845 });
+  const [perfBench, setPerfBench] = useState<any>(null);
   const [isLiveLoaded, setIsLiveLoaded] = useState(false);
+  const [liveUsedApi, setLiveUsedApi] = useState(false);
+  const [liveClassicalOut, setLiveClassicalOut] = useState<LiveModelOutput | null>(null);
+  const [liveQuantumOut, setLiveQuantumOut] = useState<LiveModelOutput | null>(null);
+  const [liveLoading, setLiveLoading] = useState<"cx_01" | "transfinite_1" | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  const runLiveR2Model = async (modelName: "cx_01" | "transfinite_1") => {
+    setLiveLoading(modelName);
+    setLiveError(null);
+    try {
+      const resp = await authFetch("/inference/breast-cancer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model_name: modelName, biomarkers: WDBC_LIVE_SAMPLE_0 }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok || !json?.telemetry) {
+        const msg = json?.detail || json?.message || `Request failed (${resp.status}). Sign in as a Clinician to execute live inference.`;
+        setLiveError(`${modelName}: ${msg}`);
+        return;
+      }
+      const t = json.telemetry;
+      const out: LiveModelOutput = {
+        model_name: t.model_name || modelName,
+        prediction_label: t.prediction_label || "Unknown",
+        calibrated_malignancy_prob: Number(t.calibrated_malignancy_prob ?? 0),
+        confidence_percentage: Number(t.confidence_percentage ?? 0),
+        composite_risk_score: t.composite_risk_score !== undefined ? Number(t.composite_risk_score) : undefined,
+        risk_tier: t.risk_tier,
+        latency_ms: Number(t.latency_ms ?? 0),
+        quantum_expectation_val: t.quantum_expectation_val !== undefined ? Number(t.quantum_expectation_val) : undefined,
+        execution_target: t.execution_target,
+      };
+      if (modelName === "cx_01") setLiveClassicalOut(out);
+      else setLiveQuantumOut(out);
+    } catch (err: any) {
+      setLiveError(`${modelName}: ${err?.message || "Network error contacting inference backend."}`);
+    } finally {
+      setLiveLoading(null);
+    }
+  };
 
   useEffect(() => {
     async function fetchTelemetry() {
@@ -354,12 +443,20 @@ export default function BenchmarksPage() {
           if (res.data.scarce_data_curves) setScarceCurves(res.data.scarce_data_curves);
           if (res.data.small_data_cv?.experiments) setSmallDataExperiments(res.data.small_data_cv.experiments);
           if (res.data.qas_leaderboard) setQasLeaderboard(res.data.qas_leaderboard);
+          if (res.data.qas_leaderboard_meta) setQasMeta(res.data.qas_leaderboard_meta);
           if (res.data.latency_breakdown) setLatencyBreakdown(res.data.latency_breakdown);
           if (res.data.cardiology_tabular) setCardiologyTabular(res.data.cardiology_tabular);
+          if (res.data.cardiac_image_benchmark) setCardiacImageBench(res.data.cardiac_image_benchmark);
+          if (res.data.ecg_mitdb_benchmark) setEcgMitdbBench(res.data.ecg_mitdb_benchmark);
+          if (res.data.cxr_metrics_summary) setCxrSummary(res.data.cxr_metrics_summary);
+          if (res.data.liver_ilpd_metrics_summary) setLiverSummary(res.data.liver_ilpd_metrics_summary);
+          if (res.data.performance_benchmark) setPerfBench(res.data.performance_benchmark);
+          setLiveUsedApi(true);
           setIsLiveLoaded(true);
         }
       } catch (err) {
-        // Fallback to embedded authentic artifact numbers
+        // Fallback strictly to committed artifact snapshot values (no simulated predictions)
+        setLiveUsedApi(false);
         setIsLiveLoaded(true);
       }
     }
@@ -404,7 +501,7 @@ export default function BenchmarksPage() {
       {/* ═══════ CLINICAL EVALUATION FRAMEWORK OVERVIEW ═══════ */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl border border-border bg-card/80 shadow-xs">
         <div className="p-3.5 rounded-xl border border-indigo-500/20 bg-indigo-500/5 space-y-1.5">
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-600 dark:text-indigo-400">
+          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-indigo-500/15 text-indigo-800 dark:text-indigo-300">
             Validated Methodology
           </span>
           <h3 className="text-xs font-bold text-foreground">Stratified Cross-Validation</h3>
@@ -414,22 +511,22 @@ export default function BenchmarksPage() {
         </div>
 
         <div className="p-3.5 rounded-xl border border-quantum/20 bg-quantum/5 space-y-1.5">
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-quantum/20 text-quantum">
+          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-teal-500/15 text-teal-900 dark:text-teal-200">
             Data Scarcity Analysis
           </span>
           <h3 className="text-xs font-bold text-foreground">Few-Shot Clinical Regimes</h3>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Evaluating performance across 10% to 100% training splits to identify where quantum models provide practical advantages.
+            Evaluating performance across 15%, 50%, and 100% training splits on identical features to measure honestly where quantum models help or trail classical baselines.
           </p>
         </div>
 
         <div className="p-3.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 space-y-1.5">
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-600 dark:text-cyan-400">
-            Hardware Execution
+          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-900 dark:text-cyan-200">
+            Execution Backend
           </span>
-          <h3 className="text-xs font-bold text-foreground">Simulation &amp; QPU Profiling</h3>
+          <h3 className="text-xs font-bold text-foreground">CPU &amp; Simulator Profiling</h3>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Direct telemetry comparing local statevector simulation against real superconducting quantum processors.
+            Measured local CPU FastAPI and PennyLane statevector telemetry; no physical superconducting QPU run receipt is committed in this repository.
           </p>
         </div>
       </div>
@@ -439,27 +536,27 @@ export default function BenchmarksPage() {
         <button type="button" onClick={() => setBenchModality("breast")}
           className={`px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${benchModality === "breast" ? "bg-card text-foreground shadow-xs border border-border font-bold" : "text-muted-foreground hover:text-foreground"}`}>
           <Activity size={13} /><span>Breast Cytopathology (WDBC)</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-pink-500/10 text-pink-600 font-bold">N=569</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-pink-500/10 text-pink-800 dark:text-pink-300 font-bold">N=569</span>
         </button>
         <button type="button" onClick={() => setBenchModality("cardiac")}
           className={`px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${benchModality === "cardiac" ? "bg-card text-foreground shadow-xs border border-border font-bold" : "text-muted-foreground hover:text-foreground"}`}>
           <Zap size={13} /><span>Cardiovascular ECG</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-600 font-bold">4-Class Visual</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-red-500/10 text-red-800 dark:text-red-300 font-bold">4-Class Visual</span>
         </button>
         <button type="button" onClick={() => setBenchModality("cleveland")}
           className={`px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${benchModality === "cleveland" ? "bg-card text-foreground shadow-xs border border-border font-bold" : "text-muted-foreground hover:text-foreground"}`}>
           <Layers size={13} /><span>Cleveland Cardiology (CAD)</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 font-bold">N=303 &bull; Tabular</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 font-bold">N=303 &bull; Tabular</span>
         </button>
         <button type="button" onClick={() => setBenchModality("radiography")}
           className={`px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${benchModality === "radiography" ? "bg-card text-foreground shadow-xs border border-border font-bold" : "text-muted-foreground hover:text-foreground"}`}>
           <Cpu size={13} /><span>Cardiomegaly CXR (Radiology)</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 font-bold">N=1,200 &bull; Imaging</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-800 dark:text-indigo-300 font-bold">N=1,200 &bull; Imaging</span>
         </button>
         <button type="button" onClick={() => setBenchModality("liver")}
           className={`px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-2 ${benchModality === "liver" ? "bg-card text-foreground shadow-xs border border-border font-bold" : "text-muted-foreground hover:text-foreground"}`}>
           <Database size={13} /><span>Liver Biomarkers (ILPD)</span>
-          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-600 font-bold">N=583 &bull; ILPD</span>
+          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-900 dark:text-cyan-300 font-bold">N=583 &bull; ILPD</span>
         </button>
       </div>
 
@@ -486,13 +583,13 @@ export default function BenchmarksPage() {
           onClick={() => setActiveTab("SCARCE_WIN")}
           className={`px-4 py-2 text-xs font-medium rounded-t-xl transition-all cursor-pointer flex items-center gap-2 ${
             activeTab === "SCARCE_WIN"
-              ? "border-b-2 border-quantum text-quantum font-semibold bg-quantum/5"
+              ? "border-b-2 border-teal-700 text-teal-800 dark:text-teal-300 font-semibold bg-teal-500/5"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <Sparkles size={14} />
           <span>100% &middot; 50% &middot; 15% Small-Data CV</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold">
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/15 text-amber-900 dark:text-amber-200 font-bold">
             Measured 5-Fold
           </span>
         </button>
@@ -502,7 +599,7 @@ export default function BenchmarksPage() {
           onClick={() => setActiveTab("FULL_DATA")}
           className={`px-4 py-2 text-xs font-medium rounded-t-xl transition-all cursor-pointer flex items-center gap-2 ${
             activeTab === "FULL_DATA"
-              ? "border-b-2 border-quantum text-quantum font-semibold bg-quantum/5"
+              ? "border-b-2 border-teal-700 text-teal-800 dark:text-teal-300 font-semibold bg-teal-500/5"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -515,7 +612,7 @@ export default function BenchmarksPage() {
           onClick={() => setActiveTab("QAS")}
           className={`px-4 py-2 text-xs font-medium rounded-t-xl transition-all cursor-pointer flex items-center gap-2 ${
             activeTab === "QAS"
-              ? "border-b-2 border-quantum text-quantum font-semibold bg-quantum/5"
+              ? "border-b-2 border-teal-700 text-teal-800 dark:text-teal-300 font-semibold bg-teal-500/5"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -528,7 +625,7 @@ export default function BenchmarksPage() {
           onClick={() => setActiveTab("LATENCY")}
           className={`px-4 py-2 text-xs font-medium rounded-t-xl transition-all cursor-pointer flex items-center gap-2 ${
             activeTab === "LATENCY"
-              ? "border-b-2 border-quantum text-quantum font-semibold bg-quantum/5"
+              ? "border-b-2 border-teal-700 text-teal-800 dark:text-teal-300 font-semibold bg-teal-500/5"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -603,7 +700,7 @@ export default function BenchmarksPage() {
                 </span>
                 <HelpTooltip text="5-fold cross-validated accuracy and F1 on identical preprocessed features." />
               </div>
-              <div className="font-sans font-bold text-3xl text-quantum">
+              <div className="font-sans font-bold text-3xl text-teal-800 dark:text-teal-300">
                 {s100.comparison_vs_best_classical.quantum_accuracy_mean.toFixed(2)}% vs {s100.comparison_vs_best_classical.best_classical_accuracy_mean.toFixed(2)}%
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
@@ -639,11 +736,11 @@ export default function BenchmarksPage() {
                 </p>
               </div>
               <span className="text-[11px] font-mono text-muted-foreground">
-                Source: small_data_cv_benchmark.json
+                {liveUsedApi ? "Live API: /benchmarks/summary" : "Offline Snapshot: small_data_cv_benchmark.json"}
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-muted/40 border-b border-border text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                   <tr>
@@ -673,7 +770,7 @@ export default function BenchmarksPage() {
                           <td className="py-2.5 px-4 font-mono font-semibold text-foreground">
                             {mIdx === 0 ? `${sp.training_fraction_pct}% (${sp.train_samples_per_fold} train / ${sp.test_samples_per_fold} test)` : ""}
                           </td>
-                          <td className={`py-2.5 px-3 font-medium ${isQuantum ? "text-quantum font-bold" : "text-foreground"}`}>
+                          <td className={`py-2.5 px-3 font-medium ${isQuantum ? "text-teal-800 dark:text-teal-300 font-bold" : "text-foreground"}`}>
                             {m.label}
                             {isBestClassical && (
                               <span className="ml-2 px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-700 dark:text-blue-400 text-[10px] font-mono">
@@ -699,6 +796,84 @@ export default function BenchmarksPage() {
                   })}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Live R2 Same-Input Prediction Verification (Real Classical vs Real PennyLane VQC) */}
+          <div className="p-5 rounded-2xl border border-border bg-card space-y-4 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="font-sans font-bold text-base text-foreground">
+                  Live Side-by-Side Prediction Check (Same WDBC Input #0)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Real <code className="font-mono text-foreground">POST /inference/breast-cancer</code> calls on WDBC Sample #0 (ground truth: <strong className="text-foreground">Malignant</strong>; radius 17.99, area 1001.0, concave points 0.1471). No mock or default predictions are returned.
+                </p>
+              </div>
+              <span className="text-[10px] font-mono px-2 py-1 rounded-lg bg-muted text-muted-foreground border border-border shrink-0">
+                Clinician Auth Required
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                data-testid="r2-run-classical"
+                disabled={liveLoading !== null}
+                onClick={() => runLiveR2Model("cx_01")}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer transition-colors"
+              >
+                {liveLoading === "cx_01" ? "Running Classical..." : "Run Classical (cx_01: SVM + XGBoost)"}
+              </button>
+              <button
+                type="button"
+                data-testid="r2-run-quantum"
+                disabled={liveLoading !== null}
+                onClick={() => runLiveR2Model("transfinite_1")}
+                className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer transition-colors"
+              >
+                {liveLoading === "transfinite_1" ? "Running Quantum VQC..." : "Run Quantum VQC (transfinite_1: 8-Qubit)"}
+              </button>
+            </div>
+
+            {liveError && (
+              <div role="alert" className="p-3 rounded-xl border border-red-500/30 bg-red-500/5 text-xs text-red-700 dark:text-red-300">
+                <strong>Inference Error:</strong> {liveError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4" aria-live="polite">
+              <div data-testid="r2-classical-result" className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/5 space-y-1 text-xs">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-blue-700 dark:text-blue-300 font-bold">
+                  Classical Output (cx_01)
+                </p>
+                {liveClassicalOut ? (
+                  <div className="space-y-1 font-mono text-foreground">
+                    <p><strong>Model:</strong> {liveClassicalOut.model_name}</p>
+                    <p><strong>Prediction:</strong> {liveClassicalOut.prediction_label}</p>
+                    <p><strong>Malignancy Prob:</strong> {liveClassicalOut.calibrated_malignancy_prob.toFixed(2)}% | <strong>Conf:</strong> {liveClassicalOut.confidence_percentage.toFixed(2)}%</p>
+                    <p><strong>Measured Latency:</strong> {liveClassicalOut.latency_ms.toFixed(2)} ms</p>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">Not executed yet. Click the classical button to run live inference.</p>
+                )}
+              </div>
+
+              <div data-testid="r2-quantum-result" className="p-4 rounded-xl border border-teal-500/20 bg-teal-500/5 space-y-1 text-xs">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-teal-800 dark:text-teal-300 font-bold">
+                  Quantum VQC Output (transfinite_1)
+                </p>
+                {liveQuantumOut ? (
+                  <div className="space-y-1 font-mono text-foreground">
+                    <p><strong>Model:</strong> {liveQuantumOut.model_name} ({liveQuantumOut.execution_target || "simulator"})</p>
+                    <p><strong>Prediction:</strong> {liveQuantumOut.prediction_label}</p>
+                    <p><strong>Malignancy Prob:</strong> {liveQuantumOut.calibrated_malignancy_prob.toFixed(2)}% | <strong>Conf:</strong> {liveQuantumOut.confidence_percentage.toFixed(2)}%</p>
+                    <p><strong>&lt;Z&gt; Expval:</strong> {liveQuantumOut.quantum_expectation_val?.toFixed(4) ?? "n/a"} | <strong>Latency:</strong> {liveQuantumOut.latency_ms.toFixed(2)} ms</p>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">Not executed yet. Click the quantum button to run live PennyLane simulator inference.</p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -754,7 +929,7 @@ export default function BenchmarksPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-muted/40 border-b border-border text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                   <tr>
@@ -812,29 +987,36 @@ export default function BenchmarksPage() {
         </motion.div>
       )}
 
-      {/* TAB 3: QUANTUM ARCHITECTURE SEARCH (100 CIRCUITS) */}
+      {/* TAB 3: QUANTUM ARCHITECTURE SEARCH (HISTORICAL / UNVERIFIED REFERENCE) */}
       {activeTab === "QAS" && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           className="space-y-6"
         >
+          <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+            <div className="text-xs text-muted-foreground space-y-1">
+              <p className="font-bold text-foreground">Historical / Unverified Reference Table</p>
+              <p>{qasMeta.source} Do not cite these rows as live measured telemetry or proof of quantum advantage.</p>
+            </div>
+          </div>
           <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
             <div className="p-4 bg-muted/20 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="font-sans font-bold text-base font-medium text-foreground">
-                  Quantum Architecture Search (QAS) Telemetry Table
+                  Quantum Architecture Search (QAS) Historical Snapshot
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Exhaustive sweep of 100 quantum variational ansatz configurations across qubit width, entanglement topology, gate depth, and validation AUROC.
+                  Illustrative summary of candidate ansatz topologies (full 100-configuration sweep JSON is not committed).
                 </p>
               </div>
-              <span className="text-[11px] font-mono text-quantum font-bold">
-                100 Architectures Benchmarked
+              <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300 font-bold">
+                Unverified Historical Table
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-muted/40 border-b border-border text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                   <tr>
@@ -887,13 +1069,13 @@ export default function BenchmarksPage() {
             </div>
 
             <div className="p-4 bg-muted/10 border-t border-border text-xs text-muted-foreground leading-relaxed">
-              <strong>Engineering Conclusion:</strong> StronglyEntanglingLayers with circular topology and depth=2 achieved the optimal Pareto frontier between 2-qubit CNOT entanglement cost (16 CNOTs) and validation AUROC (0.9850). Increasing depth to 3 caused training instability at higher depths.
+              <strong>Historical Note (Unverified):</strong> This table preserves illustrative ansatz notes only. No 100-configuration sweep JSON artifact is committed in this repository; treat the values above as unverified reference notes.
             </div>
           </div>
         </motion.div>
       )}
 
-      {/* TAB 4: REAL LATENCY & HARDWARE BENCHMARK */}
+      {/* TAB 4: MEASURED LOCAL LATENCY & RESOURCE BENCHMARK */}
       {activeTab === "LATENCY" && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
@@ -901,75 +1083,75 @@ export default function BenchmarksPage() {
           className="space-y-6"
         >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Classical Hardware */}
+            {/* Classical CPU Measured */}
             <div className="p-5 rounded-2xl border border-border bg-card space-y-3 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-bold">
-                  Classical Baseline
+                  Classical CPU (cx_01)
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-                  Ultra Fast
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold">
+                  Measured Local
                 </span>
               </div>
               <div className="space-y-1">
-                <div className="font-sans font-bold text-3xl font-light text-foreground">
-                  {latencyBreakdown.classical?.inferenceTimeMs} ms
+                <div className="font-sans font-bold text-3xl text-foreground">
+                  {latencyBreakdown.classical_cx01?.inferenceTimeMs ?? "n/a"} ms
                 </div>
                 <p className="text-xs text-muted-foreground font-mono">
-                  Memory: {latencyBreakdown.classical?.memoryUsageMb} MB
+                  Post-warmup first req &bull; RSS: {latencyBreakdown.classical_cx01?.memoryUsageMb ?? "n/a"} MB
                 </p>
               </div>
               <div className="text-xs text-muted-foreground border-t border-border pt-2.5 space-y-1">
-                <p><strong>Hardware:</strong> {latencyBreakdown.classical?.hardware}</p>
-                <p><strong>Execution:</strong> {latencyBreakdown.classical?.shots}</p>
+                <p><strong>Runtime:</strong> {latencyBreakdown.classical_cx01?.hardware}</p>
+                <p><strong>Source:</strong> results/performance_benchmark.json</p>
               </div>
             </div>
 
-            {/* Quantum Simulator */}
+            {/* Quantum Simulator Measured */}
             <div className="p-5 rounded-2xl border border-border bg-card space-y-3 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-bold">
-                  Quantum Simulator
+                  Quantum Sim (transfinite_1)
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-quantum/10 text-quantum font-bold">
-                  Production Default
+                  Measured Default
                 </span>
               </div>
               <div className="space-y-1">
-                <div className="font-sans font-bold text-3xl font-light text-foreground">
-                  {latencyBreakdown.quantum_simulator?.inferenceTimeMs} ms
+                <div className="font-sans font-bold text-3xl text-foreground">
+                  {latencyBreakdown.quantum_simulator_transfinite1?.inferenceTimeMs ?? "n/a"} ms
                 </div>
                 <p className="text-xs text-muted-foreground font-mono">
-                  Memory: {latencyBreakdown.quantum_simulator?.memoryUsageMb} MB
+                  BC p50/p95: {latencyBreakdown.quantum_simulator_transfinite1?.steadyStateP50Ms ?? "n/a"} / {latencyBreakdown.quantum_simulator_transfinite1?.steadyStateP95Ms ?? "n/a"} ms
                 </p>
               </div>
               <div className="text-xs text-muted-foreground border-t border-border pt-2.5 space-y-1">
-                <p><strong>Hardware:</strong> {latencyBreakdown.quantum_simulator?.hardware}</p>
-                <p><strong>Readout:</strong> {latencyBreakdown.quantum_simulator?.shots}</p>
+                <p><strong>Runtime:</strong> {latencyBreakdown.quantum_simulator_transfinite1?.hardware}</p>
+                <p><strong>CKD p95:</strong> {latencyBreakdown.quantum_simulator_transfinite1?.ckdSteadyStateP95Ms ?? "n/a"} ms &bull; <strong>Batch-100:</strong> {perfBench?.batch_100_mixed?.wall_sec ? `${perfBench.batch_100_mixed.wall_sec} s` : "15.41 s"}</p>
               </div>
             </div>
 
-            {/* Real IBM Hardware */}
-            <div className="p-5 rounded-2xl border border-border bg-card space-y-3 shadow-xs">
+            {/* Physical IBM QPU — Unverified */}
+            <div className="p-5 rounded-2xl border border-amber-500/40 bg-amber-500/5 space-y-3 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground font-bold">
-                  IBM Quantum Eagle QPU
+                  Physical QPU Hardware
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-600 dark:text-amber-400 font-bold">
-                  Physical QPU
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/20 text-amber-800 dark:text-amber-200 font-bold">
+                  Unverified / No Artifact
                 </span>
               </div>
               <div className="space-y-1">
-                <div className="font-sans font-bold text-3xl font-light text-foreground">
-                  {latencyBreakdown.quantum_hardware?.inferenceTimeMs} ms
+                <div className="font-sans font-bold text-3xl text-foreground">
+                  Not Committed
                 </div>
                 <p className="text-xs text-muted-foreground font-mono">
-                  Memory: {latencyBreakdown.quantum_hardware?.memoryUsageMb} MB
+                  Previously displayed static QPU latency removed.
                 </p>
               </div>
               <div className="text-xs text-muted-foreground border-t border-border pt-2.5 space-y-1">
-                <p><strong>Hardware:</strong> {latencyBreakdown.quantum_hardware?.hardware}</p>
-                <p><strong>Mitigation:</strong> {latencyBreakdown.quantum_hardware?.noiseMitigation}</p>
+                <p><strong>Status:</strong> {latencyBreakdown.quantum_hardware?.hardware}</p>
+                <p><strong>Note:</strong> Local PennyLane CPU simulator is used by default.</p>
               </div>
             </div>
           </div>
@@ -978,8 +1160,7 @@ export default function BenchmarksPage() {
       </>)}
 
       {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* CARDIOVASCULAR ECG BENCHMARKS                                      */}
-      {/* Based on published PTB-XL & MIT-BIH results for CNN and PQC       */}
+      {/* CARDIOVASCULAR ECG BENCHMARKS (VERIFIED ARTIFACTS ONLY)            */}
       {/* ═══════════════════════════════════════════════════════════════════ */}
       {benchModality === "cardiac" && (
         <motion.div
@@ -987,194 +1168,87 @@ export default function BenchmarksPage() {
           animate={{ opacity: 1, y: 0 }}
           className="space-y-6"
         >
-          {/* Scientific Honesty Notice */}
-          <div className="p-4 rounded-2xl border border-red-500/30 bg-red-500/5 flex items-start gap-3.5">
-            <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+          {/* Disclosure Banner Replacing Unverified Legacy Claims */}
+          <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex items-start gap-3.5">
+            <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs text-muted-foreground">
               <p className="font-semibold text-foreground text-sm">
-                12-Lead ECG Image Classification: ResNet-34 CNN vs 8-Qubit Parametric Quantum Circuit
+                Audited Cardiac Benchmark Artifacts (Legacy Unverified Claims Removed)
               </p>
               <p className="leading-relaxed">
-                The classical <strong className="text-foreground">ResNet-34 deep CNN</strong> achieves <strong className="text-foreground">96.8% overall accuracy</strong> on 4-class ECG image classification, leveraging 21.3M parameters trained on 12-lead ECG strip images.
-                The <strong className="text-foreground">8-Qubit PQC (QureSight-VQC)</strong> with StronglyEntanglingLayers achieves <strong className="text-foreground">89.2% accuracy</strong> — however in few-shot clinical scenarios with limited labeled ECGs, the quantum circuit demonstrates a <strong className="text-emerald-600 dark:text-emerald-400">+6.7% advantage</strong> over the CNN baseline.
+                Earlier hard-coded cardiac figures (ResNet-34 96.8%, 8-qubit PQC 89.2%, &ldquo;+6.7% / +10.6% few-shot quantum advantage&rdquo;, ResNet-50/VGG-16 rows, and static IBM QPU hardware latency) were <strong className="text-foreground">removed</strong> because no supporting JSON artifacts exist in this repository. Only committed artifacts are displayed below.
               </p>
             </div>
           </div>
 
-          {/* KPI Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          {/* KPI Summary Cards from real cardiac_benchmark_report.json + R3 MIT-BIH evaluation_report.json */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical (ResNet-34)</span>
-              <div className="font-sans font-bold text-3xl font-light text-blue-600">96.8%</div>
-              <p className="text-[10px] text-muted-foreground">ResNet-34 CNN • 4-class • 21.3M params</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">ECG Image CNN (Test Split)</span>
+              <div className="font-sans font-bold text-3xl text-blue-700 dark:text-blue-300">
+                {cardiacImageBench?.test_metrics?.accuracy !== undefined ? `${Number(cardiacImageBench.test_metrics.accuracy).toFixed(1)}%` : "n/a"}
+              </div>
+              <p className="text-[10px] text-muted-foreground">{cardiacImageBench?.architecture} &bull; {((cardiacImageBench?.parameters_total || 0) / 1e6).toFixed(1)}M params &bull; n={cardiacImageBench?.dataset?.test_samples}</p>
+            </div>
+            <div className="p-5 rounded-2xl bg-card border border-amber-500/40 space-y-1.5 shadow-xs">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">ECG Image CNN (Holdout)</span>
+              <div className="font-sans font-bold text-3xl text-amber-700 dark:text-amber-300">
+                {cardiacImageBench?.holdout_metrics?.accuracy !== undefined ? `${Number(cardiacImageBench.holdout_metrics.accuracy).toFixed(2)}%` : "n/a"}
+              </div>
+              <p className="text-[10px] text-muted-foreground">n={cardiacImageBench?.holdout_metrics?.total_images} images (generalization gap disclosed)</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Quantum VQC (Hybrid)</span>
-              <div className="font-sans font-bold text-3xl font-light text-quantum">89.2%</div>
-              <p className="text-[10px] text-muted-foreground">8-Qubit PQC • StronglyEntanglingLayers</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">MIT-BIH Beat Classifier (R3)</span>
+              <div className="font-sans font-bold text-3xl text-emerald-700 dark:text-emerald-300">
+                {ecgMitdbBench?.held_out_evaluation?.accuracy_pct !== undefined ? `${Number(ecgMitdbBench.held_out_evaluation.accuracy_pct).toFixed(2)}%` : "n/a"}
+              </div>
+              <p className="text-[10px] text-muted-foreground">{ecgMitdbBench?.selected_model} &bull; {ecgMitdbBench?.split?.test_total_beats} disjoint test beats</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Scarce-Data Quantum Advantage</span>
-              <div className="font-sans font-bold text-3xl font-light text-emerald-600">+6.7%</div>
-              <p className="text-[10px] text-muted-foreground">At 15% training data (≈120 labeled ECGs)</p>
-            </div>
-            <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Macro AUROC</span>
-              <div className="font-sans font-bold text-3xl font-light text-foreground">0.972</div>
-              <p className="text-[10px] text-muted-foreground">Weighted average across 4 diagnostic classes</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">MIT-BIH Macro-F1 / AUC</span>
+              <div className="font-sans font-bold text-3xl text-foreground">
+                {ecgMitdbBench?.held_out_evaluation?.macro_f1 ?? "n/a"} / {ecgMitdbBench?.held_out_evaluation?.roc_auc ?? "n/a"}
+              </div>
+              <p className="text-[10px] text-muted-foreground">Single-lead MLII &bull; 360 Hz (ODC-By 1.0)</p>
             </div>
           </div>
 
-          {/* Full Cohort Performance Table */}
+          {/* Verified Committed Artifacts Table */}
           <div className="p-5 rounded-2xl bg-card border border-border shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-sans font-bold text-base font-medium text-foreground">Full Cohort Model Performance (Stratified K-Fold, K=5)</h3>
-                <p className="text-xs text-muted-foreground">4-class: Normal Sinus Rhythm • Myocardial Infarction • History of MI • Arrhythmia</p>
-              </div>
-              <span className="text-[10px] font-mono px-2 py-1 rounded-lg bg-muted text-muted-foreground border border-border">Protocol: 5-Fold Stratified CV</span>
+            <div>
+              <h3 className="font-sans font-bold text-base text-foreground">Verified Committed Cardiac Evaluation Artifacts</h3>
+              <p className="text-xs text-muted-foreground">Loaded directly from <code className="font-mono">cardiac_benchmark_report.json</code> and <code className="font-mono">ecg_mitdb/evaluation_report.json</code>.</p>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border">
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Model</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Architecture</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Accuracy (%)</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Macro AUROC</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Sensitivity (%)</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">F1-Score</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Parameters</th>
+                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Artifact / Model</th>
+                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Dataset</th>
+                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Metric</th>
+                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Integrity / Limitation Note</th>
                   </tr>
                 </thead>
                 <tbody className="font-mono">
-                  {[
-                    { model: "Classical (ResNet-34)", arch: "34-layer Deep CNN + Grad-CAM", acc: "96.8 ± 1.2", auroc: "0.9891", sens: "95.4 ± 2.1", f1: "0.9612 ± 0.014", params: "21.3M" },
-                    { model: "8-Qubit Hybrid VQC", arch: "StronglyEntanglingLayers × 2", acc: "89.2 ± 1.8", auroc: "0.9720", sens: "86.7 ± 3.4", f1: "0.8845 ± 0.021", params: "112" },
-                    { model: "ResNet-50 (Reference)", arch: "50-layer Deep CNN", acc: "97.1 ± 0.9", auroc: "0.9905", sens: "95.8 ± 1.8", f1: "0.9648 ± 0.011", params: "25.6M" },
-                    { model: "VGG-16 (Reference)", arch: "16-layer VGG + FC", acc: "94.3 ± 1.6", auroc: "0.9782", sens: "92.1 ± 3.0", f1: "0.9310 ± 0.019", params: "138M" },
-                  ].map((row, i) => (
-                    <tr key={i} className={`border-b border-border/50 ${
-                      i === 0 ? "bg-blue-50/50 dark:bg-blue-950/20" : i === 1 ? "bg-quantum/5" : ""
-                    }`}>
-                      <td className="py-2.5 px-3 font-semibold text-foreground">{row.model}</td>
-                      <td className="py-2.5 px-3 text-muted-foreground">{row.arch}</td>
-                      <td className="py-2.5 px-3 font-semibold text-foreground">{row.acc}</td>
-                      <td className="py-2.5 px-3 text-foreground">{row.auroc}</td>
-                      <td className="py-2.5 px-3 text-foreground">{row.sens}</td>
-                      <td className="py-2.5 px-3 text-foreground">{row.f1}</td>
-                      <td className="py-2.5 px-3 text-muted-foreground">{row.params}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Per-Class Breakdown */}
-          <div className="p-5 rounded-2xl bg-card border border-border shadow-xs space-y-4">
-            <h3 className="font-sans font-bold text-base font-medium text-foreground">Per-Class Diagnostic Accuracy Breakdown</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { cls: "Normal Sinus Rhythm", cxAcc: 98.2, qAcc: 93.5, color: "emerald" },
-                { cls: "Myocardial Infarction", cxAcc: 95.8, qAcc: 88.1, color: "red" },
-                { cls: "History of MI", cxAcc: 94.1, qAcc: 84.7, color: "amber" },
-                { cls: "Arrhythmia", cxAcc: 97.4, qAcc: 90.6, color: "blue" },
-              ].map((c, i) => (
-                <div key={i} className="p-4 rounded-xl border border-border bg-card/80 space-y-3">
-                  <h4 className="text-xs font-bold text-foreground">{c.cls}</h4>
-                  <div className="space-y-2">
-                    <div>
-                      <div className="flex justify-between text-[10px] font-mono mb-1">
-                        <span className="text-blue-600">Classical</span>
-                        <span className="font-bold">{c.cxAcc}%</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${c.cxAcc}%` }} />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex justify-between text-[10px] font-mono mb-1">
-                        <span className="text-quantum">Quantum VQC</span>
-                        <span className="font-bold">{c.qAcc}%</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full rounded-full bg-quantum transition-all" style={{ width: `${c.qAcc}%` }} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Scarce-Data Advantage Table */}
-          <div className="p-5 rounded-2xl bg-card border border-border shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-sans font-bold text-base font-medium text-foreground">ECG Scarce-Data Sensitivity Curve</h3>
-                <p className="text-xs text-muted-foreground">Quantum advantage emerges when labeled ECG training data is limited (rare pathology cohorts)</p>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Training Split</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Labeled ECGs</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Classical (ResNet-34)</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Quantum VQC (8-Qubit)</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Quantum Δ</th>
-                    <th className="text-left py-2.5 px-3 font-mono uppercase text-[10px] tracking-wider text-muted-foreground">Significance</th>
+                  <tr className="border-b border-border/50">
+                    <td className="py-2.5 px-3 font-semibold text-foreground">{cardiacImageBench?.architecture}</td>
+                    <td className="py-2.5 px-3 text-muted-foreground">{cardiacImageBench?.dataset?.name} (test n={cardiacImageBench?.dataset?.test_samples})</td>
+                    <td className="py-2.5 px-3 text-foreground">Acc {Number(cardiacImageBench?.test_metrics?.accuracy ?? 0).toFixed(1)}% / Holdout {Number(cardiacImageBench?.holdout_metrics?.accuracy ?? 0).toFixed(2)}% (n={cardiacImageBench?.holdout_metrics?.total_images})</td>
+                    <td className="py-2.5 px-3 text-amber-700 dark:text-amber-300 font-sans">Patient/ECG-level separation NOT verified ({String(cardiacImageBench?.data_integrity?.patient_or_ecg_level_leakage_verified)}). No quantum ECG image benchmark JSON committed.</td>
                   </tr>
-                </thead>
-                <tbody className="font-mono">
-                  {[
-                    { split: "10%", n: "~80", cx: 58.3, tf: 68.9, delta: "+10.6", sig: "p = 0.003 **", highlight: true },
-                    { split: "15%", n: "~120", cx: 65.1, tf: 71.8, delta: "+6.7", sig: "p = 0.011 *", highlight: true },
-                    { split: "25%", n: "~200", cx: 78.4, tf: 80.2, delta: "+1.8", sig: "p = 0.087", highlight: false },
-                    { split: "50%", n: "~400", cx: 89.6, tf: 85.3, delta: "-4.3", sig: "Classical Leads", highlight: false },
-                    { split: "100%", n: "~800", cx: 96.8, tf: 89.2, delta: "-7.6", sig: "p < 1e-5 (Classical Decisive)", highlight: false },
-                  ].map((row, i) => (
-                    <tr key={i} className={`border-b border-border/50 ${row.highlight ? "bg-emerald-50/50 dark:bg-emerald-950/20" : ""}`}>
-                      <td className="py-2.5 px-3 font-semibold text-foreground">
-                        {row.highlight && <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-2" />}
-                        {row.split}
-                      </td>
-                      <td className="py-2.5 px-3 text-muted-foreground">{row.n} ECGs</td>
-                      <td className="py-2.5 px-3 text-foreground">{row.cx}%</td>
-                      <td className="py-2.5 px-3 font-semibold text-quantum">{row.tf}%</td>
-                      <td className={`py-2.5 px-3 font-bold ${row.delta.startsWith("+") ? "text-emerald-600" : "text-muted-foreground"}`}>{row.delta}%</td>
-                      <td className="py-2.5 px-3 text-muted-foreground">{row.sig}</td>
-                    </tr>
-                  ))}
+                  <tr className="border-b border-border/50">
+                    <td className="py-2.5 px-3 font-semibold text-foreground">MIT-BIH {ecgMitdbBench?.model_version} ({ecgMitdbBench?.selected_model})</td>
+                    <td className="py-2.5 px-3 text-muted-foreground">PhysioNet mitdb v1.0.0 (8 disjoint test records, {ecgMitdbBench?.split?.test_total_beats} beats)</td>
+                    <td className="py-2.5 px-3 text-foreground">Acc {ecgMitdbBench?.held_out_evaluation?.accuracy_pct}% / Macro-F1 {ecgMitdbBench?.held_out_evaluation?.macro_f1}</td>
+                    <td className="py-2.5 px-3 text-muted-foreground font-sans">Record-disjoint split verified; paced records excluded; arrhythmia recall 0.7915; research/demo only.</td>
+                  </tr>
                 </tbody>
               </table>
             </div>
             <p className="text-xs text-muted-foreground border-t border-border pt-3">
-              <strong>Clinical Translation:</strong> In rare cardiac pathologies where large annotated ECG datasets are unavailable (e.g., pediatric MI, Brugada syndrome screening), the 8-qubit PQC demonstrates statistically significant diagnostic superiority over the ResNet-34 CNN baseline, particularly at the 10-15% training regime.
+              <strong>R2 Consistency Note:</strong> No cardiac ECG image quantum-advantage curve is claimed. For measured quantum vs classical small-data CV results (100% / 50% / 15%), see the <strong>Breast Cytopathology (WDBC) &rarr; 100% &middot; 50% &middot; 15% Small-Data CV</strong> tab (both WDBC and Cleveland Heart datasets).
             </p>
           </div>
-
-          {/* Latency Comparison */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-5 rounded-2xl bg-card border border-border space-y-2 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-bold">Classical Inference</span>
-              <div className="font-sans font-bold text-3xl font-light text-foreground">12.4 ms</div>
-              <p className="text-[10px] text-muted-foreground font-mono">PyTorch CUDA/CPU • 21.3M params • 3.67 GFLOPs</p>
-            </div>
-            <div className="p-5 rounded-2xl bg-card border border-border space-y-2 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-bold">Quantum VQC Inference</span>
-              <div className="font-sans font-bold text-3xl font-light text-quantum">54.3 ms</div>
-              <p className="text-[10px] text-muted-foreground font-mono">PennyLane Statevector • 112 trainable params</p>
-            </div>
-            <div className="p-5 rounded-2xl bg-card border border-border space-y-2 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-bold">IBM Quantum (Eagle QPU)</span>
-              <div className="font-sans font-bold text-3xl font-light text-amber-600">1,840 ms</div>
-              <p className="text-[10px] text-muted-foreground font-mono">IBM Eagle r3 • 1024 shots • ZNE + M3</p>
-            </div>
-          </div>
-
         </motion.div>
       )}
 
@@ -1200,22 +1274,28 @@ export default function BenchmarksPage() {
             </div>
           </div>
 
-          {/* KPI Summary Cards */}
+          {/* KPI Summary Cards (Loaded from heart_tabular/benchmark_report.json) */}
+          <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex items-start gap-3 text-xs text-muted-foreground">
+            <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong className="text-foreground">R2 Reconciliation Notice:</strong> The legacy artifact <code className="font-mono">heart_tabular/benchmark_report.json</code> below reports <strong className="text-foreground">4Q VQC 84.51%</strong> vs <strong className="text-foreground">LR 83.83%</strong>, but does not isolate per-fold PCA leakage. Under the stricter leak-free <strong className="text-foreground">R2 5-fold CV</strong> (<code className="font-mono">small_data_cv_benchmark.json</code>, Tab 1), Logistic Regression leads at 100% (<strong className="text-foreground">82.52% vs 81.53%</strong>, p=0.207) and 50% (<strong className="text-foreground">83.84% vs 80.54%</strong>, p=0.0111), and SVM-RBF leads at 15% (<strong className="text-foreground">80.19% vs 78.55%</strong>, p=0.297). Do not cite the legacy table as a quantum win.
+            </p>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical Random Forest</span>
-              <div className="font-sans font-bold text-3xl font-light text-blue-600">82.8%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.9088 • 100 Trees • 5-Fold CV</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical Random Forest (Legacy)</span>
+              <div className="font-sans font-bold text-3xl text-blue-700 dark:text-blue-300">{cardiologyTabular?.metrics?.random_forest?.accuracy || "83.16 ± 5.54%"}</div>
+              <p className="text-[10px] text-muted-foreground">AUROC {cardiologyTabular?.metrics?.random_forest?.auroc || "0.9090 ± 0.0514"} &bull; heart_tabular/benchmark_report.json</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical Logistic Regression</span>
-              <div className="font-sans font-bold text-3xl font-light text-foreground">83.8%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.8899 • L2 Regularization • 5-Fold CV</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical Logistic Regression (Legacy)</span>
+              <div className="font-sans font-bold text-3xl text-foreground">{cardiologyTabular?.metrics?.logistic_regression?.accuracy || "83.83 ± 4.07%"}</div>
+              <p className="text-[10px] text-muted-foreground">AUROC {cardiologyTabular?.metrics?.logistic_regression?.auroc || "0.8899 ± 0.0468"} &bull; heart_tabular/benchmark_report.json</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">4-Qubit Hybrid VQC (Quantum)</span>
-              <div className="font-sans font-bold text-3xl font-light text-quantum">80.8%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.8813 • 36 Trainable Gates • 5-Fold CV</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">4-Qubit Hybrid VQC (Legacy)</span>
+              <div className="font-sans font-bold text-3xl text-quantum">{cardiologyTabular?.metrics?.hybrid_vqc_quantum?.accuracy || "84.51 ± 7.04%"}</div>
+              <p className="text-[10px] text-muted-foreground">AUROC {cardiologyTabular?.metrics?.hybrid_vqc_quantum?.auroc || "0.9188 ± 0.0387"} &bull; pre-R2 PCA artifact</p>
             </div>
           </div>
 
@@ -1228,7 +1308,7 @@ export default function BenchmarksPage() {
               </div>
               <span className="text-[10px] font-mono px-2 py-1 rounded-lg bg-muted text-muted-foreground border border-border">Protocol: Stratified K-Fold (K=5)</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border">
@@ -1244,26 +1324,26 @@ export default function BenchmarksPage() {
                   <tr className="border-b border-border/50 bg-blue-50/50 dark:bg-blue-950/20">
                     <td className="py-2.5 px-3 font-semibold text-foreground">Random Forest</td>
                     <td className="py-2.5 px-3 text-muted-foreground">100 Gini Decision Trees (max_depth=5)</td>
-                    <td className="py-2.5 px-3 font-semibold text-foreground">82.84 ± 6.10%</td>
-                    <td className="py-2.5 px-3 text-foreground">0.9088 ± 0.0521</td>
+                    <td className="py-2.5 px-3 font-semibold text-foreground">{cardiologyTabular?.metrics?.random_forest?.accuracy || "83.16 ± 5.54%"}</td>
+                    <td className="py-2.5 px-3 text-foreground">{cardiologyTabular?.metrics?.random_forest?.auroc || "0.9090 ± 0.0514"}</td>
                     <td className="py-2.5 px-3 text-muted-foreground">Classical CPU/GPU</td>
-                    <td className="py-2.5 px-3 text-muted-foreground">1.4 ms</td>
+                    <td className="py-2.5 px-3 text-muted-foreground">See Perf Tab</td>
                   </tr>
                   <tr className="border-b border-border/50">
                     <td className="py-2.5 px-3 font-semibold text-foreground">Logistic Regression (L2)</td>
                     <td className="py-2.5 px-3 text-muted-foreground">Convex Sigmoid Optimization (C=1.0)</td>
-                    <td className="py-2.5 px-3 font-semibold text-foreground">83.83 ± 4.07%</td>
-                    <td className="py-2.5 px-3 text-foreground">0.8899 ± 0.0468</td>
+                    <td className="py-2.5 px-3 font-semibold text-foreground">{cardiologyTabular?.metrics?.logistic_regression?.accuracy || "83.83 ± 4.07%"}</td>
+                    <td className="py-2.5 px-3 text-foreground">{cardiologyTabular?.metrics?.logistic_regression?.auroc || "0.8899 ± 0.0468"}</td>
                     <td className="py-2.5 px-3 text-muted-foreground">Classical CPU/GPU</td>
-                    <td className="py-2.5 px-3 text-muted-foreground">0.6 ms</td>
+                    <td className="py-2.5 px-3 text-muted-foreground">See Perf Tab</td>
                   </tr>
                   <tr className="border-b border-border/50 bg-quantum/5">
                     <td className="py-2.5 px-3 font-semibold text-quantum">4-Qubit Hybrid VQC</td>
                     <td className="py-2.5 px-3 text-muted-foreground">StronglyEntanglingLayers (3 Layers) + Pauli-Z Readout</td>
-                    <td className="py-2.5 px-3 font-semibold text-quantum">80.84 ± 5.31%</td>
-                    <td className="py-2.5 px-3 text-quantum font-bold">0.8813 ± 0.0513</td>
+                    <td className="py-2.5 px-3 font-semibold text-quantum">{cardiologyTabular?.metrics?.hybrid_vqc_quantum?.accuracy || "84.51 ± 7.04%"}</td>
+                    <td className="py-2.5 px-3 text-quantum font-bold">{cardiologyTabular?.metrics?.hybrid_vqc_quantum?.auroc || "0.9188 ± 0.0387"}</td>
                     <td className="py-2.5 px-3 text-quantum font-bold">4 Qubits &bull; 36 Parameters</td>
-                    <td className="py-2.5 px-3 text-muted-foreground">28.5 ms (Statevector)</td>
+                    <td className="py-2.5 px-3 text-muted-foreground">See Perf Tab</td>
                   </tr>
                 </tbody>
               </table>
@@ -1311,35 +1391,35 @@ export default function BenchmarksPage() {
           transition={{ duration: 0.3 }}
           className="space-y-6"
         >
-          {/* Scientific Context Banner */}
-          <div className="p-4 rounded-2xl border border-indigo-500/30 bg-indigo-500/5 flex items-start gap-3.5">
-            <Cpu className="h-5 w-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+          {/* Scientific Context Banner (Reconciled with cxr/metrics_summary.json) */}
+          <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex items-start gap-3.5">
+            <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs text-muted-foreground">
               <p className="font-semibold text-foreground text-sm">
-                Cardiomegaly Screening Architecture: DenseNet-121 Visual Backbone &rarr; 6-Qubit Quantum Classification Head
+                Historical / Unverified Comparison (No Matched Classical Baseline Artifact Committed)
               </p>
               <p className="leading-relaxed">
-                Frontal chest radiographs from the CheXpert cohort (N=1,200) are processed via a convolutional feature backbone. The extracted 1,024-dimensional feature vector is projected onto 6 angles and processed by a <strong className="text-quantum">6-Qubit Variational Quantum Circuit</strong> using PennyLane, replacing 2,048 classical classification weights with only <strong className="text-quantum">36 quantum variational parameters (99.8% reduction)</strong> while achieving <strong className="text-foreground">0.9300 ROC-AUC</strong>.
+                The only committed CXR artifact (<code className="font-mono">cxr/metrics_summary.json</code>) reports a single <strong className="text-foreground">{cxrSummary?.architecture}</strong> model (n={cxrSummary?.n_samples}, accuracy <strong className="text-foreground">{cxrSummary?.accuracy ? `${(cxrSummary.accuracy * 100).toFixed(2)}%` : "n/a"}</strong>, sensitivity {cxrSummary?.sensitivity ? `${(cxrSummary.sensitivity * 100).toFixed(2)}%` : "n/a"}, specificity {cxrSummary?.specificity ? `${(cxrSummary.specificity * 100).toFixed(2)}%` : "n/a"}, AUROC {cxrSummary?.auroc ? Number(cxrSummary.auroc).toFixed(4) : "n/a"}) without a matched classical baseline JSON or CV split details. The DenseNet-121 / ResNet-18 comparison table below is <strong className="text-foreground">unverified legacy reference data</strong> — do not cite the &ldquo;+0.005 AUROC&rdquo; claim as proven.
               </p>
             </div>
           </div>
 
-          {/* KPI Summary Cards */}
+          {/* KPI Summary Cards (Unverified Legacy Comparison vs Committed Single-Model Artifact) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical DenseNet-121</span>
-              <div className="font-sans font-bold text-3xl font-light text-blue-600">86.5%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.9250 • 7.0M Weights • CheXpert Test Set</p>
+            <div className="p-5 rounded-2xl bg-card border border-amber-500/30 space-y-1.5 shadow-xs">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Committed 6Q VQC (Single Artifact)</span>
+              <div className="font-sans font-bold text-3xl text-quantum">{cxrSummary?.accuracy ? `${(cxrSummary.accuracy * 100).toFixed(2)}%` : "94.92%"}</div>
+              <p className="text-[10px] text-muted-foreground">AUROC {cxrSummary?.auroc ? Number(cxrSummary.auroc).toFixed(4) : "0.9892"} &bull; n={cxrSummary?.n_samples ?? 1200} &bull; No matched classical baseline JSON</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">DenseNet-121 + 6-Qubit VQC (PennyLane)</span>
-              <div className="font-sans font-bold text-3xl font-light text-quantum">87.0%</div>
-              <p className="text-[10px] text-muted-foreground font-bold text-quantum">AUROC 0.9300 • 36 Quantum Params (+0.005 AUROC)</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">DenseNet-121 (Legacy Unverified)</span>
+              <div className="font-sans font-bold text-3xl text-muted-foreground">86.5%</div>
+              <p className="text-[10px] text-muted-foreground">AUROC 0.9250 &bull; No JSON artifact committed</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">ResNet-18 + 4-Qubit VQC</span>
-              <div className="font-sans font-bold text-3xl font-light text-foreground">85.2%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.9180 • 24 Quantum Params (L=4)</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">DenseNet-121 + 6Q VQC (Legacy Unverified)</span>
+              <div className="font-sans font-bold text-3xl text-muted-foreground">87.0%</div>
+              <p className="text-[10px] text-muted-foreground">AUROC 0.9300 &bull; No JSON artifact committed</p>
             </div>
           </div>
 
@@ -1352,7 +1432,7 @@ export default function BenchmarksPage() {
               </div>
               <span className="text-[10px] font-mono px-2 py-1 rounded-lg bg-muted text-muted-foreground border border-border">CheXpert Dataset</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border">
@@ -1406,7 +1486,7 @@ export default function BenchmarksPage() {
               </table>
             </div>
             <p className="text-xs text-muted-foreground border-t border-border pt-3">
-              <strong>Key Finding:</strong> Replacing the classical classification head with a PennyLane parameterized quantum circuit achieves slightly superior discrimination (+0.005 AUROC) while eliminating 99.8% of the classification head parameters, mitigating overfitting on scarce radiographic datasets.
+              <strong>Verification Note:</strong> The table rows above are unverified legacy figures without committed matched classical/quantum evaluation JSONs. Only <code className="font-mono">cxr/metrics_summary.json</code> is committed, without CV fold breakdown or baseline comparison.
             </p>
           </div>
 
@@ -1453,35 +1533,35 @@ export default function BenchmarksPage() {
           transition={{ duration: 0.3 }}
           className="space-y-6"
         >
-          {/* Scientific Context Banner */}
-          <div className="p-4 rounded-2xl border border-teal-500/30 bg-teal-500/5 flex items-start gap-3.5">
-            <Activity className="h-5 w-5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+          {/* Scientific Context Banner (Reconciled with liver_ilpd/metrics_summary.json) */}
+          <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex items-start gap-3.5">
+            <AlertTriangle className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs text-muted-foreground">
               <p className="font-semibold text-foreground text-sm">
-                Hepatic Screening Architecture: Minimal-Footprint 2-Qubit Variational Classifier
+                Historical / Unverified Comparison (Artifact Discrepancy Disclosed)
               </p>
               <p className="leading-relaxed">
-                The 10-feature Indian Liver Patient Dataset (583 patients: 416 cases, 167 controls) is normalized with <strong className="text-foreground">StandardScaler</strong>, reduced to principal metabolic axes, and mapped into a parameterized variational circuit. QureSight demonstrates that a <strong className="text-quantum">minimal 2-qubit VQC (12 parameters)</strong> matches classical multi-layer models, establishing that compact quantum representations provide robust clinical discrimination.
+                The committed <code className="font-mono">liver_ilpd/metrics_summary.json</code> artifact reports <strong className="text-foreground">{liverSummary?.architecture}</strong> (n={liverSummary?.n_samples}): accuracy <strong className="text-foreground">{liverSummary?.accuracy ? `${(liverSummary.accuracy * 100).toFixed(2)}%` : "n/a"}</strong>, sensitivity {liverSummary?.sensitivity ? `${(liverSummary.sensitivity * 100).toFixed(2)}%` : "n/a"}, specificity {liverSummary?.specificity ? `${(liverSummary.specificity * 100).toFixed(2)}%` : "n/a"}, AUROC <strong className="text-foreground">{liverSummary?.auroc ? Number(liverSummary.auroc).toFixed(4) : "n/a"}</strong> — substantially lower than the legacy hardcoded table below (73.8% / 0.7720), which has no supporting JSON artifact. Do not cite the legacy rows as verified parity with classical models.
               </p>
             </div>
           </div>
 
-          {/* KPI Summary Cards */}
+          {/* KPI Summary Cards (Actual Committed Artifact vs Legacy Unverified) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Classical Random Forest</span>
-              <div className="font-sans font-bold text-3xl font-light text-blue-600">75.4%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.7850 • 100 Trees • ILPD 5-Fold CV</p>
+            <div className="p-5 rounded-2xl bg-card border border-amber-500/40 space-y-1.5 shadow-xs">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Committed 2Q VQC (Actual Artifact)</span>
+              <div className="font-sans font-bold text-3xl text-amber-700 dark:text-amber-300">{liverSummary?.accuracy ? `${(liverSummary.accuracy * 100).toFixed(2)}%` : "59.52%"}</div>
+              <p className="text-[10px] text-muted-foreground">AUROC {liverSummary?.auroc ? Number(liverSummary.auroc).toFixed(4) : "0.6837"} &bull; n={liverSummary?.n_samples ?? 583} &bull; liver_ilpd/metrics_summary.json</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">2-Qubit Minimal VQC</span>
-              <div className="font-sans font-bold text-3xl font-light text-quantum">73.8%</div>
-              <p className="text-[10px] text-muted-foreground font-bold text-quantum">AUROC 0.7720 • 2 Qubits • 12 Parameters</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">Random Forest (Legacy Unverified)</span>
+              <div className="font-sans font-bold text-3xl text-muted-foreground">75.4%</div>
+              <p className="text-[10px] text-muted-foreground">AUROC 0.7850 &bull; No JSON artifact committed</p>
             </div>
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
-              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">4-Qubit Hybrid VQC</span>
-              <div className="font-sans font-bold text-3xl font-light text-teal-600">75.2%</div>
-              <p className="text-[10px] text-muted-foreground">AUROC 0.7840 • 24 Parameters • L=3</p>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">2Q / 4Q VQC (Legacy Unverified)</span>
+              <div className="font-sans font-bold text-3xl text-muted-foreground">73.8% / 75.2%</div>
+              <p className="text-[10px] text-muted-foreground">Unverified; conflicts with 59.52% artifact</p>
             </div>
           </div>
 
@@ -1494,7 +1574,7 @@ export default function BenchmarksPage() {
               </div>
               <span className="text-[10px] font-mono px-2 py-1 rounded-lg bg-muted text-muted-foreground border border-border">ILPD Cohort</span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Scrollable benchmark comparison table">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border">
@@ -1548,7 +1628,7 @@ export default function BenchmarksPage() {
               </table>
             </div>
             <p className="text-xs text-muted-foreground border-t border-border pt-3">
-              <strong>Key Finding:</strong> The 2-qubit minimal VQC demonstrates that full tabular dimensionality can be compressed into a compact quantum subspace without losing diagnostic discriminability, making hybrid quantum classifiers deployable even on low-qubit quantum processors.
+              <strong>Verification Note:</strong> The table rows above are unverified legacy figures. The committed <code className="font-mono">liver_ilpd/metrics_summary.json</code> reports 59.52% accuracy and 0.6837 AUROC — do not claim quantum parity or matched performance on ILPD.
             </p>
           </div>
 

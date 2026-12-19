@@ -250,8 +250,8 @@ async function main() {
       return true;
     })()`);
 
-    // 2. Scan authenticated routes (including R4 role portals) at 360x800
-    const appRoutes = ["/home", "/doctor", "/lab", "/patient", "/admin", "/predict", "/predict/chronic-kidney", "/predict/breast-cancer", "/predict/heart-disease", "/history", "/settings"];
+    // 2. Scan authenticated routes (including R4 role portals and audited R2 /benchmarks) at 360x800
+    const appRoutes = ["/home", "/doctor", "/lab", "/patient", "/admin", "/predict", "/predict/chronic-kidney", "/predict/breast-cancer", "/predict/heart-disease", "/benchmarks", "/history", "/settings"];
     for (const r of appRoutes) {
       routeResults.push(await runAxeAndOverflow(cdp, r, 360, 800));
     }
@@ -330,12 +330,55 @@ async function main() {
         hasHindi,
     };
 
+    // 4. R2 /benchmarks Live Dual-Model Prediction Check & Stale-Claim Guard
+    await cdp.send("Page.navigate", { url: `${FRONTEND_URL}/benchmarks` });
+    await waitForSelector(cdp, '[data-testid="r2-run-classical"]', 10000);
+    await sleep(600);
+    const benchBodyText = await cdp.eval(`document.body.innerText || ''`);
+    const forbiddenStaleFound = ["ResNet-34 96.8%", "+6.7%", "+10.6%", "1,840 ms", "1,240 ms"].filter((s) =>
+      benchBodyText.includes(s)
+    );
+    await cdp.eval(`document.querySelector('[data-testid="r2-run-classical"]')?.click()`);
+    const gotClassicalLive = await (async () => {
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        const txt = await cdp.eval(`document.querySelector('[data-testid="r2-classical-result"]')?.innerText || ''`);
+        if (txt.includes("Malignancy Prob:")) return txt;
+        await sleep(300);
+      }
+      return "";
+    })();
+    await cdp.eval(`document.querySelector('[data-testid="r2-run-quantum"]')?.click()`);
+    const gotQuantumLive = await (async () => {
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        const txt = await cdp.eval(`document.querySelector('[data-testid="r2-quantum-result"]')?.innerText || ''`);
+        if (txt.includes("Malignancy Prob:")) return txt;
+        await sleep(300);
+      }
+      return "";
+    })();
+    const r2LiveCheck = {
+      forbiddenStaleFound,
+      classicalRendered: Boolean(gotClassicalLive),
+      classicalExcerpt: gotClassicalLive.replace(/\s+/g, " ").slice(0, 180),
+      quantumRendered: Boolean(gotQuantumLive),
+      quantumExcerpt: gotQuantumLive.replace(/\s+/g, " ").slice(0, 180),
+      passed:
+        forbiddenStaleFound.length === 0 &&
+        Boolean(gotClassicalLive) &&
+        Boolean(gotQuantumLive) &&
+        gotClassicalLive.includes("Classical") &&
+        gotQuantumLive.includes("VQC"),
+    };
+
     const report = {
       timestampUtc: new Date().toISOString(),
       browser: path.basename(browserPath),
       viewport: "360x800",
       routes: routeResults,
       e2eDemoFlow: e2eSummary,
+      r2LiveCheck,
     };
 
     fs.mkdirSync(path.dirname(REPORT_OUT), { recursive: true });
@@ -349,11 +392,13 @@ async function main() {
     }
     console.log("=== R5 E2E Demo Acceptance Flow ===");
     console.log(JSON.stringify(e2eSummary, null, 2));
+    console.log("=== R2 Live Same-Input Prediction Check ===");
+    console.log(JSON.stringify(r2LiveCheck, null, 2));
     console.log(`Saved report to: ${REPORT_OUT}`);
 
     const anyOverflow = routeResults.some((r) => r.horizontalOverflow);
     const anyCritSer = routeResults.some((r) => r.criticalOrSeriousCount > 0);
-    if (!e2eSummary.passed || anyOverflow || anyCritSer) {
+    if (!e2eSummary.passed || !r2LiveCheck.passed || anyOverflow || anyCritSer) {
       process.exitCode = 1;
     }
   } finally {
