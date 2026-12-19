@@ -36,22 +36,22 @@ export default function ResearchWorkspacePage() {
           updated_at: "2026-10-01T12:00:00Z",
         },
         strongest_classical: {
-          model: "SVM-RBF (Classical Benchmark)",
-          accuracy: "98.24 ± 0.96%",
+          model: "SVM-RBF / Logistic Regression (Same 8 Features)",
+          accuracy: "94.73 ± 2.40%",
           auroc: 0.9954,
-          f1_score: 0.9757,
-          condition: "Full cohort (N=569)",
-          badge: "Classical Champion (Full Data)",
+          f1_score: 0.9265,
+          condition: "100% Training Fold (5-Fold CV, N=569)",
+          badge: "Classical Champion (Accuracy & Speed)",
         },
         strongest_quantum: {
-          model: "8-Qubit VQC",
-          accuracy: "76.5 ± 1.1%",
-          advantage_margin: "+8.3% over Classical SVM",
-          p_value: "p = 0.014 *",
-          condition: "Scarce-Data Regime (15% Split, N=85)",
-          badge: "Quantum Champion (Scarce Regime)",
+          model: "8-Qubit PennyLane VQC",
+          accuracy: "92.80 ± 2.58% (100%) / 90.34 ± 2.46% (15%)",
+          advantage_margin: "-1.93% at 100% (p=0.239), -3.34% at 15% (p=0.030)",
+          p_value: "F1 = 0.9008 (100%) / 0.8649 (15%)",
+          condition: "5-Fold CV Comparison vs Classical on Same 8 Features",
+          badge: "Secondary Discordant Auditor",
         },
-        current_evidence_summary: "Classical models dominate on dense tabular data (>98%), but hybrid quantum circuits demonstrate statistically significant diagnostic resilience (+8.3%) under severe data scarcity.",
+        current_evidence_summary: "Fair 5-fold CV on identical features shows Classical models (SVM-RBF / XGBoost / LogReg) lead across 100% (94.73% vs 92.80%), 50% (94.21% vs 92.98%), and 15% (93.68% vs 90.34%) while training 600x-2000x faster; 4-qubit VQC remains competitive on noisy Heart 4-PCA features (81.53% vs RF 78.53%, XGB 78.87% at 100%).",
         pipeline_stages: [
           { id: "data", name: "Dataset Observatory", status: "VERIFIED", details: "3 Clinical Datasets Ingested (0% Missingness)" },
           { id: "signal", name: "Signal Studio", status: "OPTIMIZED", details: "4-Component PCA Angle Embedding (51.6% - 78.4% Var)" },
@@ -147,11 +147,11 @@ export default function ResearchWorkspacePage() {
               badge="SIGNAL MAPPING"
             />
             <FindingPanel
-              title="Scarce-Data Crossover Boundary"
-              finding="At 15% sample regime (N=85), 8-qubit VQC achieves 76.5% accuracy vs Classical SVM's 68.2%, yielding an +8.3% statistical advantage."
-              significance="p = 0.014 (Stratified 5-Fold)"
-              sourceNote="MLflow Run EXP-01-WDBC"
-              badge="QUANTUM ADVANTAGE"
+              title="Honest Small-Data CV Comparison (15%, 50%, 100%)"
+              finding="At 15% training data (WDBC, n~68), Classical LogReg achieves 93.68% (0.003s/fold) vs 8Q VQC 90.34% (2.89s/fold, p=0.030). On Heart 4-PCA at 100%, 4Q VQC (81.53%) beats RF/XGB but does not beat LogReg (82.52%)."
+              significance="5-Fold Stratified CV (R2 Benchmark)"
+              sourceNote="small_data_cv_benchmark.json"
+              badge="MEASURED RESULT"
             />
             <FindingPanel
               title="Adaptive Confidence Routing"

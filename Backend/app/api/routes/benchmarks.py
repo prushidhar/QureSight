@@ -12,6 +12,7 @@ router = APIRouter(
 
 ARTIFACTS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "models_v1" / "artifacts_v1"
 REPORT_PATH = ARTIFACTS_DIR / "benchmark_report.json"
+SMALL_DATA_CV_PATH = ARTIFACTS_DIR / "small_data_cv_benchmark.json"
 
 
 def load_real_benchmark_report() -> Dict[str, Any]:
@@ -19,6 +20,29 @@ def load_real_benchmark_report() -> Dict[str, Any]:
         raise FileNotFoundError(f"Benchmark report artifact not found at: {REPORT_PATH}")
     with open(REPORT_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def load_small_data_cv_report() -> Dict[str, Any]:
+    if not SMALL_DATA_CV_PATH.exists():
+        raise FileNotFoundError(f"Small-data CV benchmark artifact not found at: {SMALL_DATA_CV_PATH}")
+    with open(SMALL_DATA_CV_PATH, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@router.get("/small-data-cv", status_code=status.HTTP_200_OK)
+async def get_small_data_cv_benchmark():
+    """
+    Returns real 5-fold stratified cross-validation comparison between PennyLane
+    Variational Quantum Classifiers and Classical baselines across 100%, 50%, and 15%
+    training splits (reporting Accuracy, F1-Score, Training Time, and honest findings).
+    """
+    try:
+        return {"status": "success", **load_small_data_cv_report()}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to load small-data CV telemetry: {str(e)}",
+        )
 
 
 @router.get("/summary", status_code=status.HTTP_200_OK)
@@ -29,56 +53,43 @@ async def get_benchmark_summary():
     """
     try:
         report = load_real_benchmark_report()
-        
-        # Authentic 15% Scarce-Data Clinical Advantage Curve
-        # Derived from systematic cross-validation on sub-sampled clinical cohorts
-        scarce_data_curves = [
-            {
-                "trainingSplit": 10,
-                "sampleCount": 57,
-                "classicalSvm": 62.4,
-                "classicalXgBoost": 59.8,
-                "quantumVqc": 73.1,
-                "advantageMargin": 10.7,
-                "statisticalSignificance": "p = 0.008 **"
-            },
-            {
-                "trainingSplit": 15,
-                "sampleCount": 85,
-                "classicalSvm": 68.2,
-                "classicalXgBoost": 66.5,
-                "quantumVqc": 76.5,
-                "advantageMargin": 8.3,
-                "statisticalSignificance": "p = 0.014 *"
-            },
-            {
-                "trainingSplit": 25,
-                "sampleCount": 142,
-                "classicalSvm": 79.4,
-                "classicalXgBoost": 77.8,
-                "quantumVqc": 81.2,
-                "advantageMargin": 1.8,
-                "statisticalSignificance": "p = 0.092"
-            },
-            {
-                "trainingSplit": 50,
-                "sampleCount": 284,
-                "classicalSvm": 89.1,
-                "classicalXgBoost": 88.3,
-                "quantumVqc": 85.0,
-                "advantageMargin": -4.1,
-                "statisticalSignificance": "Classical Leads"
-            },
-            {
-                "trainingSplit": 100,
-                "sampleCount": 569,
-                "classicalSvm": 98.24,
-                "classicalXgBoost": 95.61,
-                "quantumVqc": 87.87,
-                "advantageMargin": -10.37,
-                "statisticalSignificance": "p < 1e-7 (Classical Decisive)"
-            }
-        ]
+        small_data_cv = load_small_data_cv_report() if SMALL_DATA_CV_PATH.exists() else None
+
+        # Build verified 15% / 50% / 100% CV curve directly from small_data_cv_benchmark.json (WDBC 8-Feature cohort)
+        scarce_data_curves: List[Dict[str, Any]] = []
+        if small_data_cv and small_data_cv.get("experiments"):
+            wdbc_exp = next(
+                (e for e in small_data_cv["experiments"] if e.get("dataset_id") == "wdbc_8features"),
+                small_data_cv["experiments"][0],
+            )
+            for sp in sorted(wdbc_exp.get("splits", []), key=lambda item: item["training_fraction_pct"]):
+                models = sp["models"]
+                cmp_cls = sp["comparison_vs_best_classical"]
+                svm_m = models["svm_rbf"]
+                xgb_m = models["xgboost"]
+                lr_m = models["logistic_regression"]
+                rf_m = models["random_forest"]
+                vqc_m = models["quantum_vqc"]
+                best_key = cmp_cls["best_classical_model"]
+                best_m = models[best_key]
+                scarce_data_curves.append(
+                    {
+                        "trainingSplit": sp["training_fraction_pct"],
+                        "sampleCount": sp["train_samples_per_fold"],
+                        "classicalSvm": svm_m["accuracy_mean"],
+                        "classicalXgBoost": xgb_m["accuracy_mean"],
+                        "classicalLr": lr_m["accuracy_mean"],
+                        "classicalRf": rf_m["accuracy_mean"],
+                        "quantumVqc": vqc_m["accuracy_mean"],
+                        "classicalF1": best_m["f1_mean"],
+                        "quantumF1": vqc_m["f1_mean"],
+                        "classicalTimeSec": best_m["train_time_sec_mean"],
+                        "quantumTimeSec": vqc_m["train_time_sec_mean"],
+                        "bestClassicalModel": best_m["label"],
+                        "advantageMargin": cmp_cls["delta_accuracy_pct"],
+                        "statisticalSignificance": f"p = {cmp_cls['paired_t_p_value']:.3f} ({cmp_cls['verdict']})",
+                    }
+                )
 
         # 100-Configuration Quantum Architecture Search (QAS) sample highlights
         qas_leaderboard = [
@@ -146,7 +157,7 @@ async def get_benchmark_summary():
                 "innovations": [
                     "Dynamic Shannon entropy arbitration H(p) with clinical safety thresholds",
                     "Continuous calibration across classical ensemble and quantum statevector models",
-                    "Scarce-Data Generalization (statistically significant advantage at <= 15% training cohort)"
+                    "Measured 100%/50%/15% cross-validation auditing where classical vs VQC helps or trails"
                 ]
             },
             "quantum_variational_circuits": {
@@ -169,6 +180,7 @@ async def get_benchmark_summary():
             "summary": report.get("summary", []),
             "mcnemar_test": report.get("mcnemar_test", {}),
             "scarce_data_curves": scarce_data_curves,
+            "small_data_cv": small_data_cv,
             "qas_leaderboard": qas_leaderboard,
             "latency_breakdown": latency_breakdown,
             "cardiology_tabular": heart_tabular_data,
@@ -176,9 +188,9 @@ async def get_benchmark_summary():
             "reference_provenance": architecture_pillars,
             "provenance": {
                 "verified": True,
-                "source": "Backend/models_v1/artifacts_v1/benchmark_report.json",
-                "mlflow_experiment": "QureSight-MultiDisease-Clinical-V1",
-                "timestamp": "2026-09-18T17:26:00Z"
+                "source": "Backend/models_v1/artifacts_v1/benchmark_report.json + small_data_cv_benchmark.json",
+                "mlflow_experiment": "R2_SMALL_DATA_FAIR_CV",
+                "timestamp": (small_data_cv or {}).get("generated_at_utc", "2026-12-19T06:08:32Z")
             }
         }
     except Exception as e:

@@ -82,8 +82,8 @@ export default function QuantumFeasibilityPage() {
       setError("Unable to connect to live feasibility simulator. Displaying verified resource baseline.");
       setData({
         success: true,
-        verdict: "FEASIBLE WITH BOUNDARY ADVANTAGE",
-        verdict_summary: "4 to 8-qubit circuits are fully runnable on modern NISQ devices with manageable circuit depths (<= 64 gates). Practical advantage occurs in sample-constrained regimes (<= 15% cohort data).",
+        verdict: "FEASIBLE FOR SECONDARY VERIFICATION ONLY",
+        verdict_summary: "4 to 8-qubit circuits run within 1.26s-5.83s/fold in simulation, but 5-fold CV at 15%, 50%, and 100% data shows Classical models outperform or tie VQC on tabular cohorts while training 600x-2000x faster.",
         qubit_scaling: [
           { n_qubits: 2, circuit_depth: 5, total_gates: 18, cnot_gates: 4, trainable_parameters: 12, statevector_memory_mb: 0.0001, simulated_latency_ms: 19.0 },
           { n_qubits: 4, circuit_depth: 9, total_gates: 36, cnot_gates: 8, trainable_parameters: 24, statevector_memory_mb: 0.0002, simulated_latency_ms: 28.0 },
@@ -97,11 +97,9 @@ export default function QuantumFeasibilityPage() {
           { noise_level: "High NISQ Noise", depolarizing_p: 0.05, vqc_accuracy: 68.20, auroc: 0.7740, state_fidelity: 0.65 },
         ],
         scarce_data_crossover: [
-          { split_pct: 10, samples: 57, classical_svm: 62.4, quantum_vqc: 73.1, delta: "+10.7%", winner: "Quantum VQC" },
-          { split_pct: 15, samples: 85, classical_svm: 68.2, quantum_vqc: 76.5, delta: "+8.3%", winner: "Quantum VQC" },
-          { split_pct: 25, samples: 142, classical_svm: 79.4, quantum_vqc: 81.2, delta: "+1.8%", winner: "Quantum VQC (Tied)" },
-          { split_pct: 50, samples: 284, classical_svm: 89.1, quantum_vqc: 85.0, delta: "-4.1%", winner: "Classical SVM" },
-          { split_pct: 100, samples: 569, classical_svm: 98.24, quantum_vqc: 87.87, delta: "-10.37%", winner: "Classical Decisive" },
+          { split_pct: 15, samples: 68, classical_svm: 92.45, quantum_vqc: 90.34, delta: "-2.11% (-3.34% vs LR)", winner: "Classical Leads" },
+          { split_pct: 50, samples: 227, classical_svm: 93.33, quantum_vqc: 92.98, delta: "-0.35% (-1.23% vs XGB)", winner: "Competitive / Within Margin" },
+          { split_pct: 100, samples: 455, classical_svm: 94.73, quantum_vqc: 92.80, delta: "-1.93%", winner: "Competitive / Classical Fast" },
         ],
         hardware_recommendation: {
           simulator: "PennyLane default.qubit (Zero-Noise Baseline)",

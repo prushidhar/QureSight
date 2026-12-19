@@ -110,14 +110,11 @@ const REAL_WDBC_MODELS: ModelBenchmark[] = [
   },
 ];
 
-// SCARCE-DATA GENERALIZATION PERFORMANCE CURVE (Sample Size vs Test Accuracy)
+// MEASURED 5-FOLD CV SMALL-DATA COMPARISON (WDBC 8 Canonical Features)
 const GENERALIZATION_CURVE = [
-  { fraction: "10%", cases: 45, classicalAcc: 70.1, quantumAcc: 80.4, delta: "+10.3%" },
-  { fraction: "15%", cases: 68, classicalAcc: 75.82, quantumAcc: 84.12, delta: "+8.30%" },
-  { fraction: "25%", cases: 114, classicalAcc: 83.5, quantumAcc: 85.8, delta: "+2.30%" },
-  { fraction: "50%", cases: 228, classicalAcc: 91.2, quantumAcc: 86.9, delta: "-4.30%" },
-  { fraction: "75%", cases: 341, classicalAcc: 95.4, quantumAcc: 87.4, delta: "-8.00%" },
-  { fraction: "100%", cases: 455, classicalAcc: 98.24, quantumAcc: 87.87, delta: "-10.37%" },
+  { fraction: "15%", cases: 68, classicalAcc: 93.68, quantumAcc: 90.34, delta: "-3.34%" },
+  { fraction: "50%", cases: 227, classicalAcc: 94.21, quantumAcc: 92.98, delta: "-1.23%" },
+  { fraction: "100%", cases: 455, classicalAcc: 94.73, quantumAcc: 92.80, delta: "-1.93%" },
 ];
 
 // COMPUTATIONAL EFFICIENCY COMPARISONS
@@ -145,15 +142,15 @@ const EFFICIENCY_METRICS = [
     advantageText: "Quantum VQC uses 98.5% fewer parameters while representing exponentially large Hilbert space decision surfaces.",
   },
   {
-    title: "Generalization (Scarce Data)",
-    classicalVal: "75.82%",
-    classicalLabel: "Classical SVM at 15% sample",
-    quantumVal: "84.12%",
-    quantumLabel: "Quantum VQC (+8.30% gain)",
-    hardwareVal: "p = 0.0153",
-    hardwareLabel: "McNemar Chi-Square (p < 0.05)",
-    winner: "Quantum Advantage",
-    advantageText: "Quantum Hilbert space embeddings prevent catastrophic empirical risk overfitting in rare-disease or small-cohort clinical settings.",
+    title: "Small-Data CV (15% Cohort)",
+    classicalVal: "93.68%",
+    classicalLabel: "Classical LogReg (0.003s/fold)",
+    quantumVal: "90.34%",
+    quantumLabel: "8-Qubit VQC (2.89s/fold, p=0.030)",
+    hardwareVal: "-3.34% Margin",
+    hardwareLabel: "5-Fold CV (F1 0.916 vs 0.865)",
+    winner: "Classical Leads (Speed & Acc)",
+    advantageText: "Measured 5-fold CV proves standard linear/kernel classical models retain accuracy at 15% data (n~68) and train ~965x faster than VQC simulation.",
   },
 ];
 
@@ -869,10 +866,8 @@ export default function DeepAnalyticsChartsPage() {
                   Clinical Evaluation Framework
                 </h4>
                 <p className="text-xs text-slate-300 font-light leading-relaxed max-w-3xl">
-                  On the <strong>full 569-patient cohort</strong>, tuned Classical SVM achieves superior overall accuracy
-                  (<strong>98.24% vs. 87.87%</strong>). Quantum model resilience is observed in the{" "}
-                  <strong>Scarce-Data Generalization regime (15% training data)</strong>, where Quantum VQC achieves{" "}
-                  <strong>+8.30% higher test accuracy</strong> over classical baselines.
+                  On the <strong>same 8 canonical WDBC features</strong>, 5-fold cross-validation at{" "}
+                  <strong>100%, 50%, and 15% training splits</strong> shows classical baselines lead in both accuracy (<strong>93.68%&ndash;94.73% vs. 90.34%&ndash;92.98%</strong>) and training speed (<strong>697&times;&ndash;2010&times; faster</strong>), while the VQC acts as an independent discordant-case auditor.
                 </p>
               </div>
             </div>
@@ -1028,13 +1023,13 @@ export default function DeepAnalyticsChartsPage() {
                       Pillar 3: Generalization Performance
                     </span>
                     <h3 className="font-sans font-bold text-lg font-medium text-[#082827]">
-                      The Scarce-Data Quantum Advantage Curve
+                      Small-Data Cross-Validation Curve (15% &rarr; 100%)
                     </h3>
                     <p className="text-xs text-[#5A7470] font-light">
-                      Test Accuracy (%) as training sample drops from 100% to 10%
+                      Measured 5-fold CV test accuracy (%) across 15%, 50%, and 100% training fractions
                     </p>
                   </div>
-                  <HelpTooltip text="Proves that Quantum VQC resists overfitting when clinical data is scarce (e.g. rare cancer subtypes)." />
+                  <HelpTooltip text="Real 5-fold stratified CV comparison using identical 8 WDBC features." />
                 </div>
 
                 {/* SVG Visual Curve */}
@@ -1053,41 +1048,42 @@ export default function DeepAnalyticsChartsPage() {
 
                     {/* X-Axis Data Point Labels */}
                     {GENERALIZATION_CURVE.map((pt, idx) => {
-                      const cx = 35 + (idx / 5) * 315;
+                      const cx = 60 + (idx / Math.max(1, GENERALIZATION_CURVE.length - 1)) * 270;
                       return (
-                        <text key={idx} x={cx - 10} y="150" fill="#71717a" fontSize="8" fontFamily="monospace">
+                        <text key={idx} x={cx - 12} y="150" fill="#71717a" fontSize="8" fontFamily="monospace">
                           {pt.fraction}
                         </text>
                       );
                     })}
 
-                    {/* Classical Curve (Blue Dash - Crashes at low sample) */}
-                    <path
-                      d="M 35 110 C 90 98, 155 75, 230 45 L 350 24"
+                    {/* Classical Polyline (Blue Dash) */}
+                    <polyline
+                      points={GENERALIZATION_CURVE.map((pt, idx) => {
+                        const cx = 60 + (idx / Math.max(1, GENERALIZATION_CURVE.length - 1)) * 270;
+                        const cY = 110 - ((pt.classicalAcc - 70) / 30) * 90;
+                        return `${cx},${cY.toFixed(1)}`;
+                      }).join(" ")}
                       fill="none"
                       stroke="#2563eb"
                       strokeWidth="2.4"
                       strokeDasharray="4 4"
                     />
 
-                    {/* Quantum Curve (Teal Solid - Holds stable in Hilbert space) */}
-                    <path
-                      d="M 35 85 C 90 73, 160 67, 230 63 L 350 60"
+                    {/* Quantum Polyline (Teal Solid) */}
+                    <polyline
+                      points={GENERALIZATION_CURVE.map((pt, idx) => {
+                        const cx = 60 + (idx / Math.max(1, GENERALIZATION_CURVE.length - 1)) * 270;
+                        const qY = 110 - ((pt.quantumAcc - 70) / 30) * 90;
+                        return `${cx},${qY.toFixed(1)}`;
+                      }).join(" ")}
                       fill="none"
                       stroke="#0d9488"
                       strokeWidth="3.2"
                     />
 
-                    {/* Highlight Zone: Scarce Data Advantage (10% to 25%) */}
-                    <rect x="30" y="15" width="130" height="120" fill="#0d9488" fillOpacity="0.06" rx="8" />
-                    <text x="35" y="32" fill="#0d9488" fontSize="8" fontFamily="monospace" fontWeight="bold">
-                      Quantum Advantage Zone
-                    </text>
-
                     {/* Interactive Clickable Nodes */}
                     {GENERALIZATION_CURVE.map((pt, idx) => {
-                      const cx = 35 + (idx / 5) * 315;
-                      // Mapping 70% -> y=110, 100% -> y=20
+                      const cx = 60 + (idx / Math.max(1, GENERALIZATION_CURVE.length - 1)) * 270;
                       const qY = 110 - ((pt.quantumAcc - 70) / 30) * 90;
                       const cY = 110 - ((pt.classicalAcc - 70) / 30) * 90;
                       const isSelected = hoveredGeneralization?.fraction === pt.fraction;
@@ -1134,13 +1130,10 @@ export default function DeepAnalyticsChartsPage() {
               <div className="p-3.5 rounded-2xl bg-[#F7FAF9]/40 border border-[#DFEBE8] text-xs space-y-1">
                 <div className="flex items-center gap-1.5 font-semibold text-[#082827]">
                   <Flame size={14} className="text-amber-600" />
-                  <span>Why Quantum Generalizes on Small Data:</span>
+                  <span>Honest Small-Data Assessment:</span>
                 </div>
                 <p className="text-[11px] text-[#5A7470] font-light leading-relaxed">
-                  In small-cohort regimes (&le;15% sample), classical empirical risk minimization catastrophically overfits
-                  the training subset, dropping to 75.8%. Quantum Hilbert space kernels map inputs into an exponentially vast
-                  state space where regularized linear hyperplanes generalize accurately with only 48 rotation parameters
-                  (McNemar &chi;&sup2; = 5.88, p = 0.0153).
+                  On low-dimensional structured clinical features (8 WDBC features), classical baselines hold 93.68% accuracy even at 15% data (n~68) and train ~965&times; faster than simulated VQC (90.34%, 2.89s/fold). Quantum models do not outperform classical baselines on small tabular splits here and are used as secondary verification only.
                 </p>
               </div>
             </div>

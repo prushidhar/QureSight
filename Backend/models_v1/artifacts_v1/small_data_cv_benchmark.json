@@ -1,0 +1,1099 @@
+{
+  "benchmark_id": "R2_SMALL_DATA_FAIR_CV",
+  "generated_at_utc": "2026-12-19T06:08:32Z",
+  "simulator": "PennyLane default.qubit (PyTorch backprop + LogisticRegression readout)",
+  "cv_folds": 5,
+  "training_fractions_pct": [
+    100,
+    50,
+    15
+  ],
+  "experiments": [
+    {
+      "dataset_id": "wdbc_8features",
+      "dataset_name": "Breast Cancer Wisconsin (WDBC - 8 Canonical Cytopathology Features)",
+      "n_total_samples": 569,
+      "n_features_evaluated": 8,
+      "feature_protocol": "Exact 8 canonical nuclear morphometry features shared across all classical baselines and 8-qubit VQC (scalers fit strictly inside each fold).",
+      "cv_protocol": "5-Fold Stratified Cross-Validation (outer test fold fixed; train fold subsampled at 100%, 50%, 15%)",
+      "splits": [
+        {
+          "training_fraction_pct": 100,
+          "train_samples_per_fold": 455,
+          "test_samples_per_fold": 114,
+          "models": {
+            "logistic_regression": {
+              "label": "Logistic Regression",
+              "family": "classical",
+              "accuracy_mean": 94.2,
+              "accuracy_std": 1.59,
+              "f1_mean": 0.9199,
+              "f1_std": 0.0261,
+              "train_time_sec_mean": 0.0045,
+              "train_time_sec_std": 0.0004,
+              "fold_accuracies_pct": [
+                95.61,
+                92.98,
+                92.11,
+                94.74,
+                95.58
+              ],
+              "fold_f1_scores": [
+                0.9425,
+                0.9024,
+                0.8831,
+                0.9302,
+                0.9412
+              ],
+              "fold_train_times_sec": [
+                0.0044,
+                0.0042,
+                0.0043,
+                0.0044,
+                0.0052
+              ]
+            },
+            "svm_rbf": {
+              "label": "SVM (RBF Kernel)",
+              "family": "classical",
+              "accuracy_mean": 94.73,
+              "accuracy_std": 2.4,
+              "f1_mean": 0.9265,
+              "f1_std": 0.0348,
+              "train_time_sec_mean": 0.0029,
+              "train_time_sec_std": 0.0007,
+              "fold_accuracies_pct": [
+                97.37,
+                92.98,
+                92.98,
+                92.98,
+                97.35
+              ],
+              "fold_f1_scores": [
+                0.9647,
+                0.8974,
+                0.8974,
+                0.9091,
+                0.9639
+              ],
+              "fold_train_times_sec": [
+                0.002,
+                0.0036,
+                0.0027,
+                0.0028,
+                0.0036
+              ]
+            },
+            "random_forest": {
+              "label": "Random Forest",
+              "family": "classical",
+              "accuracy_mean": 93.85,
+              "accuracy_std": 1.23,
+              "f1_mean": 0.917,
+              "f1_std": 0.0147,
+              "train_time_sec_mean": 0.1189,
+              "train_time_sec_std": 0.0042,
+              "fold_accuracies_pct": [
+                93.86,
+                93.86,
+                93.86,
+                92.11,
+                95.58
+              ],
+              "fold_f1_scores": [
+                0.9231,
+                0.9136,
+                0.9114,
+                0.8989,
+                0.9383
+              ],
+              "fold_train_times_sec": [
+                0.1177,
+                0.1258,
+                0.115,
+                0.1195,
+                0.1165
+              ]
+            },
+            "xgboost": {
+              "label": "XGBoost",
+              "family": "classical",
+              "accuracy_mean": 93.85,
+              "accuracy_std": 1.85,
+              "f1_mean": 0.9171,
+              "f1_std": 0.0252,
+              "train_time_sec_mean": 0.0436,
+              "train_time_sec_std": 0.0041,
+              "fold_accuracies_pct": [
+                92.11,
+                93.86,
+                92.11,
+                94.74,
+                96.46
+              ],
+              "fold_f1_scores": [
+                0.9011,
+                0.9114,
+                0.8889,
+                0.9318,
+                0.9524
+              ],
+              "fold_train_times_sec": [
+                0.0503,
+                0.0397,
+                0.0433,
+                0.0411,
+                0.0434
+              ]
+            },
+            "quantum_vqc": {
+              "label": "8-Qubit PennyLane VQC (ZZ + Rot)",
+              "family": "quantum",
+              "accuracy_mean": 92.8,
+              "accuracy_std": 2.58,
+              "f1_mean": 0.9008,
+              "f1_std": 0.0363,
+              "train_time_sec_mean": 5.8302,
+              "train_time_sec_std": 0.6085,
+              "fold_accuracies_pct": [
+                90.35,
+                92.98,
+                90.35,
+                93.86,
+                96.46
+              ],
+              "fold_f1_scores": [
+                0.8706,
+                0.8974,
+                0.8642,
+                0.9195,
+                0.9524
+              ],
+              "fold_train_times_sec": [
+                6.8769,
+                5.4884,
+                5.7725,
+                5.6739,
+                5.3392
+              ]
+            }
+          },
+          "comparison_vs_best_classical": {
+            "best_classical_model": "svm_rbf",
+            "best_classical_accuracy_mean": 94.73,
+            "best_classical_f1_mean": 0.9265,
+            "quantum_accuracy_mean": 92.8,
+            "quantum_f1_mean": 0.9008,
+            "delta_accuracy_pct": -1.93,
+            "delta_f1": -0.0257,
+            "paired_t_p_value": 0.2392,
+            "quantum_vs_classical_time_ratio": 2010.4,
+            "verdict": "Competitive / Within Margin"
+          }
+        },
+        {
+          "training_fraction_pct": 50,
+          "train_samples_per_fold": 227,
+          "test_samples_per_fold": 114,
+          "models": {
+            "logistic_regression": {
+              "label": "Logistic Regression",
+              "family": "classical",
+              "accuracy_mean": 93.85,
+              "accuracy_std": 1.74,
+              "f1_mean": 0.9148,
+              "f1_std": 0.0278,
+              "train_time_sec_mean": 0.0041,
+              "train_time_sec_std": 0.0009,
+              "fold_accuracies_pct": [
+                95.61,
+                92.11,
+                92.11,
+                93.86,
+                95.58
+              ],
+              "fold_f1_scores": [
+                0.9425,
+                0.8889,
+                0.8831,
+                0.9195,
+                0.9398
+              ],
+              "fold_train_times_sec": [
+                0.0048,
+                0.0038,
+                0.0036,
+                0.0032,
+                0.0053
+              ]
+            },
+            "svm_rbf": {
+              "label": "SVM (RBF Kernel)",
+              "family": "classical",
+              "accuracy_mean": 93.33,
+              "accuracy_std": 2.94,
+              "f1_mean": 0.9068,
+              "f1_std": 0.042,
+              "train_time_sec_mean": 0.0016,
+              "train_time_sec_std": 0.0002,
+              "fold_accuracies_pct": [
+                97.37,
+                91.23,
+                91.23,
+                91.23,
+                95.58
+              ],
+              "fold_f1_scores": [
+                0.9647,
+                0.8718,
+                0.878,
+                0.881,
+                0.9383
+              ],
+              "fold_train_times_sec": [
+                0.0017,
+                0.0016,
+                0.0014,
+                0.0018,
+                0.0015
+              ]
+            },
+            "random_forest": {
+              "label": "Random Forest",
+              "family": "classical",
+              "accuracy_mean": 92.98,
+              "accuracy_std": 2.14,
+              "f1_mean": 0.9032,
+              "f1_std": 0.0305,
+              "train_time_sec_mean": 0.1149,
+              "train_time_sec_std": 0.0136,
+              "fold_accuracies_pct": [
+                92.98,
+                91.23,
+                92.98,
+                91.23,
+                96.46
+              ],
+              "fold_f1_scores": [
+                0.9091,
+                0.8718,
+                0.9,
+                0.8837,
+                0.9512
+              ],
+              "fold_train_times_sec": [
+                0.1136,
+                0.11,
+                0.1293,
+                0.0953,
+                0.1262
+              ]
+            },
+            "xgboost": {
+              "label": "XGBoost",
+              "family": "classical",
+              "accuracy_mean": 94.21,
+              "accuracy_std": 1.91,
+              "f1_mean": 0.9206,
+              "f1_std": 0.0271,
+              "train_time_sec_mean": 0.0388,
+              "train_time_sec_std": 0.0025,
+              "fold_accuracies_pct": [
+                94.74,
+                92.98,
+                92.98,
+                92.98,
+                97.35
+              ],
+              "fold_f1_scores": [
+                0.9302,
+                0.9,
+                0.9,
+                0.9091,
+                0.9639
+              ],
+              "fold_train_times_sec": [
+                0.0422,
+                0.0365,
+                0.0367,
+                0.0382,
+                0.0406
+              ]
+            },
+            "quantum_vqc": {
+              "label": "8-Qubit PennyLane VQC (ZZ + Rot)",
+              "family": "quantum",
+              "accuracy_mean": 92.98,
+              "accuracy_std": 2.69,
+              "f1_mean": 0.9004,
+              "f1_std": 0.0421,
+              "train_time_sec_mean": 4.1379,
+              "train_time_sec_std": 0.1086,
+              "fold_accuracies_pct": [
+                93.86,
+                91.23,
+                89.47,
+                93.86,
+                96.46
+              ],
+              "fold_f1_scores": [
+                0.9195,
+                0.8684,
+                0.8462,
+                0.9176,
+                0.95
+              ],
+              "fold_train_times_sec": [
+                4.0106,
+                4.2251,
+                4.0875,
+                4.2745,
+                4.0919
+              ]
+            }
+          },
+          "comparison_vs_best_classical": {
+            "best_classical_model": "xgboost",
+            "best_classical_accuracy_mean": 94.21,
+            "best_classical_f1_mean": 0.9206,
+            "quantum_accuracy_mean": 92.98,
+            "quantum_f1_mean": 0.9004,
+            "delta_accuracy_pct": -1.23,
+            "delta_f1": -0.0202,
+            "paired_t_p_value": 0.1594,
+            "quantum_vs_classical_time_ratio": 106.6,
+            "verdict": "Competitive / Within Margin"
+          }
+        },
+        {
+          "training_fraction_pct": 15,
+          "train_samples_per_fold": 68,
+          "test_samples_per_fold": 114,
+          "models": {
+            "logistic_regression": {
+              "label": "Logistic Regression",
+              "family": "classical",
+              "accuracy_mean": 93.68,
+              "accuracy_std": 2.58,
+              "f1_mean": 0.9155,
+              "f1_std": 0.0322,
+              "train_time_sec_mean": 0.003,
+              "train_time_sec_std": 0.0003,
+              "fold_accuracies_pct": [
+                94.74,
+                92.98,
+                92.98,
+                90.35,
+                97.35
+              ],
+              "fold_f1_scores": [
+                0.9318,
+                0.9,
+                0.8974,
+                0.8842,
+                0.9639
+              ],
+              "fold_train_times_sec": [
+                0.003,
+                0.0035,
+                0.003,
+                0.0031,
+                0.0026
+              ]
+            },
+            "svm_rbf": {
+              "label": "SVM (RBF Kernel)",
+              "family": "classical",
+              "accuracy_mean": 92.45,
+              "accuracy_std": 3.07,
+              "f1_mean": 0.8951,
+              "f1_std": 0.0478,
+              "train_time_sec_mean": 0.001,
+              "train_time_sec_std": 0.0001,
+              "fold_accuracies_pct": [
+                95.61,
+                89.47,
+                89.47,
+                92.11,
+                95.58
+              ],
+              "fold_f1_scores": [
+                0.9425,
+                0.8421,
+                0.85,
+                0.9011,
+                0.9398
+              ],
+              "fold_train_times_sec": [
+                0.0012,
+                0.001,
+                0.001,
+                0.0011,
+                0.0008
+              ]
+            },
+            "random_forest": {
+              "label": "Random Forest",
+              "family": "classical",
+              "accuracy_mean": 91.92,
+              "accuracy_std": 3.18,
+              "f1_mean": 0.8892,
+              "f1_std": 0.0455,
+              "train_time_sec_mean": 0.1041,
+              "train_time_sec_std": 0.0085,
+              "fold_accuracies_pct": [
+                93.86,
+                90.35,
+                90.35,
+                88.6,
+                96.46
+              ],
+              "fold_f1_scores": [
+                0.9231,
+                0.8571,
+                0.8533,
+                0.8602,
+                0.9524
+              ],
+              "fold_train_times_sec": [
+                0.0978,
+                0.1166,
+                0.0996,
+                0.0974,
+                0.1092
+              ]
+            },
+            "xgboost": {
+              "label": "XGBoost",
+              "family": "classical",
+              "accuracy_mean": 90.52,
+              "accuracy_std": 3.46,
+              "f1_mean": 0.8691,
+              "f1_std": 0.0505,
+              "train_time_sec_mean": 0.0265,
+              "train_time_sec_std": 0.0023,
+              "fold_accuracies_pct": [
+                92.98,
+                88.6,
+                90.35,
+                85.96,
+                94.69
+              ],
+              "fold_f1_scores": [
+                0.913,
+                0.8267,
+                0.8571,
+                0.8182,
+                0.9302
+              ],
+              "fold_train_times_sec": [
+                0.0287,
+                0.0244,
+                0.0244,
+                0.0292,
+                0.0259
+              ]
+            },
+            "quantum_vqc": {
+              "label": "8-Qubit PennyLane VQC (ZZ + Rot)",
+              "family": "quantum",
+              "accuracy_mean": 90.34,
+              "accuracy_std": 2.46,
+              "f1_mean": 0.8649,
+              "f1_std": 0.0399,
+              "train_time_sec_mean": 2.8943,
+              "train_time_sec_std": 0.1321,
+              "fold_accuracies_pct": [
+                90.35,
+                90.35,
+                86.84,
+                90.35,
+                93.81
+              ],
+              "fold_f1_scores": [
+                0.8706,
+                0.8533,
+                0.8052,
+                0.8817,
+                0.9136
+              ],
+              "fold_train_times_sec": [
+                3.0391,
+                3.0132,
+                2.8814,
+                2.7293,
+                2.8087
+              ]
+            }
+          },
+          "comparison_vs_best_classical": {
+            "best_classical_model": "logistic_regression",
+            "best_classical_accuracy_mean": 93.68,
+            "best_classical_f1_mean": 0.9155,
+            "quantum_accuracy_mean": 90.34,
+            "quantum_f1_mean": 0.8649,
+            "delta_accuracy_pct": -3.34,
+            "delta_f1": -0.0506,
+            "paired_t_p_value": 0.0303,
+            "quantum_vs_classical_time_ratio": 964.8,
+            "verdict": "Classical Leads"
+          }
+        }
+      ],
+      "measured_findings": {
+        "where_quantum_helps": [
+          "On this low-dimensional tabular dataset, the VQC does not beat classical baselines in mean CV accuracy at 15%, 50%, or 100%; it serves only as a secondary cross-check / discordant-case auditor alongside classical models."
+        ],
+        "where_quantum_does_not_help": [
+          "At 15% data, 8-Qubit PennyLane VQC (ZZ + Rot) does NOT outperform logistic_regression (90.34% vs 93.68%, Delta=-3.34%, F1 Delta=-0.0506, p=0.030)",
+          "At 50% data, 8-Qubit PennyLane VQC (ZZ + Rot) does NOT outperform xgboost (92.98% vs 94.21%, Delta=-1.23%, F1 Delta=-0.0202, p=0.159)",
+          "At 100% data, 8-Qubit PennyLane VQC (ZZ + Rot) does NOT outperform svm_rbf (92.80% vs 94.73%, Delta=-1.93%, F1 Delta=-0.0257, p=0.239)",
+          "Training cost: quantum statevector simulation took 5.83s vs 0.0029s for svm_rbf (2010.4x slower)."
+        ]
+      }
+    },
+    {
+      "dataset_id": "cleveland_heart_4pca",
+      "dataset_name": "UCI Cleveland Heart Disease (Shared 4-Feature Projection)",
+      "n_total_samples": 303,
+      "n_features_evaluated": 4,
+      "feature_protocol": "StandardScaler + 4-component PCA fit strictly inside each training fold and passed identically to every classical model and the 4-qubit VQC.",
+      "cv_protocol": "5-Fold Stratified Cross-Validation (outer test fold fixed; train fold subsampled at 100%, 50%, 15%)",
+      "splits": [
+        {
+          "training_fraction_pct": 100,
+          "train_samples_per_fold": 242,
+          "test_samples_per_fold": 61,
+          "models": {
+            "logistic_regression": {
+              "label": "Logistic Regression",
+              "family": "classical",
+              "accuracy_mean": 82.52,
+              "accuracy_std": 8.06,
+              "f1_mean": 0.7946,
+              "f1_std": 0.1091,
+              "train_time_sec_mean": 0.002,
+              "train_time_sec_std": 0.0002,
+              "fold_accuracies_pct": [
+                86.89,
+                88.52,
+                68.85,
+                86.67,
+                81.67
+              ],
+              "fold_f1_scores": [
+                0.8621,
+                0.8772,
+                0.6122,
+                0.8462,
+                0.7755
+              ],
+              "fold_train_times_sec": [
+                0.002,
+                0.0019,
+                0.0023,
+                0.0019,
+                0.0019
+              ]
+            },
+            "svm_rbf": {
+              "label": "SVM (RBF Kernel)",
+              "family": "classical",
+              "accuracy_mean": 80.52,
+              "accuracy_std": 6.93,
+              "f1_mean": 0.7629,
+              "f1_std": 0.0954,
+              "train_time_sec_mean": 0.0018,
+              "train_time_sec_std": 0.0002,
+              "fold_accuracies_pct": [
+                88.52,
+                85.25,
+                70.49,
+                80.0,
+                78.33
+              ],
+              "fold_f1_scores": [
+                0.8772,
+                0.8364,
+                0.64,
+                0.75,
+                0.7111
+              ],
+              "fold_train_times_sec": [
+                0.0016,
+                0.0015,
+                0.002,
+                0.0019,
+                0.002
+              ]
+            },
+            "random_forest": {
+              "label": "Random Forest",
+              "family": "classical",
+              "accuracy_mean": 78.53,
+              "accuracy_std": 5.88,
+              "f1_mean": 0.7315,
+              "f1_std": 0.0889,
+              "train_time_sec_mean": 0.1026,
+              "train_time_sec_std": 0.0102,
+              "fold_accuracies_pct": [
+                81.97,
+                86.89,
+                72.13,
+                76.67,
+                75.0
+              ],
+              "fold_f1_scores": [
+                0.7925,
+                0.8519,
+                0.6383,
+                0.7083,
+                0.6667
+              ],
+              "fold_train_times_sec": [
+                0.0918,
+                0.1071,
+                0.1142,
+                0.108,
+                0.0919
+              ]
+            },
+            "xgboost": {
+              "label": "XGBoost",
+              "family": "classical",
+              "accuracy_mean": 78.87,
+              "accuracy_std": 4.42,
+              "f1_mean": 0.7562,
+              "f1_std": 0.0638,
+              "train_time_sec_mean": 0.038,
+              "train_time_sec_std": 0.0025,
+              "fold_accuracies_pct": [
+                83.61,
+                81.97,
+                72.13,
+                78.33,
+                78.33
+              ],
+              "fold_f1_scores": [
+                0.8276,
+                0.807,
+                0.6667,
+                0.7451,
+                0.7347
+              ],
+              "fold_train_times_sec": [
+                0.0415,
+                0.0367,
+                0.0352,
+                0.0371,
+                0.0395
+              ]
+            },
+            "quantum_vqc": {
+              "label": "4-Qubit PennyLane VQC (Angle + StronglyEntangling)",
+              "family": "quantum",
+              "accuracy_mean": 81.53,
+              "accuracy_std": 7.61,
+              "f1_mean": 0.7822,
+              "f1_std": 0.099,
+              "train_time_sec_mean": 1.3945,
+              "train_time_sec_std": 0.0271,
+              "fold_accuracies_pct": [
+                86.89,
+                85.25,
+                68.85,
+                86.67,
+                80.0
+              ],
+              "fold_f1_scores": [
+                0.8621,
+                0.8364,
+                0.6275,
+                0.8462,
+                0.7391
+              ],
+              "fold_train_times_sec": [
+                1.4191,
+                1.4155,
+                1.4043,
+                1.3779,
+                1.3555
+              ]
+            }
+          },
+          "comparison_vs_best_classical": {
+            "best_classical_model": "logistic_regression",
+            "best_classical_accuracy_mean": 82.52,
+            "best_classical_f1_mean": 0.7946,
+            "quantum_accuracy_mean": 81.53,
+            "quantum_f1_mean": 0.7822,
+            "delta_accuracy_pct": -0.99,
+            "delta_f1": -0.0124,
+            "paired_t_p_value": 0.2067,
+            "quantum_vs_classical_time_ratio": 697.2,
+            "verdict": "Competitive / Within Margin"
+          }
+        },
+        {
+          "training_fraction_pct": 50,
+          "train_samples_per_fold": 121,
+          "test_samples_per_fold": 61,
+          "models": {
+            "logistic_regression": {
+              "label": "Logistic Regression",
+              "family": "classical",
+              "accuracy_mean": 83.84,
+              "accuracy_std": 5.93,
+              "f1_mean": 0.8123,
+              "f1_std": 0.0789,
+              "train_time_sec_mean": 0.0025,
+              "train_time_sec_std": 0.0003,
+              "fold_accuracies_pct": [
+                88.52,
+                86.89,
+                73.77,
+                86.67,
+                83.33
+              ],
+              "fold_f1_scores": [
+                0.8727,
+                0.8571,
+                0.68,
+                0.8519,
+                0.8
+              ],
+              "fold_train_times_sec": [
+                0.0025,
+                0.0021,
+                0.0025,
+                0.0025,
+                0.003
+              ]
+            },
+            "svm_rbf": {
+              "label": "SVM (RBF Kernel)",
+              "family": "classical",
+              "accuracy_mean": 80.86,
+              "accuracy_std": 7.37,
+              "f1_mean": 0.7639,
+              "f1_std": 0.1143,
+              "train_time_sec_mean": 0.0012,
+              "train_time_sec_std": 0.0002,
+              "fold_accuracies_pct": [
+                88.52,
+                83.61,
+                68.85,
+                83.33,
+                80.0
+              ],
+              "fold_f1_scores": [
+                0.8727,
+                0.8148,
+                0.5778,
+                0.8148,
+                0.7391
+              ],
+              "fold_train_times_sec": [
+                0.0011,
+                0.001,
+                0.0013,
+                0.0014,
+                0.0015
+              ]
+            },
+            "random_forest": {
+              "label": "Random Forest",
+              "family": "classical",
+              "accuracy_mean": 79.19,
+              "accuracy_std": 5.1,
+              "f1_mean": 0.7526,
+              "f1_std": 0.0814,
+              "train_time_sec_mean": 0.1053,
+              "train_time_sec_std": 0.0084,
+              "fold_accuracies_pct": [
+                83.61,
+                85.25,
+                73.77,
+                78.33,
+                75.0
+              ],
+              "fold_f1_scores": [
+                0.8214,
+                0.8235,
+                0.68,
+                0.7869,
+                0.6512
+              ],
+              "fold_train_times_sec": [
+                0.1142,
+                0.0937,
+                0.1011,
+                0.1124,
+                0.1053
+              ]
+            },
+            "xgboost": {
+              "label": "XGBoost",
+              "family": "classical",
+              "accuracy_mean": 76.23,
+              "accuracy_std": 5.92,
+              "f1_mean": 0.7246,
+              "f1_std": 0.096,
+              "train_time_sec_mean": 0.0338,
+              "train_time_sec_std": 0.001,
+              "fold_accuracies_pct": [
+                83.61,
+                78.69,
+                68.85,
+                78.33,
+                71.67
+              ],
+              "fold_f1_scores": [
+                0.8387,
+                0.7547,
+                0.6275,
+                0.7797,
+                0.6222
+              ],
+              "fold_train_times_sec": [
+                0.0348,
+                0.0345,
+                0.0339,
+                0.0335,
+                0.0324
+              ]
+            },
+            "quantum_vqc": {
+              "label": "4-Qubit PennyLane VQC (Angle + StronglyEntangling)",
+              "family": "quantum",
+              "accuracy_mean": 80.54,
+              "accuracy_std": 7.17,
+              "f1_mean": 0.7722,
+              "f1_std": 0.1002,
+              "train_time_sec_mean": 1.3429,
+              "train_time_sec_std": 0.047,
+              "fold_accuracies_pct": [
+                85.25,
+                85.25,
+                68.85,
+                85.0,
+                78.33
+              ],
+              "fold_f1_scores": [
+                0.8475,
+                0.8364,
+                0.6122,
+                0.8302,
+                0.7347
+              ],
+              "fold_train_times_sec": [
+                1.3807,
+                1.3003,
+                1.3005,
+                1.4031,
+                1.3297
+              ]
+            }
+          },
+          "comparison_vs_best_classical": {
+            "best_classical_model": "logistic_regression",
+            "best_classical_accuracy_mean": 83.84,
+            "best_classical_f1_mean": 0.8123,
+            "quantum_accuracy_mean": 80.54,
+            "quantum_f1_mean": 0.7722,
+            "delta_accuracy_pct": -3.3,
+            "delta_f1": -0.0401,
+            "paired_t_p_value": 0.0111,
+            "quantum_vs_classical_time_ratio": 537.2,
+            "verdict": "Classical Leads"
+          }
+        },
+        {
+          "training_fraction_pct": 15,
+          "train_samples_per_fold": 36,
+          "test_samples_per_fold": 61,
+          "models": {
+            "logistic_regression": {
+              "label": "Logistic Regression",
+              "family": "classical",
+              "accuracy_mean": 79.86,
+              "accuracy_std": 9.62,
+              "f1_mean": 0.7656,
+              "f1_std": 0.1199,
+              "train_time_sec_mean": 0.0021,
+              "train_time_sec_std": 0.0002,
+              "fold_accuracies_pct": [
+                90.16,
+                86.89,
+                65.57,
+                80.0,
+                76.67
+              ],
+              "fold_f1_scores": [
+                0.8929,
+                0.8667,
+                0.6038,
+                0.7692,
+                0.6957
+              ],
+              "fold_train_times_sec": [
+                0.0022,
+                0.002,
+                0.002,
+                0.0023,
+                0.0023
+              ]
+            },
+            "svm_rbf": {
+              "label": "SVM (RBF Kernel)",
+              "family": "classical",
+              "accuracy_mean": 80.19,
+              "accuracy_std": 5.59,
+              "f1_mean": 0.7583,
+              "f1_std": 0.0784,
+              "train_time_sec_mean": 0.001,
+              "train_time_sec_std": 0.0001,
+              "fold_accuracies_pct": [
+                86.89,
+                83.61,
+                72.13,
+                80.0,
+                78.33
+              ],
+              "fold_f1_scores": [
+                0.8571,
+                0.8077,
+                0.6531,
+                0.75,
+                0.7234
+              ],
+              "fold_train_times_sec": [
+                0.001,
+                0.001,
+                0.0008,
+                0.001,
+                0.001
+              ]
+            },
+            "random_forest": {
+              "label": "Random Forest",
+              "family": "classical",
+              "accuracy_mean": 80.17,
+              "accuracy_std": 8.09,
+              "f1_mean": 0.7526,
+              "f1_std": 0.1155,
+              "train_time_sec_mean": 0.0892,
+              "train_time_sec_std": 0.0113,
+              "fold_accuracies_pct": [
+                86.89,
+                88.52,
+                73.77,
+                81.67,
+                70.0
+              ],
+              "fold_f1_scores": [
+                0.84,
+                0.8679,
+                0.68,
+                0.7843,
+                0.5909
+              ],
+              "fold_train_times_sec": [
+                0.0958,
+                0.0952,
+                0.0788,
+                0.1006,
+                0.0753
+              ]
+            },
+            "xgboost": {
+              "label": "XGBoost",
+              "family": "classical",
+              "accuracy_mean": 76.54,
+              "accuracy_std": 7.76,
+              "f1_mean": 0.7169,
+              "f1_std": 0.1131,
+              "train_time_sec_mean": 0.0263,
+              "train_time_sec_std": 0.0019,
+              "fold_accuracies_pct": [
+                86.89,
+                81.97,
+                68.85,
+                75.0,
+                70.0
+              ],
+              "fold_f1_scores": [
+                0.8519,
+                0.7925,
+                0.6122,
+                0.7368,
+                0.5909
+              ],
+              "fold_train_times_sec": [
+                0.0253,
+                0.0292,
+                0.0253,
+                0.0273,
+                0.0244
+              ]
+            },
+            "quantum_vqc": {
+              "label": "4-Qubit PennyLane VQC (Angle + StronglyEntangling)",
+              "family": "quantum",
+              "accuracy_mean": 78.55,
+              "accuracy_std": 8.36,
+              "f1_mean": 0.7427,
+              "f1_std": 0.1055,
+              "train_time_sec_mean": 1.2648,
+              "train_time_sec_std": 0.0292,
+              "fold_accuracies_pct": [
+                88.52,
+                81.97,
+                65.57,
+                78.33,
+                78.33
+              ],
+              "fold_f1_scores": [
+                0.8814,
+                0.7755,
+                0.5882,
+                0.7451,
+                0.7234
+              ],
+              "fold_train_times_sec": [
+                1.3113,
+                1.2676,
+                1.2591,
+                1.2316,
+                1.2543
+              ]
+            }
+          },
+          "comparison_vs_best_classical": {
+            "best_classical_model": "svm_rbf",
+            "best_classical_accuracy_mean": 80.19,
+            "best_classical_f1_mean": 0.7583,
+            "quantum_accuracy_mean": 78.55,
+            "quantum_f1_mean": 0.7427,
+            "delta_accuracy_pct": -1.64,
+            "delta_f1": -0.0156,
+            "paired_t_p_value": 0.2966,
+            "quantum_vs_classical_time_ratio": 1264.8,
+            "verdict": "Competitive / Within Margin"
+          }
+        }
+      ],
+      "measured_findings": {
+        "where_quantum_helps": [
+          "On this low-dimensional tabular dataset, the VQC does not beat classical baselines in mean CV accuracy at 15%, 50%, or 100%; it serves only as a secondary cross-check / discordant-case auditor alongside classical models."
+        ],
+        "where_quantum_does_not_help": [
+          "At 15% data, 4-Qubit PennyLane VQC (Angle + StronglyEntangling) does NOT outperform svm_rbf (78.55% vs 80.19%, Delta=-1.64%, F1 Delta=-0.0156, p=0.297)",
+          "At 50% data, 4-Qubit PennyLane VQC (Angle + StronglyEntangling) does NOT outperform logistic_regression (80.54% vs 83.84%, Delta=-3.30%, F1 Delta=-0.0401, p=0.011)",
+          "At 100% data, 4-Qubit PennyLane VQC (Angle + StronglyEntangling) does NOT outperform logistic_regression (81.53% vs 82.52%, Delta=-0.99%, F1 Delta=-0.0124, p=0.207)",
+          "Training cost: quantum statevector simulation took 1.39s vs 0.0020s for logistic_regression (697.2x slower)."
+        ]
+      }
+    }
+  ]
+}

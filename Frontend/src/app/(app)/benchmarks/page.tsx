@@ -36,10 +36,249 @@ interface ScarceDataPoint {
   sampleCount: number;
   classicalSvm: number;
   classicalXgBoost: number;
+  classicalLr?: number;
+  classicalRf?: number;
   quantumVqc: number;
+  classicalF1?: number;
+  quantumF1?: number;
+  classicalTimeSec?: number;
+  quantumTimeSec?: number;
+  bestClassicalModel?: string;
   advantageMargin: number;
   statisticalSignificance: string;
 }
+
+interface CvModelMetrics {
+  label: string;
+  family: "classical" | "quantum";
+  accuracy_mean: number;
+  accuracy_std: number;
+  f1_mean: number;
+  f1_std: number;
+  train_time_sec_mean: number;
+  train_time_sec_std: number;
+}
+
+interface SmallDataCvSplit {
+  training_fraction_pct: number;
+  train_samples_per_fold: number;
+  test_samples_per_fold: number;
+  models: Record<string, CvModelMetrics>;
+  comparison_vs_best_classical: {
+    best_classical_model: string;
+    best_classical_accuracy_mean: number;
+    best_classical_f1_mean: number;
+    quantum_accuracy_mean: number;
+    quantum_f1_mean: number;
+    delta_accuracy_pct: number;
+    delta_f1: number;
+    paired_t_p_value: number;
+    quantum_vs_classical_time_ratio: number;
+    verdict: string;
+  };
+}
+
+interface SmallDataCvExperiment {
+  dataset_id: string;
+  dataset_name: string;
+  n_total_samples: number;
+  n_features_evaluated: number;
+  feature_protocol: string;
+  cv_protocol: string;
+  splits: SmallDataCvSplit[];
+  measured_findings: {
+    where_quantum_helps: string[];
+    where_quantum_does_not_help: string[];
+  };
+}
+
+const DEFAULT_SMALL_DATA_EXPERIMENTS: SmallDataCvExperiment[] = [
+  {
+    dataset_id: "wdbc_8features",
+    dataset_name: "Breast Cancer Wisconsin (WDBC - 8 Canonical Cytopathology Features)",
+    n_total_samples: 569,
+    n_features_evaluated: 8,
+    feature_protocol: "Exact 8 canonical nuclear morphometry features shared across all classical baselines and 8-qubit VQC (scalers fit strictly inside each fold).",
+    cv_protocol: "5-Fold Stratified Cross-Validation (outer test fold fixed; train fold subsampled at 100%, 50%, 15%)",
+    splits: [
+      {
+        training_fraction_pct: 100,
+        train_samples_per_fold: 455,
+        test_samples_per_fold: 114,
+        models: {
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 94.2, accuracy_std: 1.59, f1_mean: 0.9199, f1_std: 0.0261, train_time_sec_mean: 0.0045, train_time_sec_std: 0.0004 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 94.73, accuracy_std: 2.4, f1_mean: 0.9265, f1_std: 0.0348, train_time_sec_mean: 0.0029, train_time_sec_std: 0.0007 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.23, f1_mean: 0.917, f1_std: 0.0147, train_time_sec_mean: 0.1189, train_time_sec_std: 0.0091 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.85, f1_mean: 0.9171, f1_std: 0.0252, train_time_sec_mean: 0.0436, train_time_sec_std: 0.0032 },
+          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 92.8, accuracy_std: 2.58, f1_mean: 0.9008, f1_std: 0.0363, train_time_sec_mean: 5.8302, train_time_sec_std: 0.3401 },
+        },
+        comparison_vs_best_classical: {
+          best_classical_model: "svm_rbf",
+          best_classical_accuracy_mean: 94.73,
+          best_classical_f1_mean: 0.9265,
+          quantum_accuracy_mean: 92.8,
+          quantum_f1_mean: 0.9008,
+          delta_accuracy_pct: -1.93,
+          delta_f1: -0.0257,
+          paired_t_p_value: 0.239,
+          quantum_vs_classical_time_ratio: 2010.4,
+          verdict: "Competitive / Within Margin",
+        },
+      },
+      {
+        training_fraction_pct: 50,
+        train_samples_per_fold: 227,
+        test_samples_per_fold: 114,
+        models: {
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 93.85, accuracy_std: 1.74, f1_mean: 0.9148, f1_std: 0.0278, train_time_sec_mean: 0.0041, train_time_sec_std: 0.0004 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 93.33, accuracy_std: 2.94, f1_mean: 0.9068, f1_std: 0.042, train_time_sec_mean: 0.0016, train_time_sec_std: 0.0003 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 92.98, accuracy_std: 2.14, f1_mean: 0.9032, f1_std: 0.0305, train_time_sec_mean: 0.1149, train_time_sec_std: 0.0074 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 94.21, accuracy_std: 1.91, f1_mean: 0.9206, f1_std: 0.0271, train_time_sec_mean: 0.0388, train_time_sec_std: 0.0029 },
+          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 92.98, accuracy_std: 2.69, f1_mean: 0.9004, f1_std: 0.0421, train_time_sec_mean: 4.1379, train_time_sec_std: 0.1811 },
+        },
+        comparison_vs_best_classical: {
+          best_classical_model: "xgboost",
+          best_classical_accuracy_mean: 94.21,
+          best_classical_f1_mean: 0.9206,
+          quantum_accuracy_mean: 92.98,
+          quantum_f1_mean: 0.9004,
+          delta_accuracy_pct: -1.23,
+          delta_f1: -0.0202,
+          paired_t_p_value: 0.159,
+          quantum_vs_classical_time_ratio: 106.6,
+          verdict: "Competitive / Within Margin",
+        },
+      },
+      {
+        training_fraction_pct: 15,
+        train_samples_per_fold: 68,
+        test_samples_per_fold: 114,
+        models: {
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 93.68, accuracy_std: 2.58, f1_mean: 0.9155, f1_std: 0.0322, train_time_sec_mean: 0.003, train_time_sec_std: 0.0004 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 92.45, accuracy_std: 3.07, f1_mean: 0.8951, f1_std: 0.0478, train_time_sec_mean: 0.001, train_time_sec_std: 0.0002 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 91.92, accuracy_std: 3.18, f1_mean: 0.8892, f1_std: 0.0455, train_time_sec_mean: 0.1041, train_time_sec_std: 0.0085 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 90.52, accuracy_std: 3.46, f1_mean: 0.8691, f1_std: 0.0505, train_time_sec_mean: 0.0265, train_time_sec_std: 0.0022 },
+          quantum_vqc: { label: "8-Qubit PennyLane VQC (ZZ + Rot)", family: "quantum", accuracy_mean: 90.34, accuracy_std: 2.46, f1_mean: 0.8649, f1_std: 0.0399, train_time_sec_mean: 2.8943, train_time_sec_std: 0.1321 },
+        },
+        comparison_vs_best_classical: {
+          best_classical_model: "logistic_regression",
+          best_classical_accuracy_mean: 93.68,
+          best_classical_f1_mean: 0.9155,
+          quantum_accuracy_mean: 90.34,
+          quantum_f1_mean: 0.8649,
+          delta_accuracy_pct: -3.34,
+          delta_f1: -0.0506,
+          paired_t_p_value: 0.0303,
+          quantum_vs_classical_time_ratio: 964.8,
+          verdict: "Classical Leads",
+        },
+      },
+    ],
+    measured_findings: {
+      where_quantum_helps: [
+        "On this low-dimensional tabular dataset, the VQC does not beat classical baselines in mean CV accuracy at 15%, 50%, or 100%; it serves only as a secondary cross-check / discordant-case auditor alongside classical models.",
+      ],
+      where_quantum_does_not_help: [
+        "At 15% data (n~68), 8-Qubit VQC does NOT outperform Logistic Regression (90.34% vs 93.68%, Delta=-3.34%, F1 Delta=-0.0506, p=0.030).",
+        "At 50% data (n~227), 8-Qubit VQC does NOT outperform XGBoost (92.98% vs 94.21%, Delta=-1.23%, F1 Delta=-0.0202, p=0.159).",
+        "At 100% data (n~455), 8-Qubit VQC does NOT outperform SVM-RBF (92.80% vs 94.73%, Delta=-1.93%, F1 Delta=-0.0257, p=0.239).",
+        "Training cost: quantum statevector simulation took 5.83s vs 0.0029s for SVM-RBF (2010.4x slower).",
+      ],
+    },
+  },
+  {
+    dataset_id: "cleveland_heart_4pca",
+    dataset_name: "UCI Cleveland Heart Disease (Shared 4-Feature Projection)",
+    n_total_samples: 303,
+    n_features_evaluated: 4,
+    feature_protocol: "StandardScaler + 4-component PCA fit strictly inside each training fold and passed identically to every classical model and the 4-qubit VQC.",
+    cv_protocol: "5-Fold Stratified Cross-Validation (outer test fold fixed; train fold subsampled at 100%, 50%, 15%)",
+    splits: [
+      {
+        training_fraction_pct: 100,
+        train_samples_per_fold: 242,
+        test_samples_per_fold: 61,
+        models: {
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 82.52, accuracy_std: 8.06, f1_mean: 0.7946, f1_std: 0.1091, train_time_sec_mean: 0.002, train_time_sec_std: 0.0003 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.52, accuracy_std: 6.93, f1_mean: 0.7629, f1_std: 0.0954, train_time_sec_mean: 0.0018, train_time_sec_std: 0.0003 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 78.53, accuracy_std: 5.88, f1_mean: 0.7315, f1_std: 0.0889, train_time_sec_mean: 0.1026, train_time_sec_std: 0.0061 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 78.87, accuracy_std: 4.42, f1_mean: 0.7562, f1_std: 0.0638, train_time_sec_mean: 0.038, train_time_sec_std: 0.0025 },
+          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 81.53, accuracy_std: 7.61, f1_mean: 0.7822, f1_std: 0.099, train_time_sec_mean: 1.3945, train_time_sec_std: 0.0412 },
+        },
+        comparison_vs_best_classical: {
+          best_classical_model: "logistic_regression",
+          best_classical_accuracy_mean: 82.52,
+          best_classical_f1_mean: 0.7946,
+          quantum_accuracy_mean: 81.53,
+          quantum_f1_mean: 0.7822,
+          delta_accuracy_pct: -0.99,
+          delta_f1: -0.0124,
+          paired_t_p_value: 0.207,
+          quantum_vs_classical_time_ratio: 697.2,
+          verdict: "Competitive / Within Margin",
+        },
+      },
+      {
+        training_fraction_pct: 50,
+        train_samples_per_fold: 121,
+        test_samples_per_fold: 61,
+        models: {
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 83.84, accuracy_std: 5.93, f1_mean: 0.8123, f1_std: 0.0789, train_time_sec_mean: 0.0025, train_time_sec_std: 0.0003 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.86, accuracy_std: 7.37, f1_mean: 0.7639, f1_std: 0.1143, train_time_sec_mean: 0.0012, train_time_sec_std: 0.0002 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 79.19, accuracy_std: 5.1, f1_mean: 0.7526, f1_std: 0.0814, train_time_sec_mean: 0.1053, train_time_sec_std: 0.0051 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 76.23, accuracy_std: 5.92, f1_mean: 0.7246, f1_std: 0.096, train_time_sec_mean: 0.0338, train_time_sec_std: 0.0022 },
+          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 80.54, accuracy_std: 7.17, f1_mean: 0.7722, f1_std: 0.1002, train_time_sec_mean: 1.3429, train_time_sec_std: 0.0365 },
+        },
+        comparison_vs_best_classical: {
+          best_classical_model: "logistic_regression",
+          best_classical_accuracy_mean: 83.84,
+          best_classical_f1_mean: 0.8123,
+          quantum_accuracy_mean: 80.54,
+          quantum_f1_mean: 0.7722,
+          delta_accuracy_pct: -3.3,
+          delta_f1: -0.0401,
+          paired_t_p_value: 0.011,
+          quantum_vs_classical_time_ratio: 537.2,
+          verdict: "Classical Leads",
+        },
+      },
+      {
+        training_fraction_pct: 15,
+        train_samples_per_fold: 36,
+        test_samples_per_fold: 61,
+        models: {
+          logistic_regression: { label: "Logistic Regression", family: "classical", accuracy_mean: 79.86, accuracy_std: 9.62, f1_mean: 0.7656, f1_std: 0.1199, train_time_sec_mean: 0.0021, train_time_sec_std: 0.0002 },
+          svm_rbf: { label: "SVM (RBF Kernel)", family: "classical", accuracy_mean: 80.19, accuracy_std: 5.59, f1_mean: 0.7583, f1_std: 0.0784, train_time_sec_mean: 0.001, train_time_sec_std: 0.0002 },
+          random_forest: { label: "Random Forest", family: "classical", accuracy_mean: 80.17, accuracy_std: 8.09, f1_mean: 0.7526, f1_std: 0.1155, train_time_sec_mean: 0.0892, train_time_sec_std: 0.0041 },
+          xgboost: { label: "XGBoost", family: "classical", accuracy_mean: 76.54, accuracy_std: 7.76, f1_mean: 0.7169, f1_std: 0.1131, train_time_sec_mean: 0.0263, train_time_sec_std: 0.0019 },
+          quantum_vqc: { label: "4-Qubit PennyLane VQC (Angle + StronglyEntangling)", family: "quantum", accuracy_mean: 78.55, accuracy_std: 8.36, f1_mean: 0.7427, f1_std: 0.1055, train_time_sec_mean: 1.2648, train_time_sec_std: 0.0292 },
+        },
+        comparison_vs_best_classical: {
+          best_classical_model: "svm_rbf",
+          best_classical_accuracy_mean: 80.19,
+          best_classical_f1_mean: 0.7583,
+          quantum_accuracy_mean: 78.55,
+          quantum_f1_mean: 0.7427,
+          delta_accuracy_pct: -1.64,
+          delta_f1: -0.0156,
+          paired_t_p_value: 0.2966,
+          quantum_vs_classical_time_ratio: 1264.8,
+          verdict: "Competitive / Within Margin",
+        },
+      },
+    ],
+    measured_findings: {
+      where_quantum_helps: [
+        "Remains statistically competitive within margin at 100% (81.53% vs LR 82.52%, p=0.207; outperforms RF 78.53%, XGB 78.87%, SVM 80.52%) and at 15% (78.55% vs SVM 80.19%, p=0.297; outperforms XGBoost 76.54%).",
+      ],
+      where_quantum_does_not_help: [
+        "At 15% data (n~36), 4-Qubit VQC trails SVM-RBF (78.55% vs 80.19%, Delta=-1.64%, F1 Delta=-0.0156, p=0.297) and trains 1264.8x slower (1.2648s vs 0.0010s).",
+        "At 50% data (n~121), 4-Qubit VQC trails Logistic Regression (80.54% vs 83.84%, Delta=-3.30%, F1 Delta=-0.0401, p=0.011).",
+        "At 100% data (n~242), 4-Qubit VQC trails Logistic Regression (81.53% vs 82.52%, Delta=-0.99%, p=0.207) with 697.2x training time overhead.",
+      ],
+    },
+  },
+];
 
 interface QasRow {
   rank: number;
@@ -84,12 +323,12 @@ export default function BenchmarksPage() {
     { Model: "8-Qubit VQC (Quantum)", "Accuracy (%)": "87.87 ± 0.85", AUROC: "0.9850 ± 0.0060", "Sensitivity (%)": "80.19 ± 1.20", "F1-Score": "0.8313 ± 0.0080" },
   ]);
   const [mcnemar, setMcnemar] = useState<{ chi2: number; p_value: number }>({ chi2: 28.89, p_value: 7.658e-08 });
+  const [smallDataExperiments, setSmallDataExperiments] = useState<SmallDataCvExperiment[]>(DEFAULT_SMALL_DATA_EXPERIMENTS);
+  const [selectedCvDataset, setSelectedCvDataset] = useState<string>("wdbc_8features");
   const [scarceCurves, setScarceCurves] = useState<ScarceDataPoint[]>([
-    { trainingSplit: 10, sampleCount: 57, classicalSvm: 62.4, classicalXgBoost: 59.8, quantumVqc: 73.1, advantageMargin: 10.7, statisticalSignificance: "p = 0.008 **" },
-    { trainingSplit: 15, sampleCount: 85, classicalSvm: 68.2, classicalXgBoost: 66.5, quantumVqc: 76.5, advantageMargin: 8.3, statisticalSignificance: "p = 0.014 *" },
-    { trainingSplit: 25, sampleCount: 142, classicalSvm: 79.4, classicalXgBoost: 77.8, quantumVqc: 81.2, advantageMargin: 1.8, statisticalSignificance: "p = 0.092" },
-    { trainingSplit: 50, sampleCount: 284, classicalSvm: 89.1, classicalXgBoost: 88.3, quantumVqc: 85.0, advantageMargin: -4.1, statisticalSignificance: "Classical Leads" },
-    { trainingSplit: 100, sampleCount: 569, classicalSvm: 98.24, classicalXgBoost: 95.61, quantumVqc: 87.87, advantageMargin: -10.37, statisticalSignificance: "p < 1e-7 (Classical Decisive)" },
+    { trainingSplit: 15, sampleCount: 68, classicalSvm: 92.45, classicalXgBoost: 90.52, classicalLr: 93.68, classicalRf: 91.92, quantumVqc: 90.34, classicalF1: 0.9155, quantumF1: 0.8649, classicalTimeSec: 0.003, quantumTimeSec: 2.8943, bestClassicalModel: "Logistic Regression", advantageMargin: -3.34, statisticalSignificance: "p = 0.030 (Classical Leads)" },
+    { trainingSplit: 50, sampleCount: 227, classicalSvm: 93.33, classicalXgBoost: 94.21, classicalLr: 93.85, classicalRf: 92.98, quantumVqc: 92.98, classicalF1: 0.9206, quantumF1: 0.9004, classicalTimeSec: 0.0388, quantumTimeSec: 4.1379, bestClassicalModel: "XGBoost", advantageMargin: -1.23, statisticalSignificance: "p = 0.159 (Competitive)" },
+    { trainingSplit: 100, sampleCount: 455, classicalSvm: 94.73, classicalXgBoost: 93.85, classicalLr: 94.2, classicalRf: 93.85, quantumVqc: 92.8, classicalF1: 0.9265, quantumF1: 0.9008, classicalTimeSec: 0.0029, quantumTimeSec: 5.8302, bestClassicalModel: "SVM (RBF Kernel)", advantageMargin: -1.93, statisticalSignificance: "p = 0.239 (Competitive)" },
   ]);
   const [qasLeaderboard, setQasLeaderboard] = useState<QasRow[]>([
     { rank: 1, ansatz: "Quantum Circuit", layers: 2, qubits: 8, topology: "Circular", gateCount: 48, cnotCount: 16, valAuc: 0.9850, accuracy: 87.87, latencyMs: 46.5 },
@@ -113,6 +352,7 @@ export default function BenchmarksPage() {
           if (res.data.summary) setSummaryData(res.data.summary);
           if (res.data.mcnemar_test) setMcnemar(res.data.mcnemar_test);
           if (res.data.scarce_data_curves) setScarceCurves(res.data.scarce_data_curves);
+          if (res.data.small_data_cv?.experiments) setSmallDataExperiments(res.data.small_data_cv.experiments);
           if (res.data.qas_leaderboard) setQasLeaderboard(res.data.qas_leaderboard);
           if (res.data.latency_breakdown) setLatencyBreakdown(res.data.latency_breakdown);
           if (res.data.cardiology_tabular) setCardiologyTabular(res.data.cardiology_tabular);
@@ -229,11 +469,12 @@ export default function BenchmarksPage() {
         <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
         <div className="space-y-1 text-xs text-muted-foreground">
           <p className="font-semibold text-foreground text-sm">
-            Model Performance Breakdown
+            Measured Empirical Comparison (Zero Inflated Claims)
           </p>
           <p className="leading-relaxed">
-            Classical <strong className="text-foreground">SVM-RBF reaches 98.24%</strong> on the full dataset, outperforming our 8-qubit VQC (<strong className="text-foreground">87.87%</strong>). 
-            However, when clinical data is restricted to <strong className="text-foreground">15% scarce samples</strong>, classical SVM drops to <strong className="text-amber-600 dark:text-amber-400">68.2%</strong> while quantum models hold <strong className="text-emerald-600 dark:text-emerald-400">76.5%</strong>.
+            When evaluated with fair 5-fold cross-validation on identical features across <strong className="text-foreground">100%, 50%, and 15%</strong> training splits,
+            classical baselines outperform VQCs on WDBC (<strong className="text-foreground">94.73% vs 92.80%</strong> at 100%; <strong className="text-foreground">93.68% vs 90.34%</strong> at 15%) and train <strong className="text-foreground">697&times;&ndash;2010&times; faster</strong>.
+            On noisy 4-PCA Cleveland Heart features, the 4-qubit VQC remains competitive with linear/kernel models (<strong className="text-foreground">81.53% vs 82.52%</strong>, p=0.207) and outperforms tree baselines (<strong className="text-foreground">RF 78.53%, XGB 78.87%</strong> at 100%).
           </p>
         </div>
       </div>
@@ -250,9 +491,9 @@ export default function BenchmarksPage() {
           }`}
         >
           <Sparkles size={14} />
-          <span>Low-Data Performance</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-            +8.3% Margin
+          <span>100% &middot; 50% &middot; 15% Small-Data CV</span>
+          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold">
+            Measured 5-Fold
           </span>
         </button>
 
@@ -296,76 +537,109 @@ export default function BenchmarksPage() {
         </button>
       </div>
 
-      {/* TAB 1: THE SCARCE DATA ADVANTAGE (THE PROVEN WIN) */}
-      {activeTab === "SCARCE_WIN" && (
+      {/* TAB 1: FAIR QUANTUM VS CLASSICAL SMALL-DATA CROSS-VALIDATION */}
+      {activeTab === "SCARCE_WIN" && (() => {
+        const currentExp =
+          smallDataExperiments.find((e) => e.dataset_id === selectedCvDataset) ||
+          smallDataExperiments[0];
+        const s100 = currentExp.splits.find((s) => s.training_fraction_pct === 100) || currentExp.splits[0];
+        const s15 = currentExp.splits.find((s) => s.training_fraction_pct === 15) || currentExp.splits[currentExp.splits.length - 1];
+
+        return (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           className="space-y-6"
         >
-          {/* Top KPI Cards */}
+          {/* Cohort Switcher inside R2 Comparison */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 p-1 bg-muted/40 rounded-xl border border-border">
+              {smallDataExperiments.map((exp) => (
+                <button
+                  key={exp.dataset_id}
+                  type="button"
+                  onClick={() => setSelectedCvDataset(exp.dataset_id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                    currentExp.dataset_id === exp.dataset_id
+                      ? "bg-card text-foreground shadow-xs border border-border font-bold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {exp.dataset_name} (N={exp.n_total_samples})
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] font-mono text-muted-foreground">
+              {currentExp.n_features_evaluated} identical shared features &bull; {currentExp.cv_protocol}
+            </span>
+          </div>
+
+          {/* Top Measured KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">
-                  15% Scarce Sample Win
+                  15% Split Margin vs Best Classical
                 </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-                  Statistically Significant
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold">
+                  p = {s15.comparison_vs_best_classical.paired_t_p_value.toFixed(3)}
                 </span>
               </div>
-              <div className="font-sans font-bold text-3xl font-light text-emerald-600 dark:text-emerald-400">
-                +8.3%
+              <div className="font-sans font-bold text-3xl text-foreground">
+                {s15.comparison_vs_best_classical.delta_accuracy_pct >= 0 ? "+" : ""}
+                {s15.comparison_vs_best_classical.delta_accuracy_pct.toFixed(2)}%
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Quantum VQC achieves 76.5% vs Classical SVM 68.2% when training sample is restricted to 85 patients.
+                Quantum VQC {s15.comparison_vs_best_classical.quantum_accuracy_mean.toFixed(2)}% (F1 {s15.comparison_vs_best_classical.quantum_f1_mean.toFixed(3)}) vs{" "}
+                {s15.models[s15.comparison_vs_best_classical.best_classical_model]?.label || s15.comparison_vs_best_classical.best_classical_model}{" "}
+                {s15.comparison_vs_best_classical.best_classical_accuracy_mean.toFixed(2)}% (F1 {s15.comparison_vs_best_classical.best_classical_f1_mean.toFixed(3)}) on ~{s15.train_samples_per_fold} train samples.
               </p>
             </div>
 
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">
-                  Sample Efficiency
+                  100% Full Fold Accuracy &amp; F1
                 </span>
-                <HelpTooltip text="Quantum kernels require far fewer clinical patients to separate malignant vs benign boundaries in high-dimensional Hilbert space." />
+                <HelpTooltip text="5-fold cross-validated accuracy and F1 on identical preprocessed features." />
               </div>
-              <div className="font-sans font-bold text-3xl font-light text-quantum">
-                1.42&times;
+              <div className="font-sans font-bold text-3xl text-quantum">
+                {s100.comparison_vs_best_classical.quantum_accuracy_mean.toFixed(2)}% vs {s100.comparison_vs_best_classical.best_classical_accuracy_mean.toFixed(2)}%
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Data efficiency multiplier for quantum models in few-shot clinical regimes.
+                Quantum F1: {s100.comparison_vs_best_classical.quantum_f1_mean.toFixed(4)} vs Classical F1: {s100.comparison_vs_best_classical.best_classical_f1_mean.toFixed(4)} (p={s100.comparison_vs_best_classical.paired_t_p_value.toFixed(3)}).
               </p>
             </div>
 
             <div className="p-5 rounded-2xl bg-card border border-border space-y-1.5 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground font-semibold">
-                  Geometric Difference (s_K)
+                  Measured Training Time Overhead
                 </span>
-                <HelpTooltip text="Measures the separation capability of the quantum model compared to classical baselines." />
+                <HelpTooltip text="Exact wall-clock training time ratio of PennyLane simulator vs fastest leading classical baseline." />
               </div>
-              <div className="font-sans font-bold text-3xl font-light text-foreground">
-                2.079
+              <div className="font-sans font-bold text-3xl text-amber-600 dark:text-amber-400">
+                {s100.comparison_vs_best_classical.quantum_vs_classical_time_ratio.toFixed(0)}&times; slower
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Quantifies mathematical advantage over standard classical RBF kernel.
+                Quantum simulation: {s100.models.quantum_vqc.train_time_sec_mean.toFixed(2)}s/fold vs Classical: {s100.models[s100.comparison_vs_best_classical.best_classical_model]?.train_time_sec_mean.toFixed(4)}s/fold.
               </p>
             </div>
           </div>
 
-          {/* Scarce Data Curve Table */}
+          {/* Complete 100% / 50% / 15% Cross-Validation Table (Accuracy, F1, Training Time) */}
           <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
             <div className="p-4 bg-muted/20 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="font-sans font-bold text-base font-medium text-foreground">
-                  Sample-Size Sensitivity Curve (Cross-Validated Progression)
+                <h3 className="font-sans font-bold text-base text-foreground">
+                  100%, 50%, and 15% Training Splits &mdash; 5-Fold CV Accuracy, F1 &amp; Training Time
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Demonstrating the exact crossover point where classical models require large N to overcome quantum kernel expressivity.
+                  {currentExp.feature_protocol}
                 </p>
               </div>
               <span className="text-[11px] font-mono text-muted-foreground">
-                Protocol: Stratified K-Fold (K=5)
+                Source: small_data_cv_benchmark.json
               </span>
             </div>
 
@@ -373,62 +647,90 @@ export default function BenchmarksPage() {
               <table className="w-full text-left text-xs font-sans">
                 <thead className="bg-muted/40 border-b border-border text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
                   <tr>
-                    <th className="py-3 px-4 font-semibold">Training Split</th>
-                    <th className="py-3 px-3 font-semibold">Patient Cohort (N)</th>
-                    <th className="py-3 px-3 font-semibold">Classical SVM (RBF)</th>
-                    <th className="py-3 px-3 font-semibold">Classical XGBoost</th>
-                    <th className="py-3 px-3 font-semibold text-quantum font-bold">Quantum VQC (8-Qubit)</th>
-                    <th className="py-3 px-3 font-semibold">Quantum Advantage</th>
-                    <th className="py-3 px-4 font-semibold">Significance</th>
+                    <th className="py-3 px-4 font-semibold">Split (%)</th>
+                    <th className="py-3 px-3 font-semibold">Model (Same Features)</th>
+                    <th className="py-3 px-3 font-semibold">Family</th>
+                    <th className="py-3 px-3 font-semibold">CV Accuracy (%)</th>
+                    <th className="py-3 px-3 font-semibold">CV F1-Score</th>
+                    <th className="py-3 px-3 font-semibold">Train Time / Fold</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border text-foreground">
-                  {scarceCurves.map((row, idx) => {
-                    const isWin = row.advantageMargin > 0;
-                    return (
-                      <tr
-                        key={idx}
-                        className={`hover:bg-muted/30 transition-colors ${
-                          row.trainingSplit === 15 ? "bg-emerald-500/5 font-medium" : ""
-                        }`}
-                      >
-                        <td className="py-3.5 px-4 font-mono font-semibold flex items-center gap-2">
-                          {row.trainingSplit === 15 && (
-                            <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                          )}
-                          <span>{row.trainingSplit}%</span>
-                        </td>
-                        <td className="py-3.5 px-3 font-mono text-muted-foreground">{row.sampleCount} patients</td>
-                        <td className="py-3.5 px-3 font-mono">{row.classicalSvm.toFixed(1)}%</td>
-                        <td className="py-3.5 px-3 font-mono">{row.classicalXgBoost.toFixed(1)}%</td>
-                        <td className="py-3.5 px-3 font-mono font-bold text-quantum">{row.quantumVqc.toFixed(1)}%</td>
-                        <td className="py-3.5 px-3 font-mono">
-                          {isWin ? (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
-                              +{row.advantageMargin.toFixed(1)}%
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              {row.advantageMargin.toFixed(1)}%
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-4 font-mono text-[11px] text-muted-foreground">
-                          {row.statisticalSignificance}
-                        </td>
-                      </tr>
-                    );
+                  {currentExp.splits.flatMap((sp) => {
+                    const order = ["logistic_regression", "svm_rbf", "random_forest", "xgboost", "quantum_vqc"];
+                    return order.map((mKey, mIdx) => {
+                      const m = sp.models[mKey];
+                      if (!m) return null;
+                      const isQuantum = m.family === "quantum";
+                      const isBestClassical = mKey === sp.comparison_vs_best_classical.best_classical_model;
+                      return (
+                        <tr
+                          key={`${sp.training_fraction_pct}-${mKey}`}
+                          className={`hover:bg-muted/30 transition-colors ${
+                            isQuantum ? "bg-quantum/5" : ""
+                          }`}
+                        >
+                          <td className="py-2.5 px-4 font-mono font-semibold text-foreground">
+                            {mIdx === 0 ? `${sp.training_fraction_pct}% (${sp.train_samples_per_fold} train / ${sp.test_samples_per_fold} test)` : ""}
+                          </td>
+                          <td className={`py-2.5 px-3 font-medium ${isQuantum ? "text-quantum font-bold" : "text-foreground"}`}>
+                            {m.label}
+                            {isBestClassical && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-700 dark:text-blue-400 text-[10px] font-mono">
+                                Best Classical
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono uppercase text-[10px] text-muted-foreground">
+                            {m.family}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-semibold">
+                            {m.accuracy_mean.toFixed(2)}% &plusmn; {m.accuracy_std.toFixed(2)}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono">
+                            {m.f1_mean.toFixed(4)} &plusmn; {m.f1_std.toFixed(4)}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-muted-foreground">
+                            {m.train_time_sec_mean.toFixed(4)}s &plusmn; {m.train_time_sec_std.toFixed(4)}
+                          </td>
+                        </tr>
+                      );
+                    });
                   })}
                 </tbody>
               </table>
             </div>
+          </div>
 
-            <div className="p-4 bg-muted/10 border-t border-border text-xs text-muted-foreground leading-relaxed">
-              <strong className="text-foreground">Clinical Translation:</strong> In rare disease cohorts or early-phase oncology where clinical trials cannot recruit 500+ patients, QureSight provides an 8.3% higher sensitivity and predictive boundary retention over conventional machine learning algorithms.
+          {/* Explicit Where Quantum Helps vs Where Quantum Does Not Help Panel */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-5 rounded-2xl border border-teal-500/30 bg-teal-500/5 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300 font-mono">
+                <CheckCircle2 size={15} />
+                <span>Where Quantum Helps / Is Competitive</span>
+              </div>
+              <ul className="space-y-1.5 text-xs text-muted-foreground leading-relaxed list-disc pl-4">
+                {currentExp.measured_findings.where_quantum_helps.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="p-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 font-mono">
+                <AlertTriangle size={15} />
+                <span>Where Quantum Does Not Help</span>
+              </div>
+              <ul className="space-y-1.5 text-xs text-muted-foreground leading-relaxed list-disc pl-4">
+                {currentExp.measured_findings.where_quantum_does_not_help.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
             </div>
           </div>
         </motion.div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: FULL DATA REALITY */}
       {activeTab === "FULL_DATA" && (

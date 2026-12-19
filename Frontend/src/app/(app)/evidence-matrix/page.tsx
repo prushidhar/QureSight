@@ -29,7 +29,7 @@ export default function EvidenceMatrixPage() {
           { dimension: "AUROC", lr: "0.9820", rf: "0.9899", xgb: "0.9901", svm: "0.9954", q_vqc: "0.9850", unit: "0.0 - 1.0", leading_family: "Classical (SVM-RBF)" },
           { dimension: "Diagnostic Sensitivity", lr: "91.2%", rf: "93.41%", xgb: "92.48%", svm: "96.21%", q_vqc: "80.19%", unit: "Percentage (%)", leading_family: "Classical (SVM-RBF)" },
           { dimension: "Diagnostic Specificity", lr: "95.3%", rf: "96.60%", xgb: "97.50%", svm: "99.40%", q_vqc: "92.50%", unit: "Percentage (%)", leading_family: "Classical (SVM-RBF)" },
-          { dimension: "Scarce-Data Margin (<=15% Data)", lr: "64.1%", rf: "65.3%", xgb: "66.5%", svm: "68.2%", q_vqc: "76.5% (+8.3% Advantage)", unit: "Percentage (%)", leading_family: "Quantum Model" },
+          { dimension: "15% Scarce-Data CV (Same 8 Features)", lr: "93.68% (F1 0.916)", rf: "91.92% (F1 0.889)", xgb: "90.52% (F1 0.869)", svm: "92.45% (F1 0.895)", q_vqc: "90.34% (F1 0.865 · 2.89s)", unit: "5-Fold CV Accuracy / F1", leading_family: "Classical (Logistic Regression)" },
           { dimension: "Inference Latency", lr: "0.4 ms", rf: "1.85 ms", xgb: "2.10 ms", svm: "1.18 ms", q_vqc: "46.5 ms (Sim) / 1240 ms (QPU)", unit: "Milliseconds (ms)", leading_family: "Classical (Logistic Regression)" },
           { dimension: "Resource Footprint", lr: "1 KB", rf: "557 KB", xgb: "118 KB", svm: "26 KB", q_vqc: "8 Qubits • 48 Gates", unit: "Parameters / Qubits", leading_family: "Classical (Logistic Regression)" },
           { dimension: "Robustness to Noise", lr: "High (Deterministic)", rf: "High (Deterministic)", xgb: "High (Deterministic)", svm: "High (Deterministic)", q_vqc: "Moderate (with error correction)", unit: "Qualitative", leading_family: "Classical" },
@@ -99,11 +99,11 @@ export default function EvidenceMatrixPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <FindingPanel
-              title="Performance on Limited Data"
-              finding="In dense training conditions (>80% cohort), Classical SVM achieves superior AUROC (0.9954 vs 0.9850). In scarce regimes (15% split), the quantum model handles small datasets better, reversing the margin by +8.3%."
-              significance="Key Finding"
-              sourceNote="Validated across 5-Fold Stratified Cross Validation"
-              badge="STRATEGIC INSIGHT"
+              title="Honest Small-Data Assessment (15%, 50%, 100%)"
+              finding="Across identical 8 WDBC features, Classical baselines lead at 15% (LR 93.68% vs VQC 90.34%, p=0.030), 50% (XGB 94.21% vs 92.98%), and 100% (SVM 94.73% vs 92.80%) while training 697x–2010x faster."
+              significance="Classical Leads Tabular Small Data"
+              sourceNote="Measured via 5-Fold Stratified Cross Validation"
+              badge="MEASURED RESULT"
             />
             <FindingPanel
               title="Speed Comparison"
