@@ -21,6 +21,7 @@ import {
 } from "@/services/admin.service";
 import { AuthService } from "@/services/auth.service";
 import { showToast } from "@/components/common/ToastNotification";
+import { ROLE_METADATA, ROLE_ORDER, normalizeUserRole, type UserRole } from "@/lib/roleRouting";
 
 export default function AdminConsolePage() {
   const [activeTab, setActiveTab] = useState<"audit" | "users" | "assignments" | "demo">("audit");
@@ -42,6 +43,7 @@ export default function AdminConsolePage() {
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null);
+  const [patientIdDrafts, setPatientIdDrafts] = useState<Record<number, string>>({});
 
   // Patient Assignments state
   const [assignments, setAssignments] = useState<PatientAssignmentItem[]>([]);
@@ -91,9 +93,16 @@ export default function AdminConsolePage() {
     try {
       const resp = await AdminService.listUsers({ limit: 50, offset: 0 });
       setUsers(resp.users || []);
-      const firstClinician = resp.users.find((u) => u.role === "CLINICIAN" && u.isActive);
-      if (firstClinician && selectedClinicianId === "") {
-        setSelectedClinicianId(firstClinician.id);
+      const drafts: Record<number, string> = {};
+      resp.users.forEach((u) => {
+        drafts[u.id] = u.patientId || "";
+      });
+      setPatientIdDrafts(drafts);
+      const firstStaff = resp.users.find(
+        (u) => (u.role === "CLINICIAN" || u.role === "LAB_TECH") && u.isActive
+      );
+      if (firstStaff && selectedClinicianId === "") {
+        setSelectedClinicianId(firstStaff.id);
       }
     } catch (err: unknown) {
       const e = err as { response?: { status?: number } };
@@ -127,14 +136,17 @@ export default function AdminConsolePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleRoleUpdate = async (userId: number, newRole: "CLINICIAN" | "ADMIN") => {
+  const handleRoleUpdate = async (userId: number, newRole: UserRole, patientIdOverride?: string | null) => {
     setUpdatingUserId(userId);
     try {
-      const updated = await AdminService.updateUserRole(userId, newRole);
+      const updated = await AdminService.updateUserRole(userId, newRole, {
+        patientId: patientIdOverride !== undefined ? patientIdOverride : undefined,
+      });
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+      setPatientIdDrafts((prev) => ({ ...prev, [userId]: updated.patientId || "" }));
       showToast({
         title: "Role Updated",
-        message: `User #${userId} role set to ${updated.role} and recorded in AuditLog.`,
+        message: `User #${userId} role set to ${updated.role}${updated.patientId ? ` (Patient ID: ${updated.patientId})` : ""} and recorded in AuditLog.`,
         type: "success",
       });
       await loadAuditLogs(0);
@@ -230,7 +242,9 @@ export default function AdminConsolePage() {
     );
   }
 
-  const clinicianUsers = users.filter((u) => u.role === "CLINICIAN" && u.isActive);
+  const clinicianUsers = users.filter(
+    (u) => (u.role === "CLINICIAN" || u.role === "LAB_TECH") && u.isActive
+  );
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-10">
@@ -323,6 +337,8 @@ export default function AdminConsolePage() {
             >
               <option value="">All Actor Roles</option>
               <option value="CLINICIAN">CLINICIAN</option>
+              <option value="LAB_TECH">LAB_TECH</option>
+              <option value="PATIENT">PATIENT</option>
               <option value="ADMIN">ADMIN</option>
               <option value="ANONYMOUS">ANONYMOUS</option>
             </select>
@@ -462,40 +478,79 @@ export default function AdminConsolePage() {
               <tbody className="divide-y divide-[#DFEBE8]">
                 {users.map((u) => {
                   const isSelf = currentUserId !== null && u.id === currentUserId;
-                  const targetRole = u.role === "ADMIN" ? "CLINICIAN" : "ADMIN";
+                  const roleKey = normalizeUserRole(u.role);
+                  const draftPatientId = (patientIdDrafts[u.id] ?? "").trim();
                   return (
                     <tr key={u.id} className="hover:bg-[#F7FAF9]">
                       <td className="py-2.5 px-3 font-mono">#{u.id}</td>
                       <td className="py-2.5 px-3">
                         <div className="font-semibold text-[#082827]">{u.fullName || u.username || "User"}</div>
                         <div className="text-[11px] text-[#5A7470]">{u.email}</div>
+                        {u.patientId && (
+                          <div className="text-[10px] font-mono text-violet-700">Patient ID: {u.patientId}</div>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 font-mono">{u.authProvider}</td>
                       <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                            u.role === "ADMIN"
-                              ? "bg-amber-50 text-amber-800 border border-amber-200"
-                              : "bg-[#E6F7F4] text-[#006766] border border-[#00B489]/30"
-                          }`}
-                        >
-                          {u.role}
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${ROLE_METADATA[roleKey].badgeClass}`}>
+                          {roleKey}
                         </span>
                       </td>
                       <td className="py-2.5 px-3">
-                        <button
-                          type="button"
-                          disabled={updatingUserId === u.id}
-                          onClick={() => handleRoleUpdate(u.id, targetRole)}
-                          className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer transition-colors ${
-                            isSelf
-                              ? "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
-                              : "bg-white text-[#006766] border-[#DFEBE8] hover:bg-[#E6F7F4]"
-                          }`}
-                          title={isSelf ? "Test server 403 block on self-role modification" : `Switch role to ${targetRole}`}
-                        >
-                          {isSelf ? "Test Self-Change Block (403)" : `Set Role: ${targetRole}`}
-                        </button>
+                        {isSelf ? (
+                          <button
+                            type="button"
+                            disabled={updatingUserId === u.id}
+                            onClick={() => handleRoleUpdate(u.id, "CLINICIAN")}
+                            className="px-3 py-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer transition-colors bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                            title="Test server 403 block on self-role modification"
+                          >
+                            Test Self-Change Block (403)
+                          </button>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={roleKey}
+                              disabled={updatingUserId === u.id}
+                              onChange={(e) => {
+                                const nextRole = e.target.value as UserRole;
+                                void handleRoleUpdate(
+                                  u.id,
+                                  nextRole,
+                                  nextRole === "PATIENT" ? draftPatientId || null : null
+                                );
+                              }}
+                              className="h-8 px-2 rounded-lg border border-[#DFEBE8] bg-white text-[11px] font-mono"
+                            >
+                              {ROLE_ORDER.map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ))}
+                            </select>
+                            {roleKey === "PATIENT" && (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={patientIdDrafts[u.id] ?? ""}
+                                  onChange={(e) =>
+                                    setPatientIdDrafts((prev) => ({ ...prev, [u.id]: e.target.value }))
+                                  }
+                                  placeholder="PT-ID"
+                                  className="h-8 w-28 px-2 rounded-lg border border-[#DFEBE8] text-[11px] font-mono"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={updatingUserId === u.id || !draftPatientId}
+                                  onClick={() => void handleRoleUpdate(u.id, "PATIENT", draftPatientId)}
+                                  className="h-8 px-2.5 rounded-lg bg-violet-700 text-white text-[10px] font-semibold cursor-pointer disabled:opacity-40"
+                                >
+                                  Link
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -524,7 +579,7 @@ export default function AdminConsolePage() {
             >
               {clinicianUsers.map((c) => (
                 <option key={c.id} value={c.id}>
-                  #{c.id} — {c.fullName || c.email}
+                  #{c.id} ({c.role}) — {c.fullName || c.email}
                 </option>
               ))}
             </select>
@@ -559,7 +614,7 @@ export default function AdminConsolePage() {
                     <tr key={a.id} className="hover:bg-[#F7FAF9]">
                       <td className="py-2.5 px-3 font-mono">#{a.id}</td>
                       <td className="py-2.5 px-3 font-mono font-semibold">{a.patientId}</td>
-                      <td className="py-2.5 px-3 font-mono">Clinician #{a.clinicianUserId}</td>
+                      <td className="py-2.5 px-3 font-mono">Staff #{a.clinicianUserId}</td>
                       <td className="py-2.5 px-3 font-mono">Admin #{a.assignedByUserId ?? "—"}</td>
                       <td className="py-2.5 px-3">
                         <button

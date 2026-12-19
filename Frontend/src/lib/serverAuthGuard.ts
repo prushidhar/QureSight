@@ -90,7 +90,14 @@ async function verifySession(
 
     const user = await meResp.json();
     const role = String(user?.role || "").trim().toUpperCase();
-    const canonicalRole = role === "USER" || role === "DOCTOR" ? "CLINICIAN" : role;
+    const canonicalRole =
+      role === "ADMIN"
+        ? "ADMIN"
+        : role === "LAB_TECH" || role === "LAB_TECHNICIAN" || role === "TECHNICIAN" || role === "LAB"
+        ? "LAB_TECH"
+        : role === "CLINICIAN" || role === "USER" || role === "DOCTOR"
+        ? "CLINICIAN"
+        : "PATIENT";
 
     if (requiredRoles && !requiredRoles.includes(canonicalRole)) {
       return {
@@ -98,7 +105,7 @@ async function verifySession(
         response: NextResponse.json(
           {
             success: false,
-            detail: `Access denied: role '${canonicalRole || "UNKNOWN"}' is not permitted for clinical patient workflows.`,
+            detail: `Access denied: role '${canonicalRole || "UNKNOWN"}' is not permitted for this resource.`,
             error: "Forbidden for this role.",
           },
           { status: 403 }
@@ -130,6 +137,12 @@ export async function requireClinicianSession(
   req: NextRequest
 ): Promise<VerifiedSessionResult | RejectedSessionResult> {
   return verifySession(req, ["CLINICIAN"]);
+}
+
+export async function requireClinicalStaffSession(
+  req: NextRequest
+): Promise<VerifiedSessionResult | RejectedSessionResult> {
+  return verifySession(req, ["CLINICIAN", "LAB_TECH"]);
 }
 
 export async function requireAuthenticatedSession(

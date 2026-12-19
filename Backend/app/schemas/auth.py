@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -12,6 +13,7 @@ class UserProfile(BaseModel):
     email: EmailStr
     fullName: str | None = Field(default=None, serialization_alias="fullName")
     role: str = Field(default="CLINICIAN", serialization_alias="role")
+    patientId: str | None = Field(default=None, serialization_alias="patientId")
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified")
     isActive: bool = Field(default=True, serialization_alias="isActive")
@@ -96,6 +98,14 @@ class LoginRequest(BaseModel):
         min_length=1,
         max_length=72,
     )
+    expectedRole: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"] | None = Field(
+        default=None,
+        alias="expected_role",
+    )
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
 
 
 # =========================================================
@@ -116,11 +126,23 @@ class RefreshTokenRequest(BaseModel):
 
 class GoogleLoginRequest(BaseModel):
     credential: str
+    expectedRole: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"] | None = Field(
+        default=None,
+        alias="expected_role",
+    )
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
 
 
 class FirebaseLoginRequest(BaseModel):
     idToken: str = Field(min_length=1, alias="id_token")
     fullName: str | None = Field(default=None, alias="full_name")
+    expectedRole: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"] | None = Field(
+        default=None,
+        alias="expected_role",
+    )
 
     model_config = ConfigDict(
         populate_by_name=True,

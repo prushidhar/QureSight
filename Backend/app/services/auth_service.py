@@ -82,6 +82,7 @@ class AuthService:
             email=user.email,
             fullName=user.full_name,
             role=normalize_role(user.role),
+            patientId=user.patient_id,
             authProvider=user.auth_provider or "LOCAL",
             emailVerified=bool(user.is_email_verified),
             isActive=bool(user.is_active),

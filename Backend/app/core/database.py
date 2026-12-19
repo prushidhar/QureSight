@@ -128,6 +128,12 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
         sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_datasets_user_id ON datasets(user_id)"))
         sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_datasets_patient_id ON datasets(patient_id)"))
 
+        # Additive users.patient_id column for server-linked PATIENT portal access
+        user_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(users)")).fetchall()}
+        if "patient_id" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN patient_id VARCHAR(64)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_patient_id ON users(patient_id)"))
+
         # Normalize legacy 'USER' / 'DOCTOR' accounts to 'CLINICIAN'
         sync_conn.execute(
             text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")
@@ -158,6 +164,7 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
         )
     else:
         sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64)"))
         sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS patient_id VARCHAR(128)"))
         sync_conn.execute(
             text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")

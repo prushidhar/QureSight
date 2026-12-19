@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
-import { proxyJsonInference, requireClinicianSession } from "@/lib/serverAuthGuard";
+import { proxyJsonInference, requireClinicalStaffSession } from "@/lib/serverAuthGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const auth = await requireClinicianSession(req);
+  const auth = await requireClinicalStaffSession(req);
   if (!auth.ok) return auth.response;
 
   let filename = "ecg_upload.jpg";

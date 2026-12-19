@@ -15,6 +15,8 @@ from app.core.rate_limiter import resolve_rate_limit_backend
 from app.core.security import (
     ROLE_ADMIN,
     ROLE_CLINICIAN,
+    ROLE_LAB_TECH,
+    ROLE_PATIENT,
     create_access_token,
     create_refresh_token,
     hash_password,
@@ -33,6 +35,7 @@ async def _create_test_user_and_headers(
     role: str = ROLE_CLINICIAN,
     password: str = "ClinicianPass@2026!",
     is_active: bool = True,
+    patient_id: str | None = None,
 ) -> tuple[User, dict[str, str], str]:
     await db_core.ensure_db_initialized()
     unique_email = f"{email_prefix}_{uuid.uuid4().hex[:8]}@hospital.org"
@@ -43,6 +46,7 @@ async def _create_test_user_and_headers(
             full_name=f"Dr. {email_prefix}",
             password_hash=hash_password(password),
             role=role,
+            patient_id=patient_id,
             auth_provider="LOCAL",
             is_active=is_active,
             is_email_verified=True,
@@ -130,7 +134,9 @@ async def test_unauthenticated_and_invalid_tokens_return_401():
 async def test_role_enforcement_clinician_vs_admin_and_legacy_role_normalization():
     assert normalize_role("USER") == ROLE_CLINICIAN
     assert normalize_role("DOCTOR") == ROLE_CLINICIAN
-    assert normalize_role("unknown_role") == ROLE_CLINICIAN
+    assert normalize_role("LAB_TECH") == ROLE_LAB_TECH
+    assert normalize_role("PATIENT") == ROLE_PATIENT
+    assert normalize_role("unknown_role") == ROLE_PATIENT
     assert normalize_role("ADMIN") == ROLE_ADMIN
 
     clinician, clin_headers, _ = await _create_test_user_and_headers(email_prefix="rbac_clinician", role=ROLE_CLINICIAN)
@@ -617,3 +623,153 @@ async def test_audit_log_is_strictly_append_only():
             await db.execute(text("DELETE FROM audit_logs WHERE id=:id"), {"id": first_id})
             await db.commit()
         await db.rollback()
+
+
+@pytest.mark.anyio
+async def test_four_role_portal_login_verification_and_least_privilege():
+    pw = "PortalRolePass@2026!"
+    clinician, clin_headers, _ = await _create_test_user_and_headers(
+        email_prefix="portal_clin", role=ROLE_CLINICIAN, password=pw
+    )
+    lab_tech, lab_headers, _ = await _create_test_user_and_headers(
+        email_prefix="portal_lab", role=ROLE_LAB_TECH, password=pw
+    )
+    patient_linked, pat_headers, _ = await _create_test_user_and_headers(
+        email_prefix="portal_pat", role=ROLE_PATIENT, password=pw, patient_id="PT-OWN-1"
+    )
+    _, pat_unlinked_headers, _ = await _create_test_user_and_headers(
+        email_prefix="portal_pat_unlinked", role=ROLE_PATIENT, password=pw, patient_id=None
+    )
+    _, admin_headers, _ = await _create_test_user_and_headers(
+        email_prefix="portal_admin", role=ROLE_ADMIN, password=pw
+    )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # 1. Server verifies login portal selector against DB role (wrong portal -> 403, never grants role)
+        r_mismatch_1 = await ac.post(
+            "/auth/login", json={"email": patient_linked.email, "password": pw, "expectedRole": "ADMIN"}
+        )
+        assert r_mismatch_1.status_code == 403
+        assert "PATIENT" in r_mismatch_1.json()["detail"]
+
+        r_mismatch_2 = await ac.post(
+            "/auth/login", json={"email": lab_tech.email, "password": pw, "expectedRole": "CLINICIAN"}
+        )
+        assert r_mismatch_2.status_code == 403
+
+        r_mismatch_3 = await ac.post(
+            "/auth/login", json={"email": clinician.email, "password": pw, "expectedRole": "ADMIN"}
+        )
+        assert r_mismatch_3.status_code == 403
+
+        # Matching portal succeeds
+        r_ok_lab = await ac.post(
+            "/auth/login", json={"email": lab_tech.email, "password": pw, "expectedRole": "LAB_TECH"}
+        )
+        assert r_ok_lab.status_code == 200
+        assert r_ok_lab.json()["user"]["role"] == ROLE_LAB_TECH
+
+        r_ok_pat = await ac.post(
+            "/auth/login", json={"email": patient_linked.email, "password": pw, "expectedRole": "PATIENT"}
+        )
+        assert r_ok_pat.status_code == 200
+        assert r_ok_pat.json()["user"]["role"] == ROLE_PATIENT
+        assert r_ok_pat.json()["user"]["patientId"] == "PT-OWN-1"
+
+        # 2. Clinician creates screenings for PT-OWN-1 and PT-OTHER-2
+        own_id = f"QS-OWN-{uuid.uuid4().hex[:6].upper()}"
+        other_id = f"QS-OTH-{uuid.uuid4().hex[:6].upper()}"
+        assert (
+            await ac.post("/screenings", json=_valid_screening_payload(own_id, "PT-OWN-1"), headers=clin_headers)
+        ).status_code == 201
+        assert (
+            await ac.post("/screenings", json=_valid_screening_payload(other_id, "PT-OTHER-2"), headers=clin_headers)
+        ).status_code == 201
+
+        # 3. LAB_TECH allowed: upload CSV, list datasets, create intake, read own, ECG signal intake
+        ds_res = await ac.post(
+            "/datasets/upload",
+            data={"name": "Lab Tech Batch", "patient_id": "PT-LAB-9"},
+            files={"file": ("lab_batch.csv", b"a,b\n1,2\n", "text/csv")},
+            headers=lab_headers,
+        )
+        assert ds_res.status_code == 201
+        lab_ds_id = ds_res.json()["id"]
+        assert (await ac.get("/datasets", headers=lab_headers)).status_code == 200
+
+        lab_sc_id = f"QS-LAB-{uuid.uuid4().hex[:6].upper()}"
+        assert (
+            await ac.post("/screenings", json=_valid_screening_payload(lab_sc_id, "PT-LAB-9"), headers=lab_headers)
+        ).status_code == 201
+        assert (await ac.get(f"/screenings/{lab_sc_id}", headers=lab_headers)).status_code == 200
+
+        ecg_payload = {
+            "patient_id": "PT-LAB-9",
+            "sampling_rate_hz": 250,
+            "ecg_samples": [0.1] * 200,
+        }
+        assert (await ac.post("/inference/ecg-signal", json=ecg_payload, headers=lab_headers)).status_code == 200
+
+        # LAB_TECH denied (403): clinical note edit, delete, export, diagnostic suite, dataset delete/export, admin
+        assert (await ac.get("/screenings/export", headers=lab_headers)).status_code == 403
+        assert (await ac.get(f"/screenings/{lab_sc_id}/export", headers=lab_headers)).status_code == 403
+        assert (
+            await ac.patch(f"/screenings/{lab_sc_id}", json={"clinical_note": "edit blocked"}, headers=lab_headers)
+        ).status_code == 403
+        assert (await ac.delete(f"/screenings/{lab_sc_id}", headers=lab_headers)).status_code == 403
+        assert (await ac.delete(f"/datasets/{lab_ds_id}", headers=lab_headers)).status_code == 403
+        assert (await ac.get(f"/datasets/{lab_ds_id}/export", headers=lab_headers)).status_code == 403
+        assert (await ac.post("/inference/breast-cancer", json={"biomarkers": {}}, headers=lab_headers)).status_code == 403
+        assert (await ac.get("/admin/audit-logs", headers=lab_headers)).status_code == 403
+
+        # 4. PATIENT allowed: read & export ONLY own linked patient_id records
+        pat_list = await ac.get("/screenings", headers=pat_headers)
+        assert pat_list.status_code == 200
+        pat_ids = {row["id"] for row in pat_list.json()}
+        assert own_id in pat_ids
+        assert other_id not in pat_ids
+        assert lab_sc_id not in pat_ids
+
+        assert (await ac.get(f"/screenings/{own_id}", headers=pat_headers)).status_code == 200
+        assert (await ac.get(f"/screenings/{own_id}/export?format=json", headers=pat_headers)).status_code == 200
+
+        # Unlinked patient sees empty list
+        unlinked_list = await ac.get("/screenings", headers=pat_unlinked_headers)
+        assert unlinked_list.status_code == 200
+        assert unlinked_list.json() == []
+
+        # PATIENT denied (403): other patient, create/update/delete, bulk export, datasets, inference, admin
+        assert (await ac.get(f"/screenings/{other_id}", headers=pat_headers)).status_code == 403
+        assert (await ac.get(f"/screenings/{other_id}/export", headers=pat_headers)).status_code == 403
+        assert (
+            await ac.post("/screenings", json=_valid_screening_payload("QS-PAT-X", "PT-OWN-1"), headers=pat_headers)
+        ).status_code == 403
+        assert (
+            await ac.patch(f"/screenings/{own_id}", json={"clinical_note": "patient edit"}, headers=pat_headers)
+        ).status_code == 403
+        assert (await ac.delete(f"/screenings/{own_id}", headers=pat_headers)).status_code == 403
+        assert (await ac.get("/screenings/export", headers=pat_headers)).status_code == 403
+        assert (await ac.get("/datasets", headers=pat_headers)).status_code == 403
+        assert (await ac.post("/inference/ecg-signal", json=ecg_payload, headers=pat_headers)).status_code == 403
+        assert (await ac.post("/inference/breast-cancer", json={"biomarkers": {}}, headers=pat_headers)).status_code == 403
+        assert (await ac.get("/admin/users", headers=pat_headers)).status_code == 403
+
+        # 5. ADMIN can assign patient to LAB_TECH and link PATIENT patient_id; mismatch events audited
+        assign_lab = await ac.post(
+            "/admin/assignments",
+            json={"patient_id": "PT-OTHER-2", "clinician_user_id": lab_tech.id},
+            headers=admin_headers,
+        )
+        assert assign_lab.status_code == 201
+
+        link_pat = await ac.patch(
+            f"/admin/users/{patient_linked.id}/role",
+            json={"role": "PATIENT", "patient_id": "PT-OWN-1"},
+            headers=admin_headers,
+        )
+        assert link_pat.status_code == 200
+        assert link_pat.json()["patientId"] == "PT-OWN-1"
+
+        logs = await ac.get("/admin/audit-logs?action=LOGIN_ROLE_MISMATCH", headers=admin_headers)
+        assert logs.status_code == 200
+        assert logs.json()["total"] >= 3

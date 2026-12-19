@@ -30,9 +30,12 @@ import {
   Gauge,
   Archive,
   ShieldCheck,
+  FlaskConical,
+  HeartPulse,
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { AuthService } from "@/services/auth.service";
+import { ROLE_METADATA, normalizeUserRole, type UserRole } from "@/lib/roleRouting";
 import { NotificationService, type NotificationItem } from "@/services/notification.service";
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import QuantumChatbot from "@/components/chat/QuantumChatbot";
@@ -46,13 +49,13 @@ interface AppLayoutProps {
 
 interface NavSection {
   title: string;
-  roles?: Array<"CLINICIAN" | "ADMIN">;
+  roles?: UserRole[];
   items: {
     label: string;
     href: string;
     icon: any;
     description: string;
-    roles?: Array<"CLINICIAN" | "ADMIN">;
+    roles?: UserRole[];
   }[];
 }
 
@@ -71,9 +74,49 @@ const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
+    title: "Patient Portal",
+    roles: ["PATIENT"],
+    items: [
+      {
+        label: "My Health Reports",
+        href: "/patient",
+        icon: HeartPulse,
+        description: "Read-only view of your linked screening results & downloadable reports",
+        roles: ["PATIENT"],
+      },
+    ],
+  },
+  {
+    title: "Lab Operations",
+    roles: ["LAB_TECH"],
+    items: [
+      {
+        label: "Lab & ECG Intake",
+        href: "/lab",
+        icon: FlaskConical,
+        description: "CSV lab dataset upload, validation & sample intake console",
+        roles: ["LAB_TECH"],
+      },
+      {
+        label: "ECG Signal Studio",
+        href: "/predict/heart-disease",
+        icon: Activity,
+        description: "Upload ECG scans or 1D traces for intake verification",
+        roles: ["LAB_TECH"],
+      },
+    ],
+  },
+  {
     title: "Clinical Core",
     roles: ["CLINICIAN"],
     items: [
+      {
+        label: "Doctor Dashboard",
+        href: "/doctor",
+        icon: Stethoscope,
+        description: "Role-scoped clinical overview, assigned cases & quick suite launch",
+        roles: ["CLINICIAN"],
+      },
       {
         label: "Clinical Workstation",
         href: "/home",
@@ -99,39 +142,39 @@ const NAV_SECTIONS: NavSection[] = [
   },
   {
     title: "Intelligence & Compute",
+    roles: ["CLINICIAN", "LAB_TECH"],
     items: [
       {
         label: "Model Benchmarks",
         href: "/benchmarks",
         icon: Gauge,
         description: "Cross-validated runs & hardware execution telemetry",
+        roles: ["CLINICIAN", "LAB_TECH"],
       },
       {
         label: "Performance Tracking",
         href: "/analysis",
         icon: Activity,
         description: "Live model accuracy & clinical concordance metrics",
+        roles: ["CLINICIAN"],
       },
       {
         label: "Dataset Explorer",
         href: "/observatory",
         icon: Database,
         description: "Clinical cohorts, distributions & biomarker panel",
+        roles: ["CLINICIAN"],
       },
       {
         label: "Compute & Hardware",
         href: "/hardware",
         icon: Cpu,
         description: "Quantum processor status & simulator backends",
+        roles: ["CLINICIAN"],
       },
     ],
   },
 ];
-
-function normalizeDisplayRole(rawRole?: string | null): "CLINICIAN" | "ADMIN" {
-  const upper = String(rawRole || "").trim().toUpperCase();
-  return upper === "ADMIN" ? "ADMIN" : "CLINICIAN";
-}
 
 export default function AppLayout({ children }: AppLayoutProps) {
   const pathname = usePathname();
@@ -168,7 +211,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   // User state & session verification (100% Real Live Auth)
   const [userName, setUserName] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
-  const [userRole, setUserRole] = useState<"CLINICIAN" | "ADMIN">("CLINICIAN");
+  const [userRole, setUserRole] = useState<UserRole>("PATIENT");
   const [userAvatar, setUserAvatar] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
 
@@ -193,7 +236,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
     if (cachedUser) {
       setUserName(cachedUser.fullName || cachedUser.username || "");
       setUserEmail(cachedUser.email || "");
-      setUserRole(normalizeDisplayRole(cachedUser.role));
+      setUserRole(normalizeUserRole(cachedUser.role));
       if (cachedUser.profileImageUrl) {
         setUserAvatar(cachedUser.profileImageUrl);
       }
@@ -208,7 +251,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
         if (user) {
           setUserName(user.fullName || user.username || "");
           setUserEmail(user.email || "");
-          setUserRole(normalizeDisplayRole(user.role));
+          setUserRole(normalizeUserRole(user.role));
           if (user.profileImageUrl) {
             setUserAvatar(user.profileImageUrl);
           }
@@ -501,6 +544,15 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 )}
               </AnimatePresence>
             </div>
+
+            {/* Active Role Portal Badge */}
+            <Link
+              href={ROLE_METADATA[userRole].dashboardPath}
+              title={`Active server-verified role: ${ROLE_METADATA[userRole].label}`}
+              className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-mono font-bold whitespace-nowrap ${ROLE_METADATA[userRole].badgeClass}`}
+            >
+              {ROLE_METADATA[userRole].label}
+            </Link>
 
             {/* Account Icon in Header (Routes to /account) */}
             <Link
@@ -954,7 +1006,14 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 className="fixed top-14 bottom-0 left-0 w-64 bg-white border-r border-[#DFEBE8] z-50 p-4 flex flex-col justify-between md:hidden shadow-2xl"
               >
                 <div className="space-y-4 overflow-y-auto">
-                  {NAV_SECTIONS.filter((sec) => !sec.roles || sec.roles.includes(userRole)).map((section, sIdx) => (
+                  {NAV_SECTIONS
+                    .filter((sec) => !sec.roles || sec.roles.includes(userRole))
+                    .map((sec) => ({
+                      ...sec,
+                      items: sec.items.filter((it) => !it.roles || it.roles.includes(userRole)),
+                    }))
+                    .filter((sec) => sec.items.length > 0)
+                    .map((section, sIdx) => (
                     <div key={sIdx} className="space-y-1">
                       <div className="px-3 py-1">
                         <span className="text-[9px] font-mono uppercase tracking-wider text-[#5A7470] font-bold">
@@ -1171,7 +1230,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-[#5A7470]">Access Status:</span>
-                    <span className="text-emerald-700 font-bold">Ready for {userRole === "ADMIN" ? "Governance" : "Screening"}</span>
+                    <span className="text-emerald-700 font-bold">
+                      {ROLE_METADATA[userRole].label} Portal
+                    </span>
                   </div>
                 </div>
               </div>

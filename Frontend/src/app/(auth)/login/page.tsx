@@ -4,11 +4,17 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
-import { Eye, EyeOff, Loader2, X, Sparkles } from "lucide-react";
+import { Eye, EyeOff, Loader2, X, Sparkles, Stethoscope, FlaskConical, HeartPulse, ShieldCheck } from "lucide-react";
 import { AuthService } from "@/services/auth.service";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { useBackendStatus } from "@/services/backend-warmer.service";
 import { setTokens, setUserData } from "@/lib/api";
+import {
+  ROLE_METADATA,
+  ROLE_ORDER,
+  getDashboardPathForRole,
+  type UserRole,
+} from "@/lib/roleRouting";
 import BrandLogo from "@/components/common/BrandLogo";
 import BackendStandbyBanner from "@/components/common/BackendStandbyBanner";
 
@@ -42,6 +48,7 @@ export default function LoginPage() {
   const { isOnline } = useBackendStatus();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [selectedPortal, setSelectedPortal] = useState<UserRole>("CLINICIAN");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
@@ -78,8 +85,8 @@ export default function LoginPage() {
   useEffect(() => {
     if (AuthService.isAuthenticated()) {
       AuthService.getCurrentUser()
-        .then(() => {
-          router.replace("/home");
+        .then((user) => {
+          router.replace(getDashboardPathForRole(user?.role));
         })
         .catch(() => {
           setIsCheckingAuth(false);
@@ -102,8 +109,8 @@ export default function LoginPage() {
 
     try {
       const response = isFirebaseConfigured()
-        ? await AuthService.firebaseLogin({ email, password })
-        : await AuthService.login({ email, password });
+        ? await AuthService.firebaseLogin({ email, password, expectedRole: selectedPortal })
+        : await AuthService.login({ email, password, expectedRole: selectedPortal });
 
       if (typeof window !== "undefined") {
         localStorage.setItem("quresight_user_email", response.user.email);
@@ -113,7 +120,7 @@ export default function LoginPage() {
         }
       }
 
-      window.location.href = response.user.role?.toUpperCase() === "ADMIN" ? "/admin" : "/home";
+      window.location.href = getDashboardPathForRole(response.user.role);
     } catch (err) {
       const raw = err instanceof Error ? err.message : "Invalid email or password.";
       if (raw === "EMAIL_NOT_VERIFIED") {
@@ -147,13 +154,13 @@ export default function LoginPage() {
       }
     }
 
-    if (authResponse.isNewUser && authResponse.user.role?.toUpperCase() !== "ADMIN") {
+    if (authResponse.isNewUser && authResponse.user.role?.toUpperCase() === "CLINICIAN") {
       if (typeof window !== "undefined") {
         localStorage.setItem("quresight_is_new_registration", "true");
       }
       window.location.href = `/welcome?name=${encodeURIComponent(displayName)}`;
     } else {
-      window.location.href = authResponse.user.role?.toUpperCase() === "ADMIN" ? "/admin" : "/home";
+      window.location.href = getDashboardPathForRole(authResponse.user.role);
     }
   }, []);
 
@@ -166,7 +173,7 @@ export default function LoginPage() {
 
     setIsGoogleLoading(true);
     try {
-      const result = await AuthService.firebaseGoogleLogin();
+      const result = await AuthService.firebaseGoogleLogin(selectedPortal);
       if (result.redirecting || !result.authResponse) {
         return;
       }
@@ -354,6 +361,69 @@ export default function LoginPage() {
             </AnimatePresence>
 
             <form onSubmit={handleLogin} className="space-y-4">
+              {/* Server-Verified Role Portal Selector */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-[#082827]">
+                    Select Access Portal
+                  </label>
+                  <span className="text-[10px] font-mono text-[#5A7470] uppercase tracking-wider">
+                    Verified by Server
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {ROLE_ORDER.map((roleKey) => {
+                    const meta = ROLE_METADATA[roleKey];
+                    const isSelected = selectedPortal === roleKey;
+                    const PortalIcon =
+                      roleKey === "CLINICIAN"
+                        ? Stethoscope
+                        : roleKey === "LAB_TECH"
+                        ? FlaskConical
+                        : roleKey === "PATIENT"
+                        ? HeartPulse
+                        : ShieldCheck;
+                    return (
+                      <button
+                        key={roleKey}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPortal(roleKey);
+                          setErrorMessage("");
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? meta.activeCardClass
+                            : "border-[#DFEBE8] bg-[#F7FAF9] text-[#5A7470] hover:bg-white hover:text-[#082827]"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <PortalIcon size={14} className="shrink-0" />
+                          <span className="text-[11px] font-bold leading-tight truncate">{meta.label}</span>
+                        </div>
+                        <span className="block text-[10px] font-mono opacity-80 mt-0.5 truncate">
+                          {meta.dashboardPath}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#F7FAF9] border border-[#DFEBE8] text-[11px] text-[#5A7470] space-y-1">
+                  <div className="font-semibold text-[#082827]">
+                    {ROLE_METADATA[selectedPortal].label}:{" "}
+                    <span className="font-normal text-[#5A7470]">
+                      {ROLE_METADATA[selectedPortal].tagline}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-emerald-700">
+                    Allowed: {ROLE_METADATA[selectedPortal].allowedSummary}
+                  </div>
+                  <div className="text-[10px] text-amber-800">
+                    Blocked: {ROLE_METADATA[selectedPortal].restrictedSummary}
+                  </div>
+                </div>
+              </div>
+
               {/* Email */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-[#082827]">
@@ -436,7 +506,7 @@ export default function LoginPage() {
                     <span>{waitElapsed > 3 ? `Connecting to server (${waitElapsed}s)...` : "Signing In..."}</span>
                   </>
                 ) : (
-                  <span>Sign In</span>
+                  <span>Sign In to {ROLE_METADATA[selectedPortal].label} Portal</span>
                 )}
               </motion.button>
 

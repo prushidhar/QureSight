@@ -1,11 +1,13 @@
 import { apiClient } from "@/lib/api";
+import type { UserRole } from "@/lib/roleRouting";
 
 export interface AdminUserSummary {
   id: number;
   username: string | null;
   email: string;
   fullName: string | null;
-  role: "CLINICIAN" | "ADMIN" | string;
+  role: UserRole | string;
+  patientId?: string | null;
   authProvider: string;
   isActive: boolean;
   emailVerified: boolean;
@@ -66,12 +68,15 @@ export class AdminService {
 
   static async updateUserRole(
     userId: number,
-    role: "CLINICIAN" | "ADMIN",
-    isActive?: boolean
+    role: UserRole,
+    options: { isActive?: boolean; patientId?: string | null } = {}
   ): Promise<AdminUserSummary> {
     const body: Record<string, unknown> = { role };
-    if (typeof isActive === "boolean") {
-      body.is_active = isActive;
+    if (typeof options.isActive === "boolean") {
+      body.is_active = options.isActive;
+    }
+    if (options.patientId !== undefined) {
+      body.patient_id = options.patientId;
     }
     const res = await apiClient.patch<AdminUserSummary>(`/admin/users/${userId}/role`, body);
     return res.data;

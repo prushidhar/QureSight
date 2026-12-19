@@ -23,6 +23,7 @@ export interface UserProfile {
   email: string;
   fullName?: string | null;
   role: string;
+  patientId?: string | null;
   authProvider: 'LOCAL' | 'GOOGLE' | 'FIREBASE';
   emailVerified: boolean;
   profileImageUrl: string | null;
@@ -209,6 +210,7 @@ export class AuthService {
     credentials: {
       email: string;
       password: string;
+      expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN';
     },
     retries = 2
   ): Promise<AuthResponse> {
@@ -245,14 +247,19 @@ export class AuthService {
   static async exchangeFirebaseToken(
     idToken: string,
     fullName?: string,
-    retries = 2
+    retries = 2,
+    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN'
   ): Promise<AuthResponse> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const response = await apiClient.post<AuthResponse>(
           '/auth/firebase',
-          { idToken, ...(fullName ? { fullName } : {}) },
+          {
+            idToken,
+            ...(fullName ? { fullName } : {}),
+            ...(expectedRole ? { expectedRole } : {}),
+          },
           { timeout: 75000 }
         );
         const data = response.data;
@@ -279,7 +286,9 @@ export class AuthService {
   /**
    * Sign in with Google via Firebase Authentication (popup with redirect fallback).
    */
-  static async firebaseGoogleLogin(): Promise<{
+  static async firebaseGoogleLogin(
+    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN'
+  ): Promise<{
     authResponse: AuthResponse | null;
     firebaseUser: { email: string; displayName: string; photoURL: string | null };
     redirecting?: boolean;
@@ -294,7 +303,7 @@ export class AuthService {
         displayName: (cred.user.displayName || cred.user.email?.split('@')[0] || 'Doctor').replace(/_/g, ' ').trim(),
         photoURL: cred.user.photoURL || null,
       };
-      const authResponse = await AuthService.exchangeFirebaseToken(idToken, firebaseUser.displayName);
+      const authResponse = await AuthService.exchangeFirebaseToken(idToken, firebaseUser.displayName, 2, expectedRole);
       return { authResponse, firebaseUser };
     } catch (error) {
       const code = (error as { code?: string })?.code;
@@ -367,7 +376,11 @@ export class AuthService {
   /**
    * Sign in with Firebase Email/Password and exchange for a FastAPI session.
    */
-  static async firebaseLogin(credentials: { email: string; password: string }): Promise<AuthResponse> {
+  static async firebaseLogin(credentials: {
+    email: string;
+    password: string;
+    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN';
+  }): Promise<AuthResponse> {
     const auth = getFirebaseAuth();
     let idToken: string;
     let displayName: string | undefined;
@@ -378,7 +391,7 @@ export class AuthService {
     } catch (error) {
       throw new Error(mapFirebaseAuthError(error));
     }
-    return AuthService.exchangeFirebaseToken(idToken, displayName);
+    return AuthService.exchangeFirebaseToken(idToken, displayName, 2, credentials.expectedRole);
   }
 
   /**

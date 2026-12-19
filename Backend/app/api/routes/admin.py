@@ -8,7 +8,7 @@ from app.api.dependencies import enforce_user_rate_limit, require_admin
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.request_context import get_request_id
-from app.core.security import ROLE_ADMIN, ROLE_CLINICIAN, normalize_role
+from app.core.security import ROLE_ADMIN, ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, normalize_role
 from app.models.patient_assignment import PatientAssignment
 from app.models.user import User
 from app.schemas.admin import (
@@ -39,7 +39,7 @@ async def list_users_for_admin(
     response: Response,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=10000),
-    role: Optional[Literal["CLINICIAN", "ADMIN"]] = Query(default=None),
+    role: Optional[Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"]] = Query(default=None),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -66,6 +66,7 @@ async def list_users_for_admin(
             email=u.email,
             fullName=u.full_name,
             role=normalize_role(u.role),
+            patientId=u.patient_id,
             authProvider=u.auth_provider,
             isActive=bool(u.is_active),
             emailVerified=bool(u.is_email_verified),
@@ -126,6 +127,10 @@ async def update_user_role(
     old_role = normalize_role(target.role)
     new_role = normalize_role(payload.role)
     target.role = new_role
+    if payload.patientId is not None:
+        target.patient_id = payload.patientId.strip() or None
+    elif new_role != ROLE_PATIENT and "patientId" in payload.model_fields_set:
+        target.patient_id = None
     if payload.isActive is not None:
         target.is_active = bool(payload.isActive)
 
@@ -151,6 +156,7 @@ async def update_user_role(
         email=target.email,
         fullName=target.full_name,
         role=normalize_role(target.role),
+        patientId=target.patient_id,
         authProvider=target.auth_provider,
         isActive=bool(target.is_active),
         emailVerified=bool(target.is_email_verified),
@@ -209,10 +215,10 @@ async def create_patient_assignment(
     clinician = (await db.execute(select(User).where(User.id == payload.clinicianUserId))).scalar_one_or_none()
     if clinician is None or not clinician.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target clinician user not found or inactive.")
-    if normalize_role(clinician.role) != ROLE_CLINICIAN:
+    if normalize_role(clinician.role) not in (ROLE_CLINICIAN, ROLE_LAB_TECH):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Patient assignments may only target active CLINICIAN accounts.",
+            detail="Patient assignments may only target active CLINICIAN or LAB_TECH accounts.",
         )
 
     existing = (
@@ -290,7 +296,7 @@ async def get_audit_logs(
     offset: int = Query(default=0, ge=0, le=50000),
     action: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_]{1,64}$"),
     outcome: Optional[Literal["SUCCESS", "DENIED", "FAILED"]] = Query(default=None),
-    actor_role: Optional[Literal["CLINICIAN", "ADMIN", "ANONYMOUS", "SYSTEM"]] = Query(default=None),
+    actor_role: Optional[Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN", "ANONYMOUS", "SYSTEM"]] = Query(default=None),
     resource_type: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$"),
     actor_user_id: Optional[int] = Query(default=None, ge=1, le=2_000_000_000),
     request_id: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_.-]{4,64}$"),

@@ -82,6 +82,51 @@ def _attach_headers(response: Response, headers: dict[str, str]) -> None:
         response.headers[k] = v
 
 
+_PORTAL_LABELS = {
+    "CLINICIAN": "Doctor / Clinician",
+    "LAB_TECH": "Lab Technician",
+    "PATIENT": "Patient",
+    "ADMIN": "Admin",
+}
+
+
+async def _enforce_login_portal_role(
+    db: AsyncSession,
+    auth_data: AuthResponse,
+    expected_role: str | None,
+) -> None:
+    """
+    Verifies optional portal selector against the server-controlled DB role.
+    Never grants a client-requested role; revokes the newly created session on mismatch.
+    """
+    if not expected_role:
+        return
+    actual_role = normalize_role(auth_data.user.role)
+    portal_role = expected_role.strip().upper()
+    if actual_role != portal_role:
+        await AuthService.logout_session(db, refresh_token_str=auth_data.refreshToken)
+        await AuditService.record_standalone(
+            action="LOGIN_ROLE_MISMATCH",
+            resource_type="auth_session",
+            resource_id=str(auth_data.user.id),
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=auth_data.user.id,
+            actor_role=actual_role,
+            request_id=get_request_id(),
+            detail_code=f"expected_{portal_role}_actual_{actual_role}",
+        )
+        expected_label = _PORTAL_LABELS.get(portal_role, portal_role)
+        actual_label = _PORTAL_LABELS.get(actual_role, actual_role)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Access denied: this account has role '{actual_label}' ({actual_role}) "
+                f"and cannot sign in through the '{expected_label}' portal."
+            ),
+        )
+
+
 # =========================================================
 # REGISTER
 # =========================================================
@@ -294,6 +339,7 @@ async def login(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await _enforce_login_portal_role(db, auth_data, data.expectedRole)
         await AuditService.record_standalone(
             action="LOGIN_SUCCESS",
             resource_type="auth_session",
@@ -307,6 +353,8 @@ async def login(
         )
         set_auth_cookies(response, auth_data, request)
         return auth_data
+    except HTTPException:
+        raise
     except ValueError as exc:
         if str(exc) == "EMAIL_NOT_VERIFIED":
             await AuditService.record_standalone(
@@ -381,6 +429,7 @@ async def google_auth(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await _enforce_login_portal_role(db, auth_data, data.expectedRole)
         await AuditService.record_standalone(
             action="LOGIN_SUCCESS",
             resource_type="auth_session",
@@ -394,6 +443,8 @@ async def google_auth(
         )
         set_auth_cookies(response, auth_data, request)
         return auth_data
+    except HTTPException:
+        raise
     except ValueError as exc:
         await AuditService.record_standalone(
             action="LOGIN_FAILED",
@@ -455,6 +506,7 @@ async def firebase_auth(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await _enforce_login_portal_role(db, auth_data, data.expectedRole)
         await AuditService.record_standalone(
             action="LOGIN_SUCCESS",
             resource_type="auth_session",
@@ -468,6 +520,8 @@ async def firebase_auth(
         )
         set_auth_cookies(response, auth_data, request)
         return auth_data
+    except HTTPException:
+        raise
     except ValueError as exc:
         await AuditService.record_standalone(
             action="LOGIN_FAILED",

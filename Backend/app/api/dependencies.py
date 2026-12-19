@@ -10,6 +10,8 @@ from app.core.request_context import get_request_id
 from app.core.security import (
     ROLE_ADMIN,
     ROLE_CLINICIAN,
+    ROLE_LAB_TECH,
+    ROLE_PATIENT,
     decode_access_token,
     normalize_role,
 )
@@ -34,6 +36,8 @@ FORBIDDEN_PRIVILEGE_FIELDS = frozenset(
         "userId",
         "owner_id",
         "ownerId",
+        "patient_id",
+        "patientId",
         "is_email_verified",
         "isEmailVerified",
     }
@@ -176,6 +180,10 @@ def require_roles(*allowed_roles: str, resource_type: str = "protected_resource"
 
 
 require_clinician = require_roles(ROLE_CLINICIAN, resource_type="clinical_patient_data")
+require_lab_tech = require_roles(ROLE_LAB_TECH, resource_type="lab_ingestion")
+require_patient = require_roles(ROLE_PATIENT, resource_type="patient_portal")
+require_clinical_staff = require_roles(ROLE_CLINICIAN, ROLE_LAB_TECH, resource_type="clinical_patient_data")
+require_screening_reader = require_roles(ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, resource_type="screening_read")
 require_admin = require_roles(ROLE_ADMIN, resource_type="admin_governance")
 
 

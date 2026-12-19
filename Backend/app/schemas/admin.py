@@ -9,6 +9,7 @@ class AdminUserSummary(BaseModel):
     email: EmailStr
     fullName: Optional[str] = Field(default=None, serialization_alias="fullName", validation_alias="full_name")
     role: str
+    patientId: Optional[str] = Field(default=None, serialization_alias="patientId", validation_alias="patient_id")
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider", validation_alias="auth_provider")
     isActive: bool = Field(default=True, serialization_alias="isActive", validation_alias="is_active")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified", validation_alias="is_email_verified")
@@ -28,7 +29,13 @@ class AdminUserListResponse(BaseModel):
 
 
 class UpdateUserRoleRequest(BaseModel):
-    role: Literal["CLINICIAN", "ADMIN"]
+    role: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"]
+    patientId: Optional[str] = Field(
+        default=None,
+        alias="patient_id",
+        pattern=r"^[A-Za-z0-9_.-]{1,64}$",
+        max_length=64,
+    )
     isActive: Optional[bool] = Field(default=None, alias="is_active")
 
     model_config = ConfigDict(

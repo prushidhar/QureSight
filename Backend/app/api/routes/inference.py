@@ -11,7 +11,7 @@ import numpy as np
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.api.dependencies import enforce_user_rate_limit, require_clinician
+from app.api.dependencies import enforce_user_rate_limit, require_clinical_staff, require_clinician
 from app.core.config import settings
 from app.core.request_context import get_request_id, sanitize_opaque_id
 from app.core.security import normalize_role
@@ -654,7 +654,7 @@ async def run_ecg_waveform_inference(
     payload: CardiacSignalRequest,
     request: Request,
     response: Response,
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_clinical_staff),
 ):
     """Validates and evaluates 1D ECG waveform sample arrays with sampling rate verification."""
     rl_headers = await enforce_user_rate_limit(
@@ -680,7 +680,7 @@ async def run_cardiac_ecg_inference(
     request: Request,
     response: Response,
     file: Optional[UploadFile] = File(None),
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_clinical_staff),
 ):
     """
     Executes production Cardiac ECG Dual-Engine Inference on validated image uploads

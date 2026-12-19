@@ -12,12 +12,14 @@ from app.api.dependencies import (
     assert_no_privilege_escalation,
     enforce_user_rate_limit,
     get_assigned_patient_ids,
+    require_clinical_staff,
     require_clinician,
+    require_screening_reader,
 )
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.request_context import get_request_id
-from app.core.security import normalize_role
+from app.core.security import ROLE_LAB_TECH, ROLE_PATIENT, normalize_role
 from app.models.screening import Screening
 from app.models.user import User
 from app.schemas.screening import (
@@ -143,7 +145,7 @@ async def get_user_screenings(
     patient_id: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_.-]{1,64}$"),
     date_from: Optional[datetime] = Query(default=None),
     date_to: Optional[datetime] = Query(default=None),
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_screening_reader),
     db: AsyncSession = Depends(get_db),
 ):
     rl_headers = await enforce_user_rate_limit(
@@ -154,16 +156,47 @@ async def get_user_screenings(
     )
     _apply_headers(response, rl_headers)
 
-    assigned_ids = await get_assigned_patient_ids(db, current_user.id)
-    where_clause = _build_filter_conditions(
-        user_id=current_user.id,
-        assigned_ids=assigned_ids,
-        disease_type=disease_type,
-        risk_level=risk_level,
-        patient_id=patient_id,
-        date_from=date_from,
-        date_to=date_to,
-    )
+    actor_role = normalize_role(current_user.role)
+    if actor_role == ROLE_PATIENT:
+        linked_patient_id = (current_user.patient_id or "").strip()
+        if not linked_patient_id:
+            await AuditService.record_standalone(
+                action="SCREENING_LIST",
+                resource_type="screening",
+                outcome="SUCCESS",
+                http_status=status.HTTP_200_OK,
+                actor_user_id=current_user.id,
+                actor_role=actor_role,
+                request_id=get_request_id(),
+                detail_code="patient_unlinked_empty",
+            )
+            return []
+        if date_from and date_to and date_from > date_to:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Filter 'date_from' cannot be later than 'date_to'.",
+            )
+        conditions = [Screening.patient_id == linked_patient_id]
+        if disease_type:
+            conditions.append(Screening.disease_type.ilike(f"%{disease_type.strip()}%"))
+        if risk_level:
+            conditions.append(Screening.risk_level == risk_level)
+        if date_from is not None:
+            conditions.append(Screening.created_at >= date_from)
+        if date_to is not None:
+            conditions.append(Screening.created_at <= date_to)
+        where_clause = and_(*conditions)
+    else:
+        assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+        where_clause = _build_filter_conditions(
+            user_id=current_user.id,
+            assigned_ids=assigned_ids,
+            disease_type=disease_type,
+            risk_level=risk_level,
+            patient_id=patient_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
     query = (
         select(Screening)
         .where(where_clause)
@@ -257,7 +290,7 @@ async def get_screening_by_id(
     screening_id: str,
     request: Request,
     response: Response,
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_screening_reader),
     db: AsyncSession = Depends(get_db),
 ):
     clean_id = _validate_screening_id_param(screening_id)
@@ -274,8 +307,15 @@ async def get_screening_by_id(
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening record not found.")
 
-    assigned_ids = await get_assigned_patient_ids(db, current_user.id)
-    if record.user_id != current_user.id and record.patient_id not in assigned_ids:
+    actor_role = normalize_role(current_user.role)
+    if actor_role == ROLE_PATIENT:
+        linked_patient_id = (current_user.patient_id or "").strip()
+        is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id)
+    else:
+        assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+        is_authorized = record.user_id == current_user.id or record.patient_id in assigned_ids
+
+    if not is_authorized:
         await AuditService.record_standalone(
             action="SCREENING_READ",
             resource_type="screening",
@@ -310,10 +350,28 @@ async def export_single_screening(
     screening_id: str,
     request: Request,
     export_format: Literal["csv", "json"] = Query(default="csv", alias="format"),
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_screening_reader),
     db: AsyncSession = Depends(get_db),
 ):
     clean_id = _validate_screening_id_param(screening_id)
+    actor_role = normalize_role(current_user.role)
+    if actor_role == ROLE_LAB_TECH:
+        await AuditService.record_standalone(
+            action="ACCESS_DENIED",
+            resource_type="screening_export",
+            resource_id=clean_id,
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=current_user.id,
+            actor_role=actor_role,
+            request_id=get_request_id(),
+            detail_code="lab_tech_export_forbidden",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Lab Technicians cannot export clinical reports.",
+        )
+
     rl_headers = await enforce_user_rate_limit(
         request,
         current_user,
@@ -326,8 +384,14 @@ async def export_single_screening(
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening record not found.")
 
-    assigned_ids = await get_assigned_patient_ids(db, current_user.id)
-    if record.user_id != current_user.id and record.patient_id not in assigned_ids:
+    if actor_role == ROLE_PATIENT:
+        linked_patient_id = (current_user.patient_id or "").strip()
+        is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id)
+    else:
+        assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+        is_authorized = record.user_id == current_user.id or record.patient_id in assigned_ids
+
+    if not is_authorized:
         await AuditService.record_standalone(
             action="SCREENING_EXPORT",
             resource_type="screening",
@@ -377,7 +441,7 @@ async def create_screening(
     payload: ScreeningCreate,
     request: Request,
     response: Response,
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     rl_headers = await enforce_user_rate_limit(

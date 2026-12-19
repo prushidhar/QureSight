@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import (
     enforce_user_rate_limit,
     get_assigned_patient_ids,
+    require_clinical_staff,
     require_clinician,
 )
 from app.core.config import settings
@@ -75,7 +76,7 @@ async def list_datasets(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=10000),
     file_type: Optional[str] = Query(default=None, pattern=r"^(csv)$"),
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     rl_headers = await enforce_user_rate_limit(
@@ -115,7 +116,7 @@ async def get_dataset(
     request: Request,
     response: Response,
     dataset_id: int = ApiPath(..., ge=1, le=2_000_000_000),
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     rl_headers = await enforce_user_rate_limit(
@@ -234,7 +235,7 @@ async def upload_dataset(
     description: str | None = Form(None, max_length=1000),
     patient_id: str | None = Form(None, max_length=64),
     file: UploadFile = File(...),
-    current_user: User = Depends(require_clinician),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     rl_headers = await enforce_user_rate_limit(
