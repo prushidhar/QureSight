@@ -2,25 +2,28 @@
 
 import React, { useEffect, useState } from "react";
 import { ResearchService, VaultExperiment } from "@/services/research.service";
-import { ExperimentRecord, FindingPanel } from "@/components/research";
-import { Archive, RefreshCw, AlertCircle, ArrowRight, Lock, CheckCircle2, Search } from "lucide-react";
+import { ExperimentRecord } from "@/components/research";
+import { VAULT_EXP_PREFIX } from "@/components/research/ExperimentRecord";
+import { Archive, RefreshCw, AlertCircle, ArrowRight, Lock, Search } from "lucide-react";
 import Link from "next/link";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function ExperimentVaultPage() {
+  const { tKey } = useLanguage();
   const [experiments, setExperiments] = useState<VaultExperiment[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [offlineFallback, setOfflineFallback] = useState(false);
 
   const fetchVault = async () => {
     try {
       setLoading(true);
-      setError(null);
+      setOfflineFallback(false);
       const res = await ResearchService.getVaultExperiments();
       setExperiments(res);
     } catch (err: any) {
       console.error("Failed to load experiment vault:", err);
-      setError("Unable to connect to live experiment vault. Showing verified experiment audit records.");
+      setOfflineFallback(true);
       setExperiments([
         {
           id: "EXP-01-WDBC-SCARCE",
@@ -104,50 +107,59 @@ export default function ExperimentVaultPage() {
     fetchVault();
   }, []);
 
-  const filtered = experiments.filter((e) =>
-    e.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    e.dataset.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    e.id.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const query = searchTerm.toLowerCase();
+  const filtered = experiments.filter((e) => {
+    const prefix = VAULT_EXP_PREFIX[e.id];
+    const localizedTitle = prefix ? tKey(`${prefix}.title`, undefined, e.title) : e.title;
+    const localizedDataset = prefix ? tKey(`${prefix}.dataset`, undefined, e.dataset) : e.dataset;
+    return (
+      e.title.toLowerCase().includes(query) ||
+      e.dataset.toLowerCase().includes(query) ||
+      localizedTitle.toLowerCase().includes(query) ||
+      localizedDataset.toLowerCase().includes(query) ||
+      e.id.toLowerCase().includes(query)
+    );
+  });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto px-4 sm:px-6 py-6 font-sans">
       {/* HEADER SECTION (Matching MedTech Workstation Design) */}
-      <div className="rounded-3xl border border-[#DFEBE8] bg-gradient-to-br from-white via-[#FAFDFD] to-[#EBF7F5]/50 p-6 sm:p-7 shadow-[0_4px_24px_-8px_rgba(0,103,102,0.08)] relative overflow-hidden">
+      <div className="rounded-3xl border border-[#DFEBE8] bg-gradient-to-br from-white via-[#FAFDFD] to-[#EBF7F5]/50 p-5 sm:p-7 shadow-[0_4px_24px_-8px_rgba(0,103,102,0.08)] relative overflow-hidden">
         <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-[#00B489]/10 via-[#006766]/5 to-transparent pointer-events-none rounded-full blur-3xl" />
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 relative z-10">
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 min-w-0">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E6F7F4] border border-[#00B489]/30 text-xs font-semibold text-[#006766]">
-              <Archive className="w-3.5 h-3.5 text-[#006766]" />
-              <span>Immutable Clinical Trial Ledger</span>
+              <Archive className="w-3.5 h-3.5 text-[#006766] shrink-0" />
+              <span>{tKey("vault.badge")}</span>
             </div>
             <h1 className="font-sans text-2xl sm:text-3xl font-extrabold text-[#082827] tracking-tight">
-              Clinical Study &amp; Experiment Vault
+              {tKey("vault.title")}
             </h1>
             <p className="text-xs sm:text-sm text-[#5A7470] font-normal leading-relaxed">
-              Auditable, peer-reviewed clinical validation records with cryptographic state verification and provenance locks.
+              {tKey("vault.subtitle")}
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <Link
               href="/benchmarks"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#006766] to-[#0A4F46] hover:from-[#005756] hover:to-[#083E37] text-white font-semibold text-xs shadow-md shadow-[#006766]/25 transition-all cursor-pointer active:scale-98"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#006766] to-[#0A4F46] hover:from-[#005756] hover:to-[#083E37] text-white font-semibold text-xs shadow-md shadow-[#006766]/25 transition-all cursor-pointer active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#006766]"
             >
-              <span>View Benchmarks</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#00B489]" />
+              <span>{tKey("vault.ctaBenchmarks")}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#9EEAD8] shrink-0" />
             </Link>
           </div>
         </div>
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-[#DFEBE8] bg-white shadow-2xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#5A7470]" />
+        <div className="relative flex-1 max-w-md w-full">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#5A7470]" aria-hidden="true" />
           <input
             type="text"
-            placeholder="Search by title, dataset, or ID..."
+            aria-label={tKey("vault.searchAria")}
+            placeholder={tKey("vault.searchPlaceholder")}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-[#082827] text-xs font-mono placeholder:text-[#5A7470] focus:outline-none focus:ring-1 focus:ring-[#006766]"
@@ -155,22 +167,24 @@ export default function ExperimentVaultPage() {
         </div>
 
         <div className="flex items-center gap-2 text-xs font-mono text-[#5A7470]">
-          <Lock className="w-3.5 h-3.5 text-[#00B489]" />
-          <span className="font-semibold text-[#082827]">{filtered.length} Records</span>
+          <Lock className="w-3.5 h-3.5 text-[#006766]" aria-hidden="true" />
+          <span className="font-semibold text-[#082827]">
+            {tKey("vault.recordsCount", { count: filtered.length })}
+          </span>
         </div>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2 font-mono">
-          <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-          <span>{error}</span>
+      {offlineFallback && (
+        <div role="alert" className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2 font-mono">
+          <AlertCircle className="w-4 h-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <span>{tKey("vault.errorOffline")}</span>
         </div>
       )}
 
       {loading && experiments.length === 0 ? (
-        <div className="p-16 text-center text-xs font-mono text-[#5A7470]">
-          <RefreshCw className="w-5 h-5 animate-spin mx-auto text-quantum mb-2" />
-          Loading verified experiment vault records...
+        <div role="status" className="p-16 text-center text-xs font-mono text-[#5A7470]">
+          <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[#006766] mb-2" aria-hidden="true" />
+          {tKey("vault.loading")}
         </div>
       ) : (
         <div className="space-y-4">
@@ -180,7 +194,7 @@ export default function ExperimentVaultPage() {
 
           {filtered.length === 0 && (
             <div className="p-12 text-center text-xs font-mono text-[#5A7470] rounded-xl border border-[#DFEBE8] bg-white">
-              No matching experiments found for "{searchTerm}".
+              {tKey("vault.emptySearch", { query: searchTerm })}
             </div>
           )}
         </div>

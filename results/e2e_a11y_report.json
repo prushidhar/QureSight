@@ -1,5 +1,5 @@
 {
-  "timestampUtc": "2026-12-19T21:13:33.711Z",
+  "timestampUtc": "2026-12-19T21:21:11.088Z",
   "browser": "chrome.exe",
   "viewport": "360x800",
   "routes": [
@@ -186,6 +186,34 @@
       "violations": []
     },
     {
+      "route": "/evidence-matrix",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 25,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/vault",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 24,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
       "route": "/history",
       "viewport": "360x800",
       "scrollWidth": 360,
@@ -239,9 +267,54 @@
   "r2LiveCheck": {
     "forbiddenStaleFound": [],
     "classicalRendered": true,
-    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: Malignant Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 11.14 ms",
+    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: Malignant Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 10.66 ms",
     "quantumRendered": true,
-    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 144.69 ms",
+    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 129.94 ms",
+    "passed": true
+  },
+  "r5ResearchRoutesI18n": {
+    "evidenceMatrix": {
+      "route": "/evidence-matrix",
+      "te": {
+        "lang": "te",
+        "h1": "బహుమితీయ క్లినికల్ ఆధారాల పట్టిక",
+        "hasExpected": true,
+        "hasTeluguScript": true,
+        "leakedKeys": [],
+        "overflowPx": 0
+      },
+      "hi": {
+        "lang": "hi",
+        "h1": "बहुआयामी क्लिनिकल साक्ष्य तालिका",
+        "hasExpected": true,
+        "hasDevanagariScript": true,
+        "leakedKeys": [],
+        "overflowPx": 0,
+        "expandedHypothesisLocalized": true
+      },
+      "passed": true
+    },
+    "vault": {
+      "route": "/vault",
+      "te": {
+        "lang": "te",
+        "h1": "క్లినికల్ స్టడీ & ప్రయోగ వాల్ట్",
+        "hasExpected": true,
+        "hasTeluguScript": true,
+        "leakedKeys": [],
+        "overflowPx": 0
+      },
+      "hi": {
+        "lang": "hi",
+        "h1": "क्लिनिकल अध्ययन एवं प्रयोग वॉल्ट",
+        "hasExpected": true,
+        "hasDevanagariScript": true,
+        "leakedKeys": [],
+        "overflowPx": 0,
+        "expandedHypothesisLocalized": true
+      },
+      "passed": true
+    },
     "passed": true
   }
 }

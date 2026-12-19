@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { Info, ExternalLink, ShieldCheck } from "lucide-react";
+import { Info } from "lucide-react";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface FindingPanelProps {
   title: string;
@@ -16,17 +17,20 @@ export default function FindingPanel({
   finding,
   significance,
   sourceNote,
-  badge = "SCIENTIFIC EVIDENCE",
+  badge,
 }: FindingPanelProps) {
+  const { tKey } = useLanguage();
+  const resolvedBadge = badge ?? tKey("research.defaultBadge");
+
   return (
     <div className="rounded-2xl border border-[#DFEBE8] bg-white p-6 space-y-3 shadow-2xs font-sans">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-mono tracking-wider uppercase bg-[#E6F7F4] text-[#006766] border border-[#00B489]/30 font-bold">
-          <Info className="w-3.5 h-3.5 text-[#006766]" />
-          {badge}
+          <Info className="w-3.5 h-3.5 text-[#006766] shrink-0" />
+          {resolvedBadge}
         </span>
         {significance && (
-          <span className="text-xs font-mono text-[#00B489] font-bold">
+          <span className="text-xs font-mono text-[#006766] font-bold">
             {significance}
           </span>
         )}
@@ -41,8 +45,8 @@ export default function FindingPanel({
       </p>
 
       {sourceNote && (
-        <div className="pt-3 border-t border-[#DFEBE8] text-[11px] font-mono text-[#5A7470]">
-          Provenance: {sourceNote}
+        <div className="pt-3 border-t border-[#DFEBE8] text-[11px] font-mono text-[#5A7470] break-words">
+          {tKey("research.provenancePrefix")} {sourceNote}
         </div>
       )}
     </div>

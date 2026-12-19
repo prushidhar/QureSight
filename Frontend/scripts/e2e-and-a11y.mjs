@@ -250,8 +250,8 @@ async function main() {
       return true;
     })()`);
 
-    // 2. Scan authenticated routes (including R4 role portals and audited R2 /benchmarks) at 360x800
-    const appRoutes = ["/home", "/doctor", "/lab", "/patient", "/admin", "/predict", "/predict/chronic-kidney", "/predict/breast-cancer", "/predict/heart-disease", "/benchmarks", "/history", "/settings"];
+    // 2. Scan authenticated routes (including R4 role portals, R2 /benchmarks, and R5 /evidence-matrix & /vault) at 360x800
+    const appRoutes = ["/home", "/doctor", "/lab", "/patient", "/admin", "/predict", "/predict/chronic-kidney", "/predict/breast-cancer", "/predict/heart-disease", "/benchmarks", "/evidence-matrix", "/vault", "/history", "/settings"];
     for (const r of appRoutes) {
       routeResults.push(await runAxeAndOverflow(cdp, r, 360, 800));
     }
@@ -372,6 +372,90 @@ async function main() {
         gotQuantumLive.includes("VQC"),
     };
 
+    // 5. R5 Localization E2E Check on /evidence-matrix and /vault at 360x800
+    const checkResearchRouteI18n = async (route, expectedTe, expectedHi, expandAudit = false) => {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+      await cdp.send("Page.navigate", { url: `${FRONTEND_URL}${route}` });
+      await sleep(1400);
+
+      await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-te"]')?.click()`);
+      await sleep(450);
+      const teState = await cdp.eval(`(() => {
+        const mainText = document.querySelector('main, #main-content')?.innerText || document.body.innerText || '';
+        return {
+          lang: document.documentElement.lang,
+          h1: document.querySelector('h1')?.innerText?.trim() || '',
+          hasExpected: mainText.includes(${JSON.stringify(expectedTe)}),
+          hasTeluguScript: /[\u0C00-\u0C7F]/.test(mainText),
+          leakedKeys: (mainText.match(/\\b(evidence|vault|research)\\.[a-z0-9_.]+/gi) || []).slice(0, 5),
+          overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+        };
+      })()`);
+
+      await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-hi"]')?.click()`);
+      await sleep(450);
+      let expandedOk = !expandAudit;
+      if (expandAudit) {
+        await cdp.eval(`(() => {
+          const btn = [...document.querySelectorAll('button')].find(b => b.hasAttribute('aria-expanded'));
+          if (btn) btn.click();
+        })()`);
+        await sleep(300);
+        expandedOk = await cdp.eval(`(document.querySelector('main, #main-content')?.innerText || '').includes('परीक्षित परिकल्पना')`);
+      }
+      const hiState = await cdp.eval(`(() => {
+        const mainText = document.querySelector('main, #main-content')?.innerText || document.body.innerText || '';
+        return {
+          lang: document.documentElement.lang,
+          h1: document.querySelector('h1')?.innerText?.trim() || '',
+          hasExpected: mainText.includes(${JSON.stringify(expectedHi)}),
+          hasDevanagariScript: /[\u0900-\u097F]/.test(mainText),
+          leakedKeys: (mainText.match(/\\b(evidence|vault|research)\\.[a-z0-9_.]+/gi) || []).slice(0, 5),
+          overflowPx: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+          expandedHypothesisLocalized: ${JSON.stringify(expandedOk)},
+        };
+      })()`);
+
+      await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-en"]')?.click()`);
+      await sleep(300);
+
+      return {
+        route,
+        te: teState,
+        hi: hiState,
+        passed:
+          teState.lang === "te" &&
+          teState.hasExpected &&
+          teState.hasTeluguScript &&
+          teState.leakedKeys.length === 0 &&
+          teState.overflowPx <= 1 &&
+          hiState.lang === "hi" &&
+          hiState.hasExpected &&
+          hiState.hasDevanagariScript &&
+          hiState.leakedKeys.length === 0 &&
+          hiState.overflowPx <= 1 &&
+          hiState.expandedHypothesisLocalized,
+      };
+    };
+
+    const evidenceI18n = await checkResearchRouteI18n(
+      "/evidence-matrix",
+      "బహుమితీయ క్లినికల్ ఆధారాల పట్టిక",
+      "बहुआयामी क्लिनिकल साक्ष्य तालिका",
+      false
+    );
+    const vaultI18n = await checkResearchRouteI18n(
+      "/vault",
+      "క్లినికల్ స్టడీ & ప్రయోగ వాల్ట్",
+      "क्लिनिकल अध्ययन एवं प्रयोग वॉल्ट",
+      true
+    );
+    const r5ResearchRoutesI18n = {
+      evidenceMatrix: evidenceI18n,
+      vault: vaultI18n,
+      passed: evidenceI18n.passed && vaultI18n.passed,
+    };
+
     const report = {
       timestampUtc: new Date().toISOString(),
       browser: path.basename(browserPath),
@@ -379,6 +463,7 @@ async function main() {
       routes: routeResults,
       e2eDemoFlow: e2eSummary,
       r2LiveCheck,
+      r5ResearchRoutesI18n,
     };
 
     fs.mkdirSync(path.dirname(REPORT_OUT), { recursive: true });
@@ -394,11 +479,13 @@ async function main() {
     console.log(JSON.stringify(e2eSummary, null, 2));
     console.log("=== R2 Live Same-Input Prediction Check ===");
     console.log(JSON.stringify(r2LiveCheck, null, 2));
+    console.log("=== R5 /evidence-matrix & /vault i18n Switch Check ===");
+    console.log(JSON.stringify(r5ResearchRoutesI18n, null, 2));
     console.log(`Saved report to: ${REPORT_OUT}`);
 
     const anyOverflow = routeResults.some((r) => r.horizontalOverflow);
     const anyCritSer = routeResults.some((r) => r.criticalOrSeriousCount > 0);
-    if (!e2eSummary.passed || !r2LiveCheck.passed || anyOverflow || anyCritSer) {
+    if (!e2eSummary.passed || !r2LiveCheck.passed || !r5ResearchRoutesI18n.passed || anyOverflow || anyCritSer) {
       process.exitCode = 1;
     }
   } finally {

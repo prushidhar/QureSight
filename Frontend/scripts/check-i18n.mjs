@@ -48,7 +48,20 @@ for (const l of langs) {
 const enKeys = Object.keys(messages.en);
 const errors = [];
 
-const ACRONYM_ONLY = /^(ADMIN|CLINICIAN|RESEARCHER|ECG|PDF|CSV|JSON|OTP|ID|MRN|VQC|QPU|IBM|GFR|CKD|CAD|ILPD|CXR|QureSight|PhysioNet MIT-BIH|[A-Z0-9\s/().:\-–—]+)$/;
+const ACRONYM_ONLY = /^(ADMIN|CLINICIAN|RESEARCHER|ECG|PDF|CSV|JSON|OTP|ID|MRN|VQC|QPU|IBM|GFR|CKD|CAD|ILPD|CXR|XGBoost|QureSight|PhysioNet MIT-BIH|results\/performance_benchmark\.json|[A-Z0-9\s/().:\-–—]+)$/;
+
+function collectSourceFiles(dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectSourceFiles(full));
+    } else if (/\.(ts|tsx)$/.test(entry.name)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
 
 function placeholders(str) {
   return [...str.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
@@ -89,10 +102,28 @@ for (const lang of ["te", "hi"]) {
   }
 }
 
+// Verify every static tKey("...") literal referenced in Frontend/src/ exists in UI_MESSAGES.en
+const srcDir = path.resolve(__dirname, "../src");
+const sourceFiles = collectSourceFiles(srcDir);
+let referencedLiteralKeys = 0;
+for (const filePath of sourceFiles) {
+  const fileText = fs.readFileSync(filePath, "utf8");
+  for (const match of fileText.matchAll(/\btKey\(\s*["']([^"']+)["']/g)) {
+    const key = match[1];
+    referencedLiteralKeys++;
+    if (!(key in messages.en)) {
+      const rel = path.relative(srcDir, filePath).replace(/\\/g, "/");
+      errors.push(`[src] Missing key referenced by tKey() in ${rel}: ${key}`);
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error(`i18n check FAILED (${errors.length} issue(s)):`);
   for (const err of errors) console.error("  -", err);
   process.exit(1);
 }
 
-console.log(`i18n check PASSED: ${enKeys.length} keys verified across en, te, and hi (0 missing, 0 empty, 0 placeholder mismatches).`);
+console.log(
+  `i18n check PASSED: ${enKeys.length} keys verified across en, te, and hi (0 missing, 0 empty, 0 placeholder mismatches); ${referencedLiteralKeys} static tKey() references verified.`
+);

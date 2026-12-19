@@ -64,3 +64,18 @@ test("sound.ts enforces autoplay gesture gate, mute, and volume", () => {
   assert.match(soundSource, /if \(!hasUserGesture\(\)\) return;/);
   assert.match(soundSource, /prefs\.muted \|\| prefs\.volume <= 0/);
 });
+
+test("evidence-matrix and vault screens plus shared research components use tKey localization", () => {
+  const files = [
+    "../src/app/(app)/evidence-matrix/page.tsx",
+    "../src/app/(app)/vault/page.tsx",
+    "../src/components/research/EvidenceMatrixTable.tsx",
+    "../src/components/research/ExperimentRecord.tsx",
+    "../src/components/research/FindingPanel.tsx",
+  ];
+  for (const rel of files) {
+    const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
+    assert.match(src, /useLanguage/, `${rel} must import/call useLanguage`);
+    assert.match(src, /tKey\(/, `${rel} must render labels via tKey()`);
+  }
+});
