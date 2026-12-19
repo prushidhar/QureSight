@@ -264,6 +264,13 @@ async def ensure_db_initialized() -> None:
         if _schema_initialized:
             return
         await init_db()
+        try:
+            from app.services.auth_service import AuthService
+
+            async with AsyncSessionLocal() as bootstrap_db:
+                await AuthService.ensure_bootstrap_admin(bootstrap_db)
+        except Exception as boot_err:
+            print(f"[QureSight Bootstrap] Admin bootstrap skipped: {boot_err}")
         _schema_initialized = True
 
 
