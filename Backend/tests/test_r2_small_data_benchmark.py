@@ -206,3 +206,39 @@ async def test_no_stale_positive_advantage_or_unverified_qpu_claims_in_apis():
         for exp in cv["experiments"]:
             for sp in exp["splits"]:
                 assert sp["comparison_vs_best_classical"]["delta_accuracy_pct"] <= 0.0
+
+
+def test_readme_no_unverified_qpu_or_stale_claims():
+    """Regression guard ensuring README does not reintroduce unverified QPU/100%/legacy claims."""
+    import re
+
+    readme_path = Path(__file__).resolve().parents[2] / "README.md"
+    text = readme_path.read_text(encoding="utf-8")
+
+    forbidden_phrases = [
+        "Delivered & Verified (100%)",
+        "Real QPUs — IBM Quantum, extensible to others",
+        "[x] Real QPU validation",
+        "Real IBM QPU batch fine-tuning",
+        "sub-200ms latency",
+        "99.1% Malignancy Recall",
+        "proving theoretical quantum separation",
+        "zero-mock verification",
+        "HIPAA/SaMD certified",
+    ]
+    for phrase in forbidden_phrases:
+        assert phrase not in text, f"Unverified/stale phrase reappeared in README.md: {phrase}"
+
+    assert not re.search(r"(?<!Not )Certified SaMD/HIPAA", text), (
+        "Unqualified 'Certified SaMD/HIPAA' claim found in README.md"
+    )
+
+    required_disclosures = [
+        "simulator-only verified evidence",
+        "no physical QPU job receipt JSON is committed",
+        "[ ] Real QPU validation",
+        "NOT proof of empirical quantum advantage",
+        "Not Certified SaMD/HIPAA",
+    ]
+    for req in required_disclosures:
+        assert req in text, f"Required honest disclosure missing from README.md: {req}"
