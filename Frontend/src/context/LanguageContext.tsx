@@ -25,7 +25,6 @@ const LanguageContext = createContext<LanguageContextValue>({
 });
 
 const STORAGE_KEY = "quresight_language";
-const CACHE_PREFIX = "quresight_i18n_v1_";
 
 const SKIP_TAGS = new Set([
   "SCRIPT",
@@ -76,25 +75,23 @@ function isNonTranslatableText(raw: string): boolean {
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [language, setLanguageState] = useState<SupportedLanguage>("en");
-  const [isTranslatingPage, setIsTranslatingPage] = useState(false);
 
   // Track original English strings per DOM Text node safely without altering DOM structure
   const nodeMetaRef = useRef<WeakMap<Text, { original: string; lastSet: string }>>(new WeakMap());
-  const cacheRef = useRef<Record<"te" | "hi", Record<string, string>>>({ te: {}, hi: {} });
-  const pendingRef = useRef<Set<string>>(new Set());
   const applyingRef = useRef(false);
   const langRef = useRef<SupportedLanguage>("en");
+  // Runtime translation stays local. Unknown text nodes may contain patient names,
+  // identifiers, or clinical values, so they are never sent to a translation API.
+  const isTranslatingPage = false;
 
   // Hydrate selected language and runtime cache cleanly on client mount
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      for (const code of ["te", "hi"] as const) {
-        const rawCache = localStorage.getItem(`${CACHE_PREFIX}${code}`);
-        if (rawCache) {
-          cacheRef.current[code] = JSON.parse(rawCache);
-        }
-      }
+      // Remove caches from the older remote-translation implementation, which
+      // could have retained arbitrary patient text in browser storage.
+      localStorage.removeItem("quresight_i18n_v1_te");
+      localStorage.removeItem("quresight_i18n_v1_hi");
       const saved = localStorage.getItem(STORAGE_KEY) as SupportedLanguage | null;
       if (saved === "en" || saved === "te" || saved === "hi") {
         langRef.current = saved;
@@ -103,14 +100,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {
       // ignore storage failure
-    }
-  }, []);
-
-  const persistCache = useCallback((lang: "te" | "hi") => {
-    try {
-      localStorage.setItem(`${CACHE_PREFIX}${lang}`, JSON.stringify(cacheRef.current[lang]));
-    } catch {
-      // ignore quota limits
     }
   }, []);
 
@@ -131,13 +120,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     const instant = lookupInstantTranslation(source, lang);
     if (instant) return instant;
 
-    const trimmed = source.trim();
-    const cached = cacheRef.current[lang]?.[trimmed];
-    if (cached) {
-      const lead = source.match(/^\s*/)?.[0] || "";
-      const trail = source.match(/\s*$/)?.[0] || "";
-      return `${lead}${cached}${trail}`;
-    }
     return null;
   }, []);
 
@@ -146,8 +128,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     const metaMap = nodeMetaRef.current;
-    const missingMap = new Map<string, Text[]>();
-
     applyingRef.current = true;
     try {
       let node = walker.nextNode() as Text | null;
@@ -178,13 +158,6 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
             if (immediate && immediate !== currentText) {
               node.nodeValue = immediate;
               record.lastSet = immediate;
-            } else if (!immediate) {
-              const key = record.original.trim();
-              if (!pendingRef.current.has(`${targetLang}:${key}`)) {
-                const list = missingMap.get(key) || [];
-                list.push(node);
-                missingMap.set(key, list);
-              }
             }
           }
         }
@@ -194,59 +167,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       applyingRef.current = false;
     }
 
-    if (targetLang === "en" || missingMap.size === 0) return;
-
-    // Fetch uncached page strings in clean batches
-    const keys = Array.from(missingMap.keys()).slice(0, 60);
-    keys.forEach((k) => pendingRef.current.add(`${targetLang}:${k}`));
-    setIsTranslatingPage(true);
-
-    try {
-      const res = await fetch("/api/ai/translate-batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texts: keys, targetLanguage: targetLang }),
-      });
-
-      if (res.ok && langRef.current === targetLang) {
-        const data = await res.json();
-        const translations: Record<string, string> = data.translations || {};
-
-        for (const [src, translated] of Object.entries(translations)) {
-          if (typeof translated === "string" && translated.trim()) {
-            cacheRef.current[targetLang][src] = translated;
-          }
-        }
-        persistCache(targetLang);
-
-        applyingRef.current = true;
-        try {
-          for (const [src, nodes] of missingMap.entries()) {
-            const translated = translations[src];
-            if (!translated || translated === src) continue;
-            for (const tNode of nodes) {
-              if (!tNode.isConnected) continue;
-              const rec = metaMap.get(tNode);
-              if (rec && rec.original.trim() === src) {
-                const lead = rec.original.match(/^\s*/)?.[0] || "";
-                const trail = rec.original.match(/\s*$/)?.[0] || "";
-                const nextVal = `${lead}${translated}${trail}`;
-                tNode.nodeValue = nextVal;
-                rec.lastSet = nextVal;
-              }
-            }
-          }
-        } finally {
-          applyingRef.current = false;
-        }
-      }
-    } catch {
-      // keep English smoothly if network translation fails
-    } finally {
-      keys.forEach((k) => pendingRef.current.delete(`${targetLang}:${k}`));
-      setIsTranslatingPage(false);
-    }
-  }, [persistCache, translateStringImmediate]);
+  }, [translateStringImmediate]);
 
   // Re-run translation whenever language or route changes
   useEffect(() => {

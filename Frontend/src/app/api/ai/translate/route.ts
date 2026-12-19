@@ -1,148 +1,48 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lookupInstantTranslation, type SupportedLanguage } from "@/lib/i18n/translations";
 import { requireClinicianSession } from "@/lib/serverAuthGuard";
 
+const MAX_BODY_BYTES = 16_000;
+const MAX_TEXT_LENGTH = 4_000;
+
 export async function POST(req: NextRequest) {
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (Number(req.headers.get("content-length") || 0) > MAX_BODY_BYTES) {
+    return NextResponse.json({ success: false, error: "Request is too large." }, { status: 413 });
+  }
+
   try {
-    const auth = await requireClinicianSession(req);
-    if (!auth.ok) return auth.response;
-
-    const { text, targetLanguage, languageName } = await req.json();
-
-    if (!text || !targetLanguage) {
-      return NextResponse.json(
-        { error: "Text and targetLanguage are required" },
-        { status: 400 }
-      );
+    const raw = await req.text();
+    if (raw.length > MAX_BODY_BYTES) {
+      return NextResponse.json({ success: false, error: "Request is too large." }, { status: 413 });
+    }
+    const body: unknown = JSON.parse(raw);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ success: false, error: "Invalid request." }, { status: 400 });
+    }
+    const { text, targetLanguage } = body as { text?: unknown; targetLanguage?: unknown };
+    if (
+      typeof text !== "string" ||
+      text.length > MAX_TEXT_LENGTH ||
+      !["en", "te", "hi"].includes(String(targetLanguage))
+    ) {
+      return NextResponse.json({ success: false, error: "Invalid translation request." }, { status: 400 });
     }
 
-    if (targetLanguage === "en") {
-      return NextResponse.json({
-        success: true,
-        translatedText: text,
-      });
-    }
-
-    let translatedOutput: string | null = null;
-
-    // 1. First Attempt: Google Gemini AI Translation
-    const geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-    if (geminiApiKey) {
-      try {
-        const prompt = `You are an expert healthcare linguist and compassionate medical translator.
-Translate and rewrite the following medical screening summary into ${languageName} (${targetLanguage}).
-RULES:
-1. Use simple, everyday, comforting words that an ordinary patient can understand.
-2. Maintain natural grammar, accurate clinical context, and fluent phrasing in ${languageName}.
-3. Output ONLY the translated paragraph text without any conversational preamble or quotation marks.
-
-Text to translate:
-"""
-${text}
-"""`;
-
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.2 },
-            }),
-          }
-        );
-
-        if (response.ok) {
-          const data = await response.json();
-          const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (candidate) {
-            translatedOutput = candidate;
-          }
-        }
-      } catch (geminiErr) {
-        console.warn("Gemini translation API note:", geminiErr);
-      }
-    }
-
-    // 2. Second Attempt: Google Translate GTX Endpoint
-    if (!translatedOutput) {
-      try {
-        const gtxUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(
-          targetLanguage
-        )}&dt=t&q=${encodeURIComponent(text)}`;
-        const gtxRes = await fetch(gtxUrl, { signal: AbortSignal.timeout(6000) });
-        if (gtxRes.ok) {
-          const gtxData = await gtxRes.json();
-          if (Array.isArray(gtxData?.[0])) {
-            const joined = gtxData[0]
-              .map((part: any) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
-              .join("")
-              .trim();
-            if (joined) translatedOutput = joined;
-          }
-        }
-      } catch (gtxErr) {
-        console.warn("GTX translation fallback note:", gtxErr);
-      }
-    }
-
-    // 3. Third Attempt: Real High-Precision Multi-Lingual Translation Engine (MyMemory)
-    if (!translatedOutput) {
-      try {
-        // Split text into coherent sentences to preserve translation quality
-        const sentences = text
-          .split(/(?<=[.?!])\s+/)
-          .map((s: string) => s.trim())
-          .filter(Boolean);
-
-        const translatedParts: string[] = [];
-
-        for (const sentence of sentences) {
-          const enc = encodeURIComponent(sentence);
-          const res = await fetch(
-            `https://api.mymemory.translated.net/get?q=${enc}&langpair=en|${targetLanguage}`,
-            {
-              headers: { "User-Agent": "QureSight-Platform/1.0" },
-            }
-          );
-
-          if (res.ok) {
-            const data = await res.json();
-            const translatedSentence = data?.responseData?.translatedText;
-            if (
-              translatedSentence &&
-              !translatedSentence.toLowerCase().includes("mymemory warning") &&
-              !translatedSentence.toLowerCase().includes("quota exceeded")
-            ) {
-              translatedParts.push(translatedSentence);
-            } else {
-              translatedParts.push(sentence);
-            }
-          } else {
-            translatedParts.push(sentence);
-          }
-        }
-
-        if (translatedParts.length > 0) {
-          translatedOutput = translatedParts.join(" ");
-        }
-      } catch (transErr) {
-        console.warn("Translation service note:", transErr);
-      }
-    }
-
+    const language = targetLanguage as SupportedLanguage;
+    // Dynamic clinical summaries are deliberately not sent to third-party
+    // translators. Translate exact catalog labels locally; preserve other text.
+    const translatedText = language === "en" ? text : lookupInstantTranslation(text, language) || text;
     return NextResponse.json({
       success: true,
-      translatedText: translatedOutput || text,
-      targetLanguage,
-      languageName,
-      translated: translatedOutput !== null && translatedOutput !== text,
+      translatedText,
+      targetLanguage: language,
+      translated: translatedText !== text,
+      provider: "local-catalog",
     });
-  } catch (error: any) {
-    console.error("Translation route error:", error);
-    return NextResponse.json(
-      { error: error.message || "Translation failed", success: false },
-      { status: 500 }
-    );
+  } catch {
+    return NextResponse.json({ success: false, error: "Invalid request body." }, { status: 400 });
   }
 }

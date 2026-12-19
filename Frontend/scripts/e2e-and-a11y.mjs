@@ -274,7 +274,22 @@ async function main() {
     await cdp.send("Runtime.enable");
     await cdp.send("Network.enable");
 
-    // 1. Register isolated clinician & seed session in browser
+    const outboundRequests = [];
+    const consoleEntries = [];
+    cdp.ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.method === "Network.requestWillBeSent" && msg.params?.request) {
+        outboundRequests.push({
+          url: String(msg.params.request.url || ""),
+          postData: String(msg.params.request.postData || ""),
+        });
+      } else if (msg.method === "Runtime.consoleAPICalled" && Array.isArray(msg.params?.args)) {
+        const text = msg.params.args.map((a) => String(a.value ?? a.description ?? "")).join(" ");
+        consoleEntries.push(text);
+      }
+    });
+
+    // 1. Register/login clinician & seed session in browser
     const tempUser = await registerAndLoginTempUser();
     const publicRoutes = ["/", "/login", "/register"];
     const routeResults = [];
@@ -506,6 +521,68 @@ async function main() {
       passed: evidenceI18n.passed && vaultI18n.passed,
     };
 
+    // 6. R4 Privacy Regression Check: zero outbound translation/canary leaks during language switches
+    const canaries = ["CANARY_PATIENT_R4_9912", "Creatinine 9.87 mg/dL", "PVC_CANARY_ECG_7721"];
+    const reqStartIdx = outboundRequests.length;
+    const logStartIdx = consoleEntries.length;
+
+    await cdp.send("Page.navigate", { url: `${FRONTEND_URL}/predict/chronic-kidney` });
+    await sleep(1200);
+    await cdp.eval(`(() => {
+      const host = document.createElement('div');
+      host.id = 'r4-privacy-canary';
+      host.textContent = 'Patient: CANARY_PATIENT_R4_9912 | Lab: Creatinine 9.87 mg/dL | ECG: PVC_CANARY_ECG_7721';
+      (document.querySelector('main, #main-content') || document.body).appendChild(host);
+    })()`);
+    await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-te"], [data-testid="lang-switch-header-te"]')?.click()`);
+    await sleep(700);
+    await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-hi"], [data-testid="lang-switch-header-hi"]')?.click()`);
+    await sleep(700);
+    await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-en"], [data-testid="lang-switch-header-en"]')?.click()`);
+    await sleep(400);
+
+    const switchReqs = outboundRequests.slice(reqStartIdx);
+    const switchLogs = consoleEntries.slice(logStartIdx);
+    const forbiddenUrls = switchReqs.filter((r) =>
+      /\/api\/ai\/translate|translate\.googleapis\.com|mymemory\.translated\.net|generativelanguage\.googleapis\.com/i.test(r.url)
+    );
+    const leakedInRequests = switchReqs.filter((r) =>
+      canaries.some((c) => r.url.includes(c) || r.postData.includes(c))
+    );
+    const leakedInLogs = switchLogs.filter((l) => canaries.some((c) => l.includes(c)));
+    const legacyCachesPresent = await cdp.eval(
+      `Boolean(localStorage.getItem('quresight_i18n_v1_te') || localStorage.getItem('quresight_i18n_v1_hi'))`
+    );
+
+    const directBatchResp = await fetch(`${FRONTEND_URL}/api/ai/translate-batch`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        texts: ["Clinical Workstation", ...canaries],
+        targetLanguage: "te",
+      }),
+    });
+    const directBatchJson = await directBatchResp.json();
+    const batchLocalOnly =
+      directBatchResp.status === 200 &&
+      directBatchJson.provider === "local-catalog" &&
+      directBatchJson.translations?.["Clinical Workstation"] === "క్లినికల్ వర్క్‌స్టేషన్" &&
+      canaries.every((c) => directBatchJson.translations?.[c] === c);
+
+    const r4TranslationPrivacy = {
+      forbiddenTranslationRequests: forbiddenUrls.length,
+      canaryLeaksInRequests: leakedInRequests.length,
+      canaryLeaksInConsoleLogs: leakedInLogs.length,
+      legacyCachesPresent,
+      batchLocalCatalogOnly: batchLocalOnly,
+      passed:
+        forbiddenUrls.length === 0 &&
+        leakedInRequests.length === 0 &&
+        leakedInLogs.length === 0 &&
+        !legacyCachesPresent &&
+        batchLocalOnly,
+    };
+
     const report = {
       timestampUtc: new Date().toISOString(),
       browser: path.basename(browserPath),
@@ -514,6 +591,7 @@ async function main() {
       e2eDemoFlow: e2eSummary,
       r2LiveCheck,
       r5ResearchRoutesI18n,
+      r4TranslationPrivacy,
     };
 
     fs.mkdirSync(path.dirname(REPORT_OUT), { recursive: true });
@@ -531,11 +609,20 @@ async function main() {
     console.log(JSON.stringify(r2LiveCheck, null, 2));
     console.log("=== R5 /evidence-matrix & /vault i18n Switch Check ===");
     console.log(JSON.stringify(r5ResearchRoutesI18n, null, 2));
+    console.log("=== R4 Translation Privacy Regression Check ===");
+    console.log(JSON.stringify(r4TranslationPrivacy, null, 2));
     console.log(`Saved report to: ${REPORT_OUT}`);
 
     const anyOverflow = routeResults.some((r) => r.horizontalOverflow);
     const anyCritSer = routeResults.some((r) => r.criticalOrSeriousCount > 0);
-    if (!e2eSummary.passed || !r2LiveCheck.passed || !r5ResearchRoutesI18n.passed || anyOverflow || anyCritSer) {
+    if (
+      !e2eSummary.passed ||
+      !r2LiveCheck.passed ||
+      !r5ResearchRoutesI18n.passed ||
+      !r4TranslationPrivacy.passed ||
+      anyOverflow ||
+      anyCritSer
+    ) {
       process.exitCode = 1;
     }
   } finally {

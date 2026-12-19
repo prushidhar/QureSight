@@ -1,5 +1,5 @@
 {
-  "timestampUtc": "2026-12-19T21:43:33.502Z",
+  "timestampUtc": "2026-12-19T21:56:15.263Z",
   "browser": "chrome.exe",
   "viewport": "360x800",
   "routes": [
@@ -267,9 +267,9 @@
   "r2LiveCheck": {
     "forbiddenStaleFound": [],
     "classicalRendered": true,
-    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: Malignant Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 9.57 ms",
+    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: घातक / कैंसर संदेह (मैलिग्नेंट) Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 9.28 ms",
     "quantumRendered": true,
-    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 131.39 ms",
+    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 119.93 ms",
     "passed": true
   },
   "r5ResearchRoutesI18n": {
@@ -315,6 +315,14 @@
       },
       "passed": true
     },
+    "passed": true
+  },
+  "r4TranslationPrivacy": {
+    "forbiddenTranslationRequests": 0,
+    "canaryLeaksInRequests": 0,
+    "canaryLeaksInConsoleLogs": 0,
+    "legacyCachesPresent": false,
+    "batchLocalCatalogOnly": true,
     "passed": true
   }
 }
