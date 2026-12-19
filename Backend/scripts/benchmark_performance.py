@@ -127,10 +127,14 @@ async def _run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{db_path.as_posix()}"
 
     from httpx import ASGITransport, AsyncClient
+    from app.core.config import settings
     from app.core.database import AsyncSessionLocal, engine, init_db
     from app.core.security import create_access_token, hash_password
     from app.main import app
     from app.models.user import User
+
+    default_rate_limit = settings.RATE_LIMIT_INFERENCE_PER_MIN
+    settings.RATE_LIMIT_INFERENCE_PER_MIN = max(default_rate_limit, 500)
 
     proc = psutil.Process(os.getpid())
     rss_start_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
@@ -258,6 +262,8 @@ async def _run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
                 "batch_size": 100,
                 "batch_concurrency": args.concurrency,
                 "isolated_sqlite_db": True,
+                "default_rate_limit_inference_per_min": default_rate_limit,
+                "benchmark_rate_limit_override_per_min": settings.RATE_LIMIT_INFERENCE_PER_MIN,
             },
             "cold_start_ms": {
                 "breast_cancer_first_call_ms": cold_bc_ms,

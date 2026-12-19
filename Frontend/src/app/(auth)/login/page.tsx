@@ -394,14 +394,14 @@ export default function LoginPage() {
                         className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           isSelected
                             ? meta.activeCardClass
-                            : "border-[#DFEBE8] bg-[#F7FAF9] text-[#5A7470] hover:bg-white hover:text-[#082827]"
+                            : "border-[#DFEBE8] bg-[#F7FAF9] text-[#3E5955] hover:bg-white hover:text-[#082827]"
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
                           <PortalIcon size={14} className="shrink-0" />
                           <span className="text-[11px] font-bold leading-tight truncate">{meta.label}</span>
                         </div>
-                        <span className="block text-[10px] font-mono opacity-80 mt-0.5 truncate">
+                        <span className="block text-[10px] font-mono mt-0.5 truncate">
                           {meta.dashboardPath}
                         </span>
                       </button>

@@ -12,6 +12,10 @@ interface LanguageSwitcherProps {
 
 const APP_PREFIXES = [
   "/home",
+  "/doctor",
+  "/lab",
+  "/patient",
+  "/admin",
   "/predict",
   "/history",
   "/analysis",

@@ -210,7 +210,12 @@ export default function DoctorDashboardPage() {
             <Database size={12} /> Full CRUD &amp; Export Authorized
           </span>
         </div>
-        <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Accessible patient screenings table"
+          className="overflow-x-auto border border-[#DFEBE8] rounded-2xl focus-visible:outline-2 focus-visible:outline-[#006766]"
+        >
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
               <tr>

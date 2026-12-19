@@ -250,8 +250,8 @@ async function main() {
       return true;
     })()`);
 
-    // 2. Scan authenticated routes at 360x800
-    const appRoutes = ["/home", "/predict", "/predict/chronic-kidney", "/predict/breast-cancer", "/predict/heart-disease", "/history", "/settings"];
+    // 2. Scan authenticated routes (including R4 role portals) at 360x800
+    const appRoutes = ["/home", "/doctor", "/lab", "/patient", "/admin", "/predict", "/predict/chronic-kidney", "/predict/breast-cancer", "/predict/heart-disease", "/history", "/settings"];
     for (const r of appRoutes) {
       routeResults.push(await runAxeAndOverflow(cdp, r, 360, 800));
     }

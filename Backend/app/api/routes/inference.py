@@ -171,13 +171,22 @@ def get_cardiac_engine():
     falls back to PyTorch CardiacDualEngineV2 otherwise. Never substitutes fake fallbacks.
     """
     if "cardiac" not in _pipeline_cache:
+        import logging as _logging
+        _cardiac_logger = _logging.getLogger("quresight.cardiac")
         try:
-            from models_v1.heart_v2.cardiac_engine_v2 import get_cardiac_engine as _gce
-            _pipeline_cache["cardiac"] = _gce()
-            logger.info("Loaded CardiacDualEngineV2")
-        except Exception as e:
-            logger.warning("CardiacDualEngineV2 unavailable (%s); using LightweightCardiacEngine", type(e).__name__)
-            _pipeline_cache["cardiac"] = LightweightCardiacEngine()
+            from models_v1.heart_v2.cardiac_engine_onnx import (
+                get_cardiac_onnx_engine,
+                onnx_artifacts_available,
+            )
+            if onnx_artifacts_available():
+                _pipeline_cache["cardiac"] = get_cardiac_onnx_engine()
+                _cardiac_logger.info("Loaded CardiacDualEngineONNX (INT8 ResNet-34 + exact 8-qubit VQC)")
+                return _pipeline_cache["cardiac"]
+        except Exception as onnx_exc:
+            _cardiac_logger.warning("ONNX cardiac engine unavailable (%s); falling back to PyTorch engine", onnx_exc)
+        from models_v1.heart_v2.cardiac_engine_v2 import get_cardiac_engine as _gce
+        _pipeline_cache["cardiac"] = _gce()
+        _cardiac_logger.info("Loaded CardiacDualEngineV2 (real trained hybrid quantum PyTorch model)")
     return _pipeline_cache["cardiac"]
 
 

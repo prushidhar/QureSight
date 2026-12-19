@@ -333,23 +333,26 @@ This project is licensed under the **Apache License 2.0**. This allows for permi
 
 ## R4 — Role-Based Access Control (RBAC) & Patient Data Protection
 
-| Role | Inference (`/inference/*`) | Screenings & Reports (`/screenings/*`) | PhysioNet & User ECG (`/ecg/*`) | Datasets (`/datasets/*`) | Admin & Audit (`/admin/*`) |
-| --- | --- | --- | --- | --- | --- |
-| **`ADMIN`** | Run + own history | Read/export own & **org-scoped** (`?scope=org`), create/update/delete | Analyze, read/export/delete own + org ECG analyses | Read/upload/delete own + org + public | Manage org user roles/status & read privacy-safe `AuditLog` |
-| **`CLINICIAN`** | Run + own history | Create, read, update, delete, **own** PDF/CSV/JSON exports (`scope=org` denied `403`) | Analyze PhysioNet & uploaded waves; read/export/delete **own** ECG records | Read/upload/delete **own** + public datasets | **Denied (`403`)** |
-| **`RESEARCHER`** | **Denied (`403`)** | **Denied (`403`)** | Analyze PhysioNet & uploaded waves; read/export/delete **own** ECG records | Read/upload/delete **own** + public research datasets | **Denied (`403`)** |
+See [`docs/R4_SECURITY_DEMO.md`](./docs/R4_SECURITY_DEMO.md) for the full 4-role setup and demo walkthrough.
+
+| Role | Portal / Dashboard | Permitted | Denied (`403 Forbidden`) |
+| --- | --- | --- | --- |
+| **`CLINICIAN`** | `/doctor` (also `/home`) | All 8 diagnostic suites, MIT-BIH ECG, CRUD + export on own/assigned `/screenings*` and `/datasets*`, `/users/me` | `/admin/*` |
+| **`LAB_TECH`** | `/lab` | CSV uploads (`/datasets/upload`), dataset read, sample intake (`POST /screenings`), ECG signal intake (`/ecg/*`, `/inference/ecg-signal`, `/inference/cardiac-ecg`) | Clinical note edits (`PATCH`), deletes, exports, diagnostic suites (`/inference/breast-cancer`, etc.), `/admin/*` |
+| **`PATIENT`** | `/patient` | Read-only view & single-record export strictly for records matching server-linked `users.patient_id` | Creating/editing/deleting screenings, bulk export, `/datasets*`, `/ecg/*`, `/inference/*`, `/admin/*` |
+| **`ADMIN`** | `/admin` | User list, 4-role management (self-change blocked `403`), patient linking & staff assignments, append-only audit logs, non-mutating 429 rate-limit probe | Raw patient screenings, datasets, ECG uploads, and `/inference/*` |
 
 ### Security & Privacy Controls Enforced in Backend (`FastAPI`) & Next.js Proxies
-- **Server-Verified Identity & Tenant Scoping:** All queries and mutations derive `user_id`, `role`, and `organization_id` exclusively from the verified JWT + DB user row. Client-supplied `user_id`, `owner_id`, `organization_id`, or `role` fields on registration, profile updates, and screening writes are rejected (`422`); ID collisions on create are rejected (`403`).
-- **Next.js API Proxy Authorization (`Frontend/src/lib/backendProxy.ts`):** All `/api/inference/*` proxy routes forward `Authorization` / `Cookie` headers upstream, return `401` if credentials are absent, and relay upstream `400/401/403/413/422` errors without falling back to local JS engines.
-- **Privacy-Conscious Audit Logging (`audit_logs`):** Logs metadata (`event_type`, `actor_user_id`, `actor_role`, `organization_id`, `resource_type`, `resource_id`, `outcome`, `status_code`, redacted summary) for inference, screenings, ECG reads/exports, denied access (`403`), and admin changes while strictly omitting raw ECG signals, lab values, Bearer tokens, and patient names.
-- **Frontend Cache Isolation:** Removed cross-user `localStorage` scanning and hardcoded cohort seeding; active cache is isolated by user key and wiped on `clearAuth()`.
+- **Server-Verified Identity & Ownership Scoping:** All queries and mutations derive `user_id`, `role`, and `patient_id` exclusively from the verified JWT + DB user row (`get_current_user`). Selecting a portal on `/login` only validates `expectedRole` (`403` + `LOGIN_ROLE_MISMATCH` on mismatch). Client-supplied privilege/ownership fields on registration, profile updates, and screening writes are rejected (`403`) and audited.
+- **Next.js API Proxy Authorization (`Frontend/src/lib/serverAuthGuard.ts`):** All `/api/inference/*` proxy routes verify the caller's session and role against `/auth/me`, forward auth & `X-Request-ID` headers, pass through `Retry-After` / `X-RateLimit-*` headers, and never return simulated fallbacks.
+- **Append-Only Audit Logging (`audit_logs`) & Shared Rate Limiting:** ORM + SQLite triggers prevent updates/deletes on `audit_logs` (strictly metadata; no raw ECG signals, lab values, Bearer tokens, or patient names). `core/rate_limiter.py` supports database/Redis shared storage and fails closed in production (`APP_ENV=production`).
+- **Frontend Cache Isolation:** Active caches are scoped per user and cleared on `clearAuth()`.
 
 ---
 
 ## R5 — Localization (EN / TE / HI), Accessible Voice Alerts, Mobile 360px & Onboarding
 
-- **Multilingual Catalog (`Frontend/src/lib/i18n/translations.ts`):** Canonical `UI_MESSAGES` catalog across **English (`en`)**, **Telugu (`te`)**, and **Hindi (`hi`)** with `190` verified keys covering navigation, auth, dashboards, clinical studios, forms, results, reports, history, settings, notifications, alerts, voice controls, loading/empty/error states, and onboarding. Derived `INSTANT_TRANSLATIONS` powers 0ms switching across routes without waiting on an AI translation API. Language choice persists in `localStorage("quresight_language")` and updates `<html lang="...">`.
+- **Multilingual Catalog (`Frontend/src/lib/i18n/translations.ts`):** Canonical `UI_MESSAGES` catalog across **English (`en`)**, **Telugu (`te`)**, and **Hindi (`hi`)** with `206` verified keys covering navigation, auth, R4 role portals/dashboards, clinical studios, forms, results, reports, history, settings, notifications, alerts, voice controls, loading/empty/error states, and onboarding. Derived `INSTANT_TRANSLATIONS` powers 0ms switching across routes without waiting on an AI translation API. Language choice persists in `localStorage("quresight_language")` and updates `<html lang="...">`.
 - **Key-Parity Check:** `cd Frontend && npm run check:i18n` verifies zero missing/empty keys, placeholder-token parity, and Telugu/Devanagari script coverage.
 - **Accessible Alerts & Privacy-Safe Voice (`Frontend/src/lib/voiceAndAudio.ts`, `AccessibleAlertBanner.tsx`, `VoiceStatusControls.tsx`):**
   - Alert severity never relies on color alone — every banner and toast includes an icon, explicit text severity label, and `role="alert"` / `role="status"` with `aria-live`.
@@ -383,10 +386,10 @@ docker compose up --build
 ### Single Test & Coverage Command
 ```powershell
 # Backend pytest + coverage (>= 60% gate) + i18n parity + R5 unit tests + TypeScript check
-.\scripts\run-tests.ps1
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\run-tests.ps1
 
 # Include headless Chrome 360px mobile overflow, axe-core WCAG scan, and R5 E2E flow
-.\scripts\run-tests.ps1 -IncludeE2E
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\run-tests.ps1 -IncludeE2E
 ```
 - Install backend dev/test dependencies once if setting up from scratch: `pip install -r Backend/requirements-dev.txt`.
 - Tests run inside an isolated temporary SQLite DB (`Backend/tests/conftest.py`) and never mutate `Backend/quresight.db` or require external credentials.
@@ -396,13 +399,13 @@ docker compose up --build
 cd Backend
 .\.venv\Scripts\python.exe scripts/benchmark_performance.py --warmup 3 --samples 20 --concurrency 4 --output ../results/performance_benchmark.json
 ```
-Measured on Windows 11, Python 3.12.10, 12 CPUs, 15.73 GB RAM (isolated SQLite DB, real trained models, `0` failures):
+Measured on Windows 11, Python 3.12.10, 12 CPUs, 15.73 GB RAM (post-R4 merge, isolated SQLite DB, real trained models, RSS `92.0 MB -> 355.8 MB`, `0` failures; isolated benchmark overrides `RATE_LIMIT_INFERENCE_PER_MIN` `60 -> 500` to measure engine throughput without HTTP `429`):
 
 | Workload | p50 | p95 | Wall / Throughput | Target | Met? |
 | --- | --- | --- | --- | --- | --- |
-| Breast Cancer (`cx_01` + `transfinite_1` mix, `n=20`) | `187.88 ms` | `305.28 ms` | `5.13 req/s` | `< 2,000 ms` | **Yes** |
-| Chronic Kidney Disease (Classical + 4-Qubit VQC, `n=20`) | `172.24 ms` | `203.69 ms` | `5.66 req/s` | `< 2,000 ms` | **Yes** |
-| 12-Lead ECG (`CardiacDualEngineONNX` INT8 + 8-Qubit VQC, `n=10`) | `213.29 ms` | `217.34 ms` | `4.73 req/s` | `< 2,000 ms` | **Yes** |
-| **Batch of 100 Mixed Patients** (`50` BC + `50` CKD, concurrency=`4`) | `591.85 ms` | `1,737.27 ms` | **`18.55 s`** (`5.39 req/s`) | **`< 30.0 s`** | **Yes** |
+| Breast Cancer (`cx_01` + `transfinite_1` mix, `n=20`) | `213.29 ms` | `295.43 ms` | `5.08 req/s` | `< 2,000 ms` | **Yes** |
+| Chronic Kidney Disease (Classical + 4-Qubit VQC, `n=20`) | `152.41 ms` | `166.75 ms` | `6.64 req/s` | `< 2,000 ms` | **Yes** |
+| 12-Lead ECG (`CardiacDualEngineONNX` INT8 + 8-Qubit VQC, `n=10`) | `207.02 ms` | `230.81 ms` | `4.79 req/s` | `< 2,000 ms` | **Yes** |
+| **Batch of 100 Mixed Patients** (`50` BC + `50` CKD, concurrency=`4`) | `675.94 ms` | `747.03 ms` | **`17.08 s`** (`5.85 req/s`) | **`< 30.0 s`** | **Yes** |
 
 

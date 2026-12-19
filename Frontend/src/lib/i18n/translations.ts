@@ -249,6 +249,24 @@ export const UI_MESSAGES: Record<SupportedLanguage, Record<string, string>> = {
     "onboarding.step4.body": "Compare Classical and Quantum outputs side by side. Use Speak Status for a private, non-sensitive voice alert.",
     "onboarding.step5.title": "Export Reports & Replay Guide",
     "onboarding.step5.body": "Download a 1-page clinician PDF or review saved records in History. Replay this guide anytime from the Guide button.",
+
+    // R4 Role Portals & Dashboards
+    "portal.selectTitle": "Select Access Portal",
+    "portal.doctorLabel": "Doctor / Clinician",
+    "portal.labLabel": "Lab Technician",
+    "portal.patientLabel": "Patient",
+    "portal.adminLabel": "Admin",
+    "portal.doctorDashboard": "Clinician Command Center",
+    "portal.labDashboard": "Lab Technician Workspace",
+    "portal.patientDashboard": "My Patient Portal",
+    "portal.adminDashboard": "Administration & Audit Console",
+    "portal.auditTrail": "Audit Trail",
+    "portal.roleManagement": "Role Management",
+    "portal.patientAssignments": "Patient Assignments",
+    "portal.rateLimitProbe": "Rate-Limit Probe",
+    "portal.readOnly": "Read-Only",
+    "portal.uploadCsvLab": "Upload Lab CSV",
+    "portal.myReports": "My Screening Reports",
   },
 
   te: {
@@ -463,6 +481,24 @@ export const UI_MESSAGES: Record<SupportedLanguage, Record<string, string>> = {
     "onboarding.step4.body": "క్లాసికల్ మరియు క్వాంటం ఫలితాలను పక్కపక్కనే పోల్చండి. గోప్యమైన వాయిస్ సూచన కోసం 'స్థితిని వినిపించు' నొక్కండి.",
     "onboarding.step5.title": "రిపోర్ట్ డౌన్‌లోడ్ & మళ్ళీ చూడటం",
     "onboarding.step5.body": "1-పేజీ PDF రిపోర్ట్ డౌన్‌లోడ్ చేయండి లేదా చరిత్రలో చూడండి. 'మార్గదర్శి' బటన్‌తో ఈ టూర్‌ను ఎప్పుడైనా మళ్ళీ చూడవచ్చు.",
+
+    // R4 Role Portals & Dashboards
+    "portal.selectTitle": "ప్రవేశ పోర్టల్ ఎంచుకోండి",
+    "portal.doctorLabel": "వైద్యుడు / క్లినీషియన్",
+    "portal.labLabel": "ల్యాబ్ టెక్నీషియన్",
+    "portal.patientLabel": "రోగి",
+    "portal.adminLabel": "నిర్వాహకుడు",
+    "portal.doctorDashboard": "వైద్యుని కమాండ్ సెంటర్",
+    "portal.labDashboard": "ల్యాబ్ టెక్నీషియన్ వర్క్‌స్పేస్",
+    "portal.patientDashboard": "నా రోగి పోర్టల్",
+    "portal.adminDashboard": "నిర్వహణ & ఆడిట్ కన్సోల్",
+    "portal.auditTrail": "ఆడిట్ లాగ్",
+    "portal.roleManagement": "పాత్ర నిర్వహణ",
+    "portal.patientAssignments": "రోగి కేటాయింపులు",
+    "portal.rateLimitProbe": "రేట్-లిమిట్ పరీక్ష",
+    "portal.readOnly": "చదవడానికి మాత్రమే",
+    "portal.uploadCsvLab": "ల్యాబ్ CSV అప్‌లోడ్",
+    "portal.myReports": "నా స్క్రీనింగ్ నివేదికలు",
   },
 
   hi: {
@@ -677,6 +713,24 @@ export const UI_MESSAGES: Record<SupportedLanguage, Record<string, string>> = {
     "onboarding.step4.body": "क्लासिकल और क्वांटम परिणाम साथ-साथ देखें। गोपनीय वॉइस सूचना के लिए 'स्थिति बोलकर सुनाएं' दबाएं।",
     "onboarding.step5.title": "रिपोर्ट डाउनलोड और गाइड दोबारा देखें",
     "onboarding.step5.body": "1-पेज PDF रिपोर्ट डाउनलोड करें या इतिहास में रिकॉर्ड देखें। 'गाइड' बटन से यह टूर कभी भी दोबारा चलाएं।",
+
+    // R4 Role Portals & Dashboards
+    "portal.selectTitle": "प्रवेश पोर्टल चुनें",
+    "portal.doctorLabel": "डॉक्टर / क्लिनीशियन",
+    "portal.labLabel": "लैब तकनीशियन",
+    "portal.patientLabel": "मरीज़",
+    "portal.adminLabel": "एडमिन",
+    "portal.doctorDashboard": "क्लीनीशियन कमांड सेंटर",
+    "portal.labDashboard": "लैब तकनीशियन कार्यक्षेत्र",
+    "portal.patientDashboard": "मेरा मरीज़ पोर्टल",
+    "portal.adminDashboard": "प्रशासन एवं ऑडिट कंसोल",
+    "portal.auditTrail": "ऑडिट लॉग",
+    "portal.roleManagement": "भूमिका प्रबंधन",
+    "portal.patientAssignments": "मरीज़ आवंटन",
+    "portal.rateLimitProbe": "रेट-लिमिट जांच",
+    "portal.readOnly": "केवल पढ़ने के लिए",
+    "portal.uploadCsvLab": "लैब CSV अपलोड करें",
+    "portal.myReports": "मेरी स्क्रीनिंग रिपोर्ट",
   },
 };
 
