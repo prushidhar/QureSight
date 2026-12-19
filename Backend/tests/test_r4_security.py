@@ -416,7 +416,8 @@ async def test_firebase_token_verification_without_parallel_password():
                 )
                 assert fb_res.status_code == 200
                 body = fb_res.json()
-                assert body["user"]["role"] == "CLINICIAN"
+                assert body["user"]["role"] == "PATIENT"
+                assert body["user"]["roleName"] == "patient"
                 assert body["user"]["authProvider"] == "FIREBASE"
                 assert mock_verify.call_count == 1
 

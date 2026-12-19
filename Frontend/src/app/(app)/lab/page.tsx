@@ -15,6 +15,7 @@ import {
 import { apiClient } from "@/lib/api";
 import { AuthService, type UserProfile } from "@/services/auth.service";
 import { DatasetService, type DatasetItem } from "@/services/dataset.service";
+import { LabService, type LabRequestItem } from "@/services/lab.service";
 import { showToast } from "@/components/common/ToastNotification";
 import { getDashboardPathForRole, normalizeUserRole, ROLE_METADATA } from "@/lib/roleRouting";
 
@@ -32,6 +33,10 @@ export default function LabTechDashboardPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [datasets, setDatasets] = useState<DatasetItem[]>([]);
   const [intakes, setIntakes] = useState<ScreeningIntakeRow[]>([]);
+  const [labRequests, setLabRequests] = useState<LabRequestItem[]>([]);
+  const [selectedReqId, setSelectedReqId] = useState<string | null>(null);
+  const [resultJsonDraft, setResultJsonDraft] = useState<string>('{"serum_creatinine": 1.2, "hemoglobin": 13.8}');
+  const [techNoteDraft, setTechNoteDraft] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
   // CSV Upload Form
@@ -60,15 +65,19 @@ export default function LabTechDashboardPage() {
         return;
       }
       setAuthorized(true);
-      const [dsRes, scRes] = await Promise.allSettled([
+      const [dsRes, scRes, lrRes] = await Promise.allSettled([
         DatasetService.listDatasets(30, 0),
         apiClient.get<ScreeningIntakeRow[]>("/screenings", { params: { limit: 20, offset: 0 } }),
+        LabService.listRequests(),
       ]);
       if (dsRes.status === "fulfilled") {
         setDatasets(dsRes.value);
       }
       if (scRes.status === "fulfilled") {
         setIntakes(Array.isArray(scRes.value.data) ? scRes.value.data : []);
+      }
+      if (lrRes.status === "fulfilled") {
+        setLabRequests(lrRes.value);
       }
     } catch {
       setAuthorized(false);
@@ -114,6 +123,44 @@ export default function LabTechDashboardPage() {
       showToast({ title: "Upload Rejected", message: e2?.response?.data?.detail || "CSV upload rejected.", type: "warning" });
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleSaveLabResults = async (requestId: string) => {
+    try {
+      const parsed = JSON.parse(resultJsonDraft || "{}") as Record<string, unknown>;
+      await LabService.updateResults(requestId, parsed, techNoteDraft || undefined);
+      showToast({ title: "Results Saved", message: `Lab results recorded for ${requestId}.`, type: "success" });
+      await loadLabData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Invalid JSON or permission denied.";
+      showToast({ title: "Save Failed", message: msg, type: "warning" });
+    }
+  };
+
+  const handleValidateLab = async (requestId: string) => {
+    try {
+      const updated = await LabService.validateData(requestId);
+      showToast({
+        title: `Validation: ${updated.validationStatus}`,
+        message: updated.validationNotes || "Laboratory data checked.",
+        type: updated.validationStatus === "valid" ? "success" : "warning",
+      });
+      await loadLabData();
+    } catch {
+      showToast({ title: "Validation Failed", message: "Could not validate laboratory data.", type: "warning" });
+    }
+  };
+
+  const handleSubmitLab = async (requestId: string) => {
+    try {
+      await LabService.submitToDoctor(requestId, techNoteDraft || undefined);
+      showToast({ title: "Submitted to Doctor", message: `Report ${requestId} submitted for clinician review.`, type: "success" });
+      setSelectedReqId(null);
+      await loadLabData();
+    } catch (err: unknown) {
+      const e2 = err as { response?: { data?: { detail?: string } } };
+      showToast({ title: "Submit Failed", message: e2?.response?.data?.detail || "Validate results before submitting.", type: "warning" });
     }
   };
 
@@ -348,6 +395,85 @@ export default function LabTechDashboardPage() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Assigned Laboratory Requests */}
+      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-4 shadow-2xs">
+        <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
+          <FlaskConical size={16} className="text-sky-700" /> Assigned Laboratory Requests ({labRequests.length})
+        </h2>
+        {labRequests.length === 0 ? (
+          <p className="text-xs text-[#5A7470] py-4">No laboratory requests currently assigned to your queue.</p>
+        ) : (
+          <div className="space-y-3">
+            {labRequests.map((req) => (
+              <div key={req.id} className="p-4 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-[#082827]">
+                      {req.testType} · Patient {req.patientName || req.patientId} ({req.patientId})
+                    </div>
+                    <div className="text-[11px] font-mono text-[#5A7470]">
+                      {req.id} · Status: {req.status} · Validation: {req.validationStatus}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedReqId(selectedReqId === req.id ? null : req.id);
+                        if (req.labResults) setResultJsonDraft(JSON.stringify(req.labResults, null, 2));
+                        setTechNoteDraft(req.technicianNotes || "");
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-[#DFEBE8] bg-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Enter / Edit Results
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleValidateLab(req.id)}
+                      className="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Validate Data
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSubmitLab(req.id)}
+                      className="px-3 py-1.5 rounded-lg bg-[#006766] text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      Submit to Doctor
+                    </button>
+                  </div>
+                </div>
+                {selectedReqId === req.id && (
+                  <div className="space-y-2 pt-2 border-t border-[#DFEBE8]">
+                    <textarea
+                      value={resultJsonDraft}
+                      onChange={(e) => setResultJsonDraft(e.target.value)}
+                      rows={3}
+                      className="w-full p-2.5 rounded-xl border border-[#DFEBE8] bg-white font-mono text-xs"
+                      placeholder='{"hemoglobin": 13.8, "creatinine": 1.1}'
+                    />
+                    <input
+                      type="text"
+                      value={techNoteDraft}
+                      onChange={(e) => setTechNoteDraft(e.target.value)}
+                      placeholder="Technician notes (optional)"
+                      className="w-full h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveLabResults(req.id)}
+                      className="px-4 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save Lab Results
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Live RBAC Boundary Verification */}

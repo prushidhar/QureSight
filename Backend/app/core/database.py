@@ -139,12 +139,35 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN organization_id VARCHAR(64) DEFAULT 'org-default'"))
         if "patient_id" not in user_cols:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN patient_id VARCHAR(64)"))
+        if "phone" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(32)"))
+        if "preferred_language" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN preferred_language VARCHAR(16) DEFAULT 'en'"))
         sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_patient_id ON users(patient_id)"))
 
-        # Additive column on screenings
+        # Additive columns on screenings
         scr_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(screenings)")).fetchall()}
         if "organization_id" not in scr_cols:
             sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        if "doctor_approved" not in scr_cols:
+            sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN doctor_approved BOOLEAN NOT NULL DEFAULT 1"))
+        if "approved_by_user_id" not in scr_cols:
+            sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        if "approved_at" not in scr_cols:
+            sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN approved_at DATETIME"))
+
+        # Additive columns on ecg_analyses
+        ecg_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(ecg_analyses)")).fetchall()}
+        if ecg_cols:
+            if "patient_id" not in ecg_cols:
+                sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN patient_id VARCHAR(128)"))
+            if "doctor_approved" not in ecg_cols:
+                sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN doctor_approved BOOLEAN NOT NULL DEFAULT 0"))
+            if "approved_by_user_id" not in ecg_cols:
+                sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+            if "approved_at" not in ecg_cols:
+                sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN approved_at DATETIME"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_ecg_analyses_patient_id ON ecg_analyses(patient_id)"))
 
         # Upgrade pre-R4 audit_logs table schema cleanly if created under legacy R3 schema
         audit_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(audit_logs)")).fetchall()}
@@ -215,7 +238,16 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
         sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE"))
         sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
         sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64)"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(32)"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language VARCHAR(16) DEFAULT 'en'"))
         sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS doctor_approved BOOLEAN NOT NULL DEFAULT TRUE"))
+        sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ"))
+        sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN IF NOT EXISTS patient_id VARCHAR(128)"))
+        sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN IF NOT EXISTS doctor_approved BOOLEAN NOT NULL DEFAULT FALSE"))
+        sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN IF NOT EXISTS approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        sync_conn.execute(text("ALTER TABLE ecg_analyses ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ"))
         sync_conn.execute(
             text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")
         )

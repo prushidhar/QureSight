@@ -38,7 +38,7 @@ class User(Base):
 
     role: Mapped[str] = mapped_column(
         String(30),
-        default="CLINICIAN",
+        default="PATIENT",
         nullable=False,
     )
 
@@ -63,6 +63,17 @@ class User(Base):
 
     profile_image_url: Mapped[str | None] = mapped_column(
         String(500),
+        nullable=True,
+    )
+
+    phone: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+    )
+
+    preferred_language: Mapped[str | None] = mapped_column(
+        String(16),
+        default="en",
         nullable=True,
     )
 

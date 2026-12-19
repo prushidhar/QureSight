@@ -25,6 +25,8 @@ router = APIRouter(
 class UpdateProfileRequest(BaseModel):
     fullName: str | None = Field(default=None, alias="fullName", max_length=100)
     profileImageUrl: str | None = Field(default=None, alias="profileImageUrl", max_length=200000)
+    phone: str | None = Field(default=None, alias="phone", max_length=32)
+    preferredLanguage: str | None = Field(default=None, alias="preferredLanguage", max_length=16)
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -80,6 +82,12 @@ async def update_my_profile(
         current_user.full_name = payload.fullName.strip()
     if payload.profileImageUrl is not None:
         current_user.profile_image_url = payload.profileImageUrl
+    if payload.phone is not None:
+        current_user.phone = payload.phone.strip() or None
+    if payload.preferredLanguage is not None:
+        lang = payload.preferredLanguage.strip().lower()
+        if lang in {"en", "te", "hi"}:
+            current_user.preferred_language = lang
     db.add(current_user)
     AuditService.record_in_transaction(
         db,

@@ -333,6 +333,20 @@ async def login(
     ip_address = extract_client_ip(request)
 
     try:
+        assert_no_privilege_escalation(data.model_extra)
+    except HTTPException:
+        await AuditService.record_standalone(
+            action="ROLE_ESCALATION_ATTEMPT",
+            resource_type="auth_session",
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="login_privilege_field_forbidden",
+        )
+        raise
+
+    try:
         auth_data = await AuthService.login(
             db=db,
             data=data,
@@ -423,6 +437,20 @@ async def google_auth(
     ip_address = extract_client_ip(request)
 
     try:
+        assert_no_privilege_escalation(data.model_extra)
+    except HTTPException:
+        await AuditService.record_standalone(
+            action="ROLE_ESCALATION_ATTEMPT",
+            resource_type="auth_session",
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="google_privilege_field_forbidden",
+        )
+        raise
+
+    try:
         auth_data = await AuthService.google_login(
             db=db,
             credential=data.credential,
@@ -497,6 +525,20 @@ async def firebase_auth(
     _attach_headers(response, rl_headers)
     user_agent = request.headers.get("user-agent")
     ip_address = extract_client_ip(request)
+
+    try:
+        assert_no_privilege_escalation(data.model_extra)
+    except HTTPException:
+        await AuditService.record_standalone(
+            action="ROLE_ESCALATION_ATTEMPT",
+            resource_type="auth_session",
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="firebase_privilege_field_forbidden",
+        )
+        raise
 
     try:
         auth_data = await AuthService.firebase_login(

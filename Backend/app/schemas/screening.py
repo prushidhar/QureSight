@@ -44,6 +44,7 @@ class ScreeningCreate(BaseModel):
     hardwareReceipt: Optional[Dict[str, Any]] = Field(None, alias="hardware_receipt")
     aiSynthesis: Optional[Dict[str, Any]] = Field(None, alias="ai_synthesis")
     clinicalNote: Optional[str] = Field(None, alias="clinical_note", max_length=4000)
+    doctorApproved: Optional[bool] = Field(default=None, alias="doctor_approved")
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -91,10 +92,21 @@ class ScreeningCreate(BaseModel):
 
 class ScreeningUpdate(BaseModel):
     clinicalNote: Optional[str] = Field(default=None, alias="clinical_note", max_length=4000)
+    doctorApproved: Optional[bool] = Field(default=None, alias="doctor_approved")
 
     model_config = ConfigDict(
         populate_by_name=True,
         extra="allow",
+    )
+
+
+class ScreeningApproveRequest(BaseModel):
+    doctorApproved: bool = Field(default=True, alias="doctor_approved")
+    clinicalNote: Optional[str] = Field(default=None, alias="clinical_note", max_length=4000)
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="forbid",
     )
 
 
@@ -133,6 +145,9 @@ class ScreeningResponse(BaseModel):
     hardwareReceipt: Optional[Dict[str, Any]] = Field(None, serialization_alias="hardwareReceipt", validation_alias="hardware_receipt")
     aiSynthesis: Optional[Dict[str, Any]] = Field(None, serialization_alias="aiSynthesis", validation_alias="ai_synthesis")
     clinicalNote: Optional[str] = Field(None, serialization_alias="clinicalNote", validation_alias="clinical_note")
+    doctorApproved: bool = Field(default=True, serialization_alias="doctorApproved", validation_alias="doctor_approved")
+    approvedByUserId: Optional[int] = Field(None, serialization_alias="approvedByUserId", validation_alias="approved_by_user_id")
+    approvedAt: Optional[datetime] = Field(None, serialization_alias="approvedAt", validation_alias="approved_at")
     createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
 
     model_config = ConfigDict(

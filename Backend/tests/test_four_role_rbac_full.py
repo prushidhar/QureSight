@@ -1,0 +1,361 @@
+import uuid
+from unittest.mock import patch
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+
+from app.core import database as db_core
+from app.core.config import settings
+from app.core.security import (
+    ROLE_ADMIN,
+    ROLE_CLINICIAN,
+    ROLE_LAB_TECH,
+    ROLE_PATIENT,
+    hash_password,
+    normalize_role,
+    role_external_name,
+)
+from app.main import app
+from app.models.ecg_analysis import EcgAnalysisRecord
+from app.models.user import User
+from app.services.auth_service import AuthService
+
+
+async def _mk_user(
+    *,
+    prefix: str,
+    role: str = ROLE_PATIENT,
+    password: str = "RoleTestPass@2026!",
+    patient_id: str | None = None,
+) -> tuple[User, dict[str, str]]:
+    await db_core.ensure_db_initialized()
+    email = f"{prefix}_{uuid.uuid4().hex[:8]}@quresight.org"
+    async with db_core.AsyncSessionLocal() as db:
+        u = User(
+            email=email,
+            username=prefix,
+            full_name=f"User {prefix}",
+            password_hash=hash_password(password),
+            role=role,
+            patient_id=patient_id,
+            auth_provider="LOCAL",
+            is_active=True,
+            is_email_verified=True,
+        )
+        db.add(u)
+        await db.commit()
+        await db.refresh(u)
+        access, _, _ = await AuthService.create_user_session(db, u, "pytest", "127.0.0.1")
+        return u, {"Authorization": f"Bearer {access}"}
+
+
+@pytest.mark.anyio
+async def test_role_aliases_and_least_privilege_defaults():
+    assert normalize_role("doctor") == ROLE_CLINICIAN
+    assert normalize_role("lab_technician") == ROLE_LAB_TECH
+    assert normalize_role("patient") == ROLE_PATIENT
+    assert normalize_role("admin") == ROLE_ADMIN
+    assert role_external_name("CLINICIAN") == "doctor"
+    assert role_external_name("LAB_TECH") == "lab_technician"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # Self-registration defaults to PATIENT (least privilege)
+        reg = await ac.post(
+            "/auth/register",
+            json={
+                "email": f"self_pat_{uuid.uuid4().hex[:6]}@gmail.com",
+                "password": "StrongPassword@2026",
+                "fullName": "Self Registered Patient",
+            },
+        )
+        assert reg.status_code == 201
+        assert reg.json()["user"]["role"] == ROLE_PATIENT
+        assert reg.json()["user"]["roleName"] == "patient"
+
+        # Privilege escalation on /auth/login and /auth/firebase blocked with 403
+        fb_claims = {
+            "email": f"fb_new_{uuid.uuid4().hex[:6]}@gmail.com",
+            "name": "Firebase Newcomer",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "password"},
+        }
+        with patch.object(settings, "FIREBASE_PROJECT_ID", "demo-quresight-proj"):
+            with patch("google.oauth2.id_token.verify_firebase_token", return_value=fb_claims):
+                fb_esc = await ac.post(
+                    "/auth/firebase",
+                    json={"idToken": "valid.fb.jwt", "role": "admin"},
+                )
+                assert fb_esc.status_code == 403
+
+                # Valid Firebase login defaults new user to PATIENT and rejects wrong portal (doctor -> 403)
+                fb_wrong_portal = await ac.post(
+                    "/auth/firebase",
+                    json={"idToken": "valid.fb.jwt", "expectedRole": "doctor"},
+                )
+                assert fb_wrong_portal.status_code == 403
+
+                fb_ok = await ac.post(
+                    "/auth/firebase",
+                    json={"idToken": "valid.fb.jwt", "expectedRole": "patient"},
+                )
+                assert fb_ok.status_code == 200
+                assert fb_ok.json()["user"]["role"] == ROLE_PATIENT
+                assert fb_ok.json()["user"]["roleName"] == "patient"
+
+
+@pytest.mark.anyio
+async def test_admin_account_creation_activation_settings_security_and_performance():
+    admin, admin_hdrs = await _mk_user(prefix="gov_admin", role=ROLE_ADMIN)
+    pw = "StaffPass@2026!"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # 1. Admin creates doctor & lab_technician accounts using external aliases
+        doc_email = f"created_doc_{uuid.uuid4().hex[:6]}@quresight.org"
+        doc_res = await ac.post(
+            "/admin/users",
+            json={"email": doc_email, "fullName": "Dr. Created", "password": pw, "role": "doctor"},
+            headers=admin_hdrs,
+        )
+        assert doc_res.status_code == 201
+        assert doc_res.json()["role"] == ROLE_CLINICIAN
+        assert doc_res.json()["roleName"] == "doctor"
+
+        lab_email = f"created_lab_{uuid.uuid4().hex[:6]}@quresight.org"
+        lab_res = await ac.post(
+            "/admin/users",
+            json={"email": lab_email, "fullName": "Tech Created", "password": pw, "role": "lab_technician"},
+            headers=admin_hdrs,
+        )
+        assert lab_res.status_code == 201
+        assert lab_res.json()["role"] == ROLE_LAB_TECH
+        assert lab_res.json()["roleName"] == "lab_technician"
+        lab_id = lab_res.json()["id"]
+
+        # Created lab tech can log in via lab_technician portal alias
+        login_lab = await ac.post(
+            "/auth/login",
+            json={"email": lab_email, "password": pw, "expectedRole": "lab_technician"},
+        )
+        assert login_lab.status_code == 200
+        lab_token = login_lab.json()["accessToken"]
+        lab_hdrs = {"Authorization": f"Bearer {lab_token}"}
+        assert (await ac.get("/auth/me", headers=lab_hdrs)).status_code == 200
+
+        # Non-admin denied on admin endpoints
+        assert (await ac.post("/admin/users", json={"email": "x@y.com", "fullName": "X", "password": pw, "role": "patient"}, headers=lab_hdrs)).status_code == 403
+        assert (await ac.get("/admin/security-events", headers=lab_hdrs)).status_code == 403
+        assert (await ac.get("/admin/settings", headers=lab_hdrs)).status_code == 403
+        assert (await ac.get("/admin/performance", headers=lab_hdrs)).status_code == 403
+
+        # 2. Admin deactivates lab tech -> existing token immediately yields 401
+        deact = await ac.patch(f"/admin/users/{lab_id}/status", json={"isActive": False}, headers=admin_hdrs)
+        assert deact.status_code == 200
+        assert deact.json()["isActive"] is False
+        assert (await ac.get("/auth/me", headers=lab_hdrs)).status_code == 401
+
+        # Self-deactivation blocked (403)
+        assert (await ac.patch(f"/admin/users/{admin.id}/status", json={"isActive": False}, headers=admin_hdrs)).status_code == 403
+
+        # Re-activate works
+        react = await ac.patch(f"/admin/users/{lab_id}/status", json={"isActive": True}, headers=admin_hdrs)
+        assert react.status_code == 200
+        assert react.json()["isActive"] is True
+
+        # 3. Security events, System settings, and App performance telemetry
+        sec_res = await ac.get("/admin/security-events", headers=admin_hdrs)
+        assert sec_res.status_code == 200
+        assert "summary" in sec_res.json()
+
+        cfg_get = await ac.get("/admin/settings", headers=admin_hdrs)
+        assert cfg_get.status_code == 200
+        cfg_patch = await ac.patch(
+            "/admin/settings",
+            json={"settings": {"maintenance_mode": "false", "rate_limit_auth_per_min": 20}},
+            headers=admin_hdrs,
+        )
+        assert cfg_patch.status_code == 200
+
+        perf_res = await ac.get("/admin/performance", headers=admin_hdrs)
+        assert perf_res.status_code == 200
+        assert perf_res.json()["totalRequests"] >= 1
+        assert "dbPingMs" in perf_res.json()
+
+
+@pytest.mark.anyio
+async def test_end_to_end_lab_doctor_patient_approval_and_isolation_workflow():
+    doc_a, doc_a_hdrs = await _mk_user(prefix="wf_doc_a", role=ROLE_CLINICIAN)
+    _, doc_b_hdrs = await _mk_user(prefix="wf_doc_b", role=ROLE_CLINICIAN)
+    lab_a, lab_a_hdrs = await _mk_user(prefix="wf_lab_a", role=ROLE_LAB_TECH)
+    _, lab_b_hdrs = await _mk_user(prefix="wf_lab_b", role=ROLE_LAB_TECH)
+    pat_1_id = f"PT-WF-{uuid.uuid4().hex[:6].upper()}"
+    _, pat_1_hdrs = await _mk_user(prefix="wf_pat_1", role=ROLE_PATIENT, patient_id=pat_1_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        # 1. Doctor A orders a lab request assigned to Lab Tech A
+        req_res = await ac.post(
+            "/lab/requests",
+            json={
+                "patientId": pat_1_id,
+                "patientName": "Workflow Patient",
+                "testType": "CKD Renal Panel",
+                "assignedLabTechId": lab_a.id,
+            },
+            headers=doc_a_hdrs,
+        )
+        assert req_res.status_code == 201
+        req_id = req_res.json()["id"]
+
+        # Unassigned Lab Tech B cannot view, update, validate, or submit
+        assert (await ac.get(f"/lab/requests/{req_id}", headers=lab_b_hdrs)).status_code == 403
+        assert (
+            await ac.patch(f"/lab/requests/{req_id}/results", json={"labResults": {"creatinine": 1.1}}, headers=lab_b_hdrs)
+        ).status_code == 403
+
+        # Lab Tech A enters results, validates, and submits to Doctor A
+        upd = await ac.patch(
+            f"/lab/requests/{req_id}/results",
+            json={"labResults": {"serum_creatinine": 1.3, "hemoglobin": 13.5}, "technicianNotes": "Sample clear"},
+            headers=lab_a_hdrs,
+        )
+        assert upd.status_code == 200
+
+        # Cannot submit before validation
+        assert (await ac.post(f"/lab/requests/{req_id}/submit", json={}, headers=lab_a_hdrs)).status_code == 422
+
+        val = await ac.post(f"/lab/requests/{req_id}/validate", json={"validationNotes": "QC passed"}, headers=lab_a_hdrs)
+        assert val.status_code == 200
+        assert val.json()["validationStatus"] == "valid"
+
+        sub = await ac.post(f"/lab/requests/{req_id}/submit", json={}, headers=lab_a_hdrs)
+        assert sub.status_code == 200
+        assert sub.json()["status"] == "submitted_to_doctor"
+
+        # Before doctor approval, patient does NOT see this lab report
+        assert (await ac.get("/lab/my-reports", headers=pat_1_hdrs)).json() == []
+        assert (await ac.get(f"/lab/my-reports/{req_id}", headers=pat_1_hdrs)).status_code == 403
+
+        # Doctor B (unassigned) cannot review; Doctor A approves -> Patient can view
+        assert (await ac.post(f"/lab/requests/{req_id}/review", json={"doctorApproved": True}, headers=doc_b_hdrs)).status_code == 403
+        rev = await ac.post(
+            f"/lab/requests/{req_id}/review",
+            json={"doctorApproved": True, "doctorReviewNotes": "Normal renal panel"},
+            headers=doc_a_hdrs,
+        )
+        assert rev.status_code == 200
+        assert rev.json()["doctorApproved"] is True
+
+        # Locked from further Lab Tech edits once doctor-reviewed
+        assert (
+            await ac.patch(f"/lab/requests/{req_id}/results", json={"labResults": {"serum_creatinine": 9.9}}, headers=lab_a_hdrs)
+        ).status_code == 403
+
+        pat_labs = await ac.get("/lab/my-reports", headers=pat_1_hdrs)
+        assert pat_labs.status_code == 200
+        assert any(r["id"] == req_id for r in pat_labs.json())
+
+        # 2. Lab Tech creates a draft screening -> NOT doctor_approved -> hidden from Patient until Doctor approves
+        draft_id = f"QS-DRF-{uuid.uuid4().hex[:6].upper()}"
+        # Lab Tech attempting doctorApproved=True is blocked (403)
+        assert (
+            await ac.post(
+                "/screenings",
+                json={
+                    "id": draft_id,
+                    "patientId": pat_1_id,
+                    "quantumPrediction": "Pending",
+                    "quantumConfidence": 50,
+                    "classicalPrediction": "Pending",
+                    "classicalConfidence": 50,
+                    "riskLevel": "Borderline",
+                    "doctorApproved": True,
+                },
+                headers=lab_a_hdrs,
+            )
+        ).status_code == 403
+
+        draft_res = await ac.post(
+            "/screenings",
+            json={
+                "id": draft_id,
+                "patientId": pat_1_id,
+                "quantumPrediction": "Pending",
+                "quantumConfidence": 50,
+                "classicalPrediction": "Pending",
+                "classicalConfidence": 50,
+                "riskLevel": "Borderline",
+            },
+            headers=lab_a_hdrs,
+        )
+        assert draft_res.status_code == 201
+        assert draft_res.json()["doctorApproved"] is False
+
+        # Patient cannot view or export unapproved screening
+        assert all(s["id"] != draft_id for s in (await ac.get("/screenings", headers=pat_1_hdrs)).json())
+        assert (await ac.get(f"/screenings/{draft_id}", headers=pat_1_hdrs)).status_code == 403
+        assert (await ac.get(f"/screenings/{draft_id}/export", headers=pat_1_hdrs)).status_code == 403
+
+        # Doctor A creates an approved screening and views patient medical history; Doctor B blocked
+        appr_id = f"QS-APR-{uuid.uuid4().hex[:6].upper()}"
+        assert (
+            await ac.post(
+                "/screenings",
+                json={
+                    "id": appr_id,
+                    "patientId": pat_1_id,
+                    "quantumPrediction": "Benign",
+                    "quantumConfidence": 92.0,
+                    "classicalPrediction": "Benign",
+                    "classicalConfidence": 95.0,
+                    "riskLevel": "Low",
+                },
+                headers=doc_a_hdrs,
+            )
+        ).status_code == 201
+
+        assert any(s["id"] == appr_id for s in (await ac.get("/screenings", headers=pat_1_hdrs)).json())
+        assert (await ac.get(f"/clinical/patients/{pat_1_id}/history", headers=doc_a_hdrs)).status_code == 200
+        assert (await ac.get(f"/clinical/patients/{pat_1_id}/history", headers=doc_b_hdrs)).status_code == 403
+
+        # 3. Patient ECG approval gate & permitted profile update
+        ecg_id = f"ECG-WF-{uuid.uuid4().hex[:6].upper()}"
+        async with db_core.AsyncSessionLocal() as db:
+            db.add(
+                EcgAnalysisRecord(
+                    id=ecg_id,
+                    user_id=doc_a.id,
+                    patient_id=pat_1_id,
+                    record_id="100",
+                    predicted_rhythm="Normal Sinus Rhythm",
+                    is_abnormal=False,
+                    risk_score=12.0,
+                    confidence_pct=96.0,
+                    total_beats=12,
+                    normal_beats=12,
+                    abnormal_beats=0,
+                    heart_rate_bpm=72.0,
+                    doctor_approved=False,
+                )
+            )
+            await db.commit()
+
+        # Unapproved ECG hidden from patient; Doctor A approves -> Patient can list & export
+        assert (await ac.get("/ecg/my-reports", headers=pat_1_hdrs)).json() == []
+        assert (await ac.get(f"/ecg/my-reports/{ecg_id}", headers=pat_1_hdrs)).status_code == 403
+        assert (await ac.post(f"/ecg/uploads/{ecg_id}/approve", headers=doc_a_hdrs)).status_code == 200
+        assert len((await ac.get("/ecg/my-reports", headers=pat_1_hdrs)).json()) == 1
+        assert (await ac.get(f"/ecg/my-reports/{ecg_id}/export", headers=pat_1_hdrs)).status_code == 200
+
+        # Patient updates permitted personal info; role/patientId update blocked (403)
+        prof_ok = await ac.patch(
+            "/users/me",
+            json={"fullName": "Updated Patient Name", "phone": "+91-9876543210"},
+            headers=pat_1_hdrs,
+        )
+        assert prof_ok.status_code == 200
+        assert prof_ok.json()["fullName"] == "Updated Patient Name"
+        assert prof_ok.json()["phone"] == "+91-9876543210"
+
+        assert (
+            await ac.patch("/users/me", json={"patientId": "PT-HIJACK"}, headers=pat_1_hdrs)
+        ).status_code == 403

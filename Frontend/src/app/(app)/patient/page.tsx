@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api";
 import { AuthService, type UserProfile } from "@/services/auth.service";
+import { LabService, type LabRequestItem, type PatientEcgReportItem } from "@/services/lab.service";
 import { showToast } from "@/components/common/ToastNotification";
 import { getDashboardPathForRole, normalizeUserRole, ROLE_METADATA } from "@/lib/roleRouting";
 
@@ -33,6 +34,11 @@ export default function PatientPortalPage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [records, setRecords] = useState<PatientScreeningItem[]>([]);
+  const [labReports, setLabReports] = useState<LabRequestItem[]>([]);
+  const [ecgReports, setEcgReports] = useState<PatientEcgReportItem[]>([]);
+  const [fullNameDraft, setFullNameDraft] = useState("");
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [guardResults, setGuardResults] = useState<Record<string, { status: number; detail: string }>>({});
 
@@ -41,19 +47,71 @@ export default function PatientPortalPage() {
     try {
       const me = await AuthService.getCurrentUser();
       setUser(me);
+      setFullNameDraft(me?.fullName || "");
+      setPhoneDraft(me?.phone || "");
       if (normalizeUserRole(me?.role) !== "PATIENT") {
         setAuthorized(false);
         return;
       }
       setAuthorized(true);
-      const res = await apiClient.get<PatientScreeningItem[]>("/screenings", { params: { limit: 50, offset: 0 } });
-      setRecords(Array.isArray(res.data) ? res.data : []);
+      const [scRes, lrRes, ecgRes] = await Promise.allSettled([
+        apiClient.get<PatientScreeningItem[]>("/screenings", { params: { limit: 50, offset: 0 } }),
+        LabService.listPatientLabReports(),
+        LabService.listPatientEcgReports(),
+      ]);
+      if (scRes.status === "fulfilled") {
+        setRecords(Array.isArray(scRes.value.data) ? scRes.value.data : []);
+      }
+      if (lrRes.status === "fulfilled") {
+        setLabReports(lrRes.value);
+      }
+      if (ecgRes.status === "fulfilled") {
+        setEcgReports(ecgRes.value);
+      }
     } catch {
       setAuthorized(false);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const updated = await AuthService.updateProfile({
+        fullName: fullNameDraft.trim(),
+        phone: phoneDraft.trim() || null,
+      });
+      setUser(updated);
+      showToast({ title: "Profile Updated", message: "Personal information saved.", type: "success" });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Unable to update profile.";
+      showToast({ title: "Update Failed", message: msg, type: "warning" });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleDownloadEcgReport = async (analysisId: string) => {
+    try {
+      const res = await apiClient.get(`/ecg/my-reports/${encodeURIComponent(analysisId)}/export`, {
+        responseType: "blob",
+      });
+      const blob = new Blob([res.data], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${analysisId}_ecg_report.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast({ title: "Downloaded", message: "ECG report downloaded.", type: "success" });
+    } catch {
+      showToast({ title: "Download Failed", message: "Unable to download ECG report.", type: "warning" });
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -223,6 +281,83 @@ export default function PatientPortalPage() {
         <p className="text-[11px] text-[#5A7470] border-t border-[#DFEBE8] pt-3">
           Disclaimer: QureSight assists clinicians and does not replace professional medical advice or diagnosis.
         </p>
+      </div>
+
+      {/* Profile & Personal Information */}
+      <form onSubmit={handleSaveProfile} className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
+        <h2 className="text-sm font-bold text-[#082827]">My Profile &amp; Permitted Personal Details</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input
+            type="text"
+            value={fullNameDraft}
+            onChange={(e) => setFullNameDraft(e.target.value)}
+            placeholder="Full Name"
+            className="h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
+          />
+          <input
+            type="text"
+            value={phoneDraft}
+            onChange={(e) => setPhoneDraft(e.target.value)}
+            placeholder="Phone Number (optional)"
+            className="h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
+          />
+          <button
+            type="submit"
+            disabled={savingProfile}
+            className="h-10 px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {savingProfile ? "Saving..." : "Update Personal Info"}
+          </button>
+        </div>
+      </form>
+
+      {/* Doctor-Approved Lab & ECG Reports */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
+          <h2 className="text-sm font-bold text-[#082827]">My Laboratory Reports ({labReports.length})</h2>
+          {labReports.length === 0 ? (
+            <p className="text-xs text-[#5A7470]">No doctor-approved laboratory reports available yet.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {labReports.map((lr) => (
+                <div key={lr.id} className="p-3 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] text-xs space-y-1">
+                  <div className="font-bold text-[#082827]">{lr.testType}</div>
+                  <div className="font-mono text-[11px] text-[#5A7470]">
+                    {lr.id} · Approved {lr.reviewedAt ? new Date(lr.reviewedAt).toLocaleDateString() : ""}
+                  </div>
+                  {lr.doctorReviewNotes && <div className="text-[#082827]">Doctor Note: {lr.doctorReviewNotes}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
+          <h2 className="text-sm font-bold text-[#082827]">My ECG Reports ({ecgReports.length})</h2>
+          {ecgReports.length === 0 ? (
+            <p className="text-xs text-[#5A7470]">No doctor-approved ECG reports available yet.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {ecgReports.map((er) => (
+                <div key={er.id} className="p-3 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-bold text-[#082827]">{er.predictedRhythm} ({er.leadName})</div>
+                    <div className="font-mono text-[11px] text-[#5A7470]">
+                      HR {er.heartRateBpm.toFixed(0)} bpm · Risk {er.riskScore}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadEcgReport(er.id)}
+                    className="px-3 py-1.5 rounded-lg bg-violet-700 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Download
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Live Privacy Boundary Verification */}

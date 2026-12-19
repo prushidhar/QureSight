@@ -1,6 +1,19 @@
-from typing import Literal
+from typing import Any, Literal
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.core.security import normalize_role
+
+
+def _coerce_portal_role(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        return normalize_role(cleaned)
+    return value
 
 
 # =========================================================
@@ -12,7 +25,8 @@ class UserProfile(BaseModel):
     username: str
     email: EmailStr
     fullName: str | None = Field(default=None, serialization_alias="fullName")
-    role: str = Field(default="CLINICIAN", serialization_alias="role")
+    role: str = Field(default="PATIENT", serialization_alias="role")
+    roleName: str = Field(default="patient", serialization_alias="roleName")
     organizationId: str | None = Field(default="org-default", serialization_alias="organizationId")
     patientId: str | None = Field(default=None, serialization_alias="patientId")
     permissions: list[str] = Field(default_factory=list, serialization_alias="permissions")
@@ -20,6 +34,8 @@ class UserProfile(BaseModel):
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified")
     isActive: bool = Field(default=True, serialization_alias="isActive")
     profileImageUrl: str | None = Field(default=None, serialization_alias="profileImageUrl")
+    phone: str | None = Field(default=None, serialization_alias="phone")
+    preferredLanguage: str | None = Field(default="en", serialization_alias="preferredLanguage")
     createdAt: str | None = Field(default=None, serialization_alias="createdAt")
 
     model_config = ConfigDict(
@@ -105,8 +121,14 @@ class LoginRequest(BaseModel):
         alias="expected_role",
     )
 
+    @field_validator("expectedRole", mode="before")
+    @classmethod
+    def _normalize_expected_role(cls, v: Any) -> Any:
+        return _coerce_portal_role(v)
+
     model_config = ConfigDict(
         populate_by_name=True,
+        extra="allow",
     )
 
 
@@ -133,8 +155,14 @@ class GoogleLoginRequest(BaseModel):
         alias="expected_role",
     )
 
+    @field_validator("expectedRole", mode="before")
+    @classmethod
+    def _normalize_expected_role(cls, v: Any) -> Any:
+        return _coerce_portal_role(v)
+
     model_config = ConfigDict(
         populate_by_name=True,
+        extra="allow",
     )
 
 
@@ -146,8 +174,14 @@ class FirebaseLoginRequest(BaseModel):
         alias="expected_role",
     )
 
+    @field_validator("expectedRole", mode="before")
+    @classmethod
+    def _normalize_expected_role(cls, v: Any) -> Any:
+        return _coerce_portal_role(v)
+
     model_config = ConfigDict(
         populate_by_name=True,
+        extra="allow",
     )
 
 

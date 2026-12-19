@@ -8,9 +8,12 @@ from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import os
 from app.core.config import settings
+from app.core.rbac import get_permissions_for_role
 from app.core.security import (
     ROLE_CLINICIAN,
+    ROLE_PATIENT,
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
@@ -19,6 +22,7 @@ from app.core.security import (
     hash_password,
     hash_token,
     normalize_role,
+    role_external_name,
     verify_password,
 )
 from app.models.session import UserSession
@@ -79,16 +83,20 @@ class AuthService:
         norm_role = normalize_role(user.role)
         return UserProfile(
             id=user.id,
-            username=user.username or "clinician",
+            username=user.username or "patient",
             email=user.email,
             fullName=user.full_name,
             role=norm_role,
+            roleName=role_external_name(norm_role),
             organizationId=getattr(user, "organization_id", None) or "org-default",
             patientId=user.patient_id,
+            permissions=get_permissions_for_role(norm_role),
             authProvider=user.auth_provider or "LOCAL",
             emailVerified=bool(user.is_email_verified),
             isActive=bool(user.is_active),
             profileImageUrl=user.profile_image_url,
+            phone=getattr(user, "phone", None),
+            preferredLanguage=getattr(user, "preferred_language", None) or "en",
             createdAt=created_at_str,
         )
 
@@ -351,7 +359,7 @@ class AuthService:
             username=username,
             full_name=full_name,
             password_hash=hash_password(data.password),
-            role=ROLE_CLINICIAN,
+            role=ROLE_PATIENT,
             organization_id="org-default",
             auth_provider="LOCAL",
             is_active=True,
@@ -409,7 +417,7 @@ class AuthService:
             username=username,
             full_name=full_name,
             password_hash=hash_password(data.password),
-            role=ROLE_CLINICIAN,
+            role=ROLE_PATIENT,
             organization_id="org-default",
             auth_provider="LOCAL",
             is_active=True,
@@ -680,7 +688,7 @@ class AuthService:
                 username=username,
                 full_name=display_name or username,
                 password_hash=None,
-                role=ROLE_CLINICIAN,
+                role=ROLE_PATIENT,
                 organization_id="org-default",
                 auth_provider=auth_provider,
                 profile_image_url=picture,
@@ -722,7 +730,11 @@ class AuthService:
     @staticmethod
     async def verify_firebase_id_token(id_token_str: str) -> dict[str, Any]:
         """Cryptographically verifies a Firebase ID token against configured project ID."""
-        project_id = (settings.FIREBASE_PROJECT_ID or "").strip()
+        project_id = (
+            settings.FIREBASE_PROJECT_ID
+            or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID")
+            or ""
+        ).strip()
         if not project_id:
             raise ValueError(
                 "Firebase authentication is not configured on the backend (FIREBASE_PROJECT_ID is missing)."

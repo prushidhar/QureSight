@@ -35,6 +35,7 @@ from app.models.user import User
 from app.schemas.dataset import (
     DatasetListResponse,
     DatasetResponse,
+    DatasetUpdate,
 )
 from app.services.audit_service import AuditService
 from app.services.dataset_service import DatasetService
@@ -327,6 +328,71 @@ async def upload_dataset(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to save uploaded dataset.",
         ) from exc
+
+
+@router.patch("/{dataset_id}", response_model=DatasetResponse)
+async def update_dataset_metadata(
+    payload: DatasetUpdate,
+    request: Request,
+    response: Response,
+    dataset_id: int = ApiPath(..., ge=1, le=2_000_000_000),
+    current_user: User = Depends(require_clinical_staff),
+    db: AsyncSession = Depends(get_db),
+):
+    """Allows assigned clinical staff / owning lab technician to update permitted dataset metadata."""
+    rl_headers = await enforce_user_rate_limit(
+        request,
+        current_user,
+        bucket_name="datasets_write",
+        limit=settings.RATE_LIMIT_PATIENT_RW_PER_MIN,
+    )
+    for k, v in rl_headers.items():
+        response.headers[k] = v
+
+    dataset = await DatasetService.get_dataset_by_id(db=db, dataset_id=dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dataset not found")
+
+    assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+    if not _can_access_dataset(dataset, current_user.id, assigned_ids):
+        await AuditService.record_standalone(
+            action="DATASET_UPDATE",
+            resource_type="dataset",
+            resource_id=str(dataset_id),
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=current_user.id,
+            actor_role=normalize_role(current_user.role),
+            request_id=get_request_id(),
+            detail_code="ownership_denied",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: you are not authorized to update this dataset.",
+        )
+
+    if payload.name is not None:
+        dataset.name = payload.name.strip()
+    if payload.description is not None:
+        dataset.description = payload.description.strip() or None
+    if payload.patient_id is not None:
+        dataset.patient_id = payload.patient_id.strip() or None
+
+    db.add(dataset)
+    AuditService.record_in_transaction(
+        db,
+        action="DATASET_UPDATE",
+        resource_type="dataset",
+        resource_id=str(dataset_id),
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+    )
+    await db.commit()
+    await db.refresh(dataset)
+    return dataset
 
 
 @router.delete("/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)

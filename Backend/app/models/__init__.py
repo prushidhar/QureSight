@@ -8,6 +8,8 @@ from app.models.ecg_analysis import EcgAnalysisRecord
 from app.models.audit_log import AuditLog
 from app.models.patient_assignment import PatientAssignment
 from app.models.rate_limit import RateLimitEntry
+from app.models.lab_request import LabRequest
+from app.models.system_setting import SystemSetting
 
 __all__ = [
     "User",
@@ -20,4 +22,6 @@ __all__ = [
     "AuditLog",
     "PatientAssignment",
     "RateLimitEntry",
+    "LabRequest",
+    "SystemSetting",
 ]
