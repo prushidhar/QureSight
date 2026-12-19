@@ -58,9 +58,12 @@ function shouldSkipElement(el: Element | null): boolean {
   return false;
 }
 
+const HAS_INDIC_SCRIPT = /[\u0C00-\u0C7F\u0900-\u097F]/;
+
 function isNonTranslatableText(raw: string): boolean {
   const s = raw.trim();
   if (s.length < 2 || s.length > 350) return true;
+  if (HAS_INDIC_SCRIPT.test(s)) return true;
   if (/^[0-9.,:%+\-\/()[\]<>{}•·°±=~|#@*&\s]+$/.test(s)) return true;
   if (/^(ms|mmHg|mg\/dL|g\/dL|IU\/L|U\/L|kU\/L|μm|μm²|Hz|dB|yrs|yr|idx|cnt|bin|sg|std|scale|ratio)$/i.test(s)) {
     return true;
@@ -158,13 +161,15 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
             record = { original: currentText, lastSet: currentText };
             metaMap.set(node, record);
           } else if (currentText !== record.lastSet && currentText !== record.original) {
-            // React updated the dynamic text content on this node
-            record.original = currentText;
+            // React updated the dynamic text content on this node; never poison original English with Indic script
+            if (!HAS_INDIC_SCRIPT.test(currentText)) {
+              record.original = currentText;
+            }
             record.lastSet = currentText;
           }
 
           if (targetLang === "en") {
-            if (currentText !== record.original) {
+            if (!HAS_INDIC_SCRIPT.test(record.original) && currentText !== record.original) {
               node.nodeValue = record.original;
               record.lastSet = record.original;
             }

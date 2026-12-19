@@ -379,7 +379,7 @@ async function main() {
       await sleep(1400);
 
       await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-te"]')?.click()`);
-      await sleep(450);
+      await sleep(1200);
       const teState = await cdp.eval(`(() => {
         const mainText = document.querySelector('main, #main-content')?.innerText || document.body.innerText || '';
         return {
@@ -393,7 +393,7 @@ async function main() {
       })()`);
 
       await cdp.eval(`document.querySelector('[data-testid="lang-switch-compact-hi"]')?.click()`);
-      await sleep(450);
+      await sleep(1600);
       let expandedOk = !expandAudit;
       if (expandAudit) {
         await cdp.eval(`(() => {

@@ -1,5 +1,5 @@
 {
-  "timestampUtc": "2026-12-19T21:21:11.088Z",
+  "timestampUtc": "2026-12-19T21:35:45.824Z",
   "browser": "chrome.exe",
   "viewport": "360x800",
   "routes": [
@@ -267,9 +267,9 @@
   "r2LiveCheck": {
     "forbiddenStaleFound": [],
     "classicalRendered": true,
-    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: Malignant Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 10.66 ms",
+    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: Malignant Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 15.62 ms",
     "quantumRendered": true,
-    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 129.94 ms",
+    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 127.85 ms",
     "passed": true
   },
   "r5ResearchRoutesI18n": {
