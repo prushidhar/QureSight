@@ -359,3 +359,39 @@ async def test_end_to_end_lab_doctor_patient_approval_and_isolation_workflow():
         assert (
             await ac.patch("/users/me", json={"patientId": "PT-HIJACK"}, headers=pat_1_hdrs)
         ).status_code == 403
+
+
+@pytest.mark.anyio
+async def test_bootstrap_admin_from_env_and_firebase_verified_only(monkeypatch):
+    await db_core.ensure_db_initialized()
+    admin_email = f"boot-admin-{uuid.uuid4().hex[:6]}@quresight.org"
+    admin_pwd = "SecureAdmin!2026"
+
+    # Unverified Firebase email_verified=False must NEVER become ADMIN even if email matches env
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", admin_email)
+    async with db_core.AsyncSessionLocal() as db:
+        ext_unverified = await AuthService._upsert_external_user_and_session(
+            db=db,
+            email=admin_email,
+            name="Boot Candidate",
+            picture=None,
+            auth_provider="FIREBASE",
+            email_verified=True,
+            provider_verified_email=False,
+        )
+        assert ext_unverified.user.role == "PATIENT"
+
+    # Startup bootstrap with BOOTSTRAP_ADMIN_EMAIL + BOOTSTRAP_ADMIN_PASSWORD promotes to ADMIN
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", admin_pwd)
+    async with db_core.AsyncSessionLocal() as db:
+        await AuthService.ensure_bootstrap_admin(db)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        res = await ac.post(
+            "/auth/login",
+            json={"email": admin_email, "password": admin_pwd, "expectedRole": "ADMIN"},
+        )
+        assert res.status_code == 200
+        assert res.json()["user"]["role"] == "ADMIN"
+

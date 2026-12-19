@@ -12,6 +12,7 @@ import os
 from app.core.config import settings
 from app.core.rbac import get_permissions_for_role
 from app.core.security import (
+    ROLE_ADMIN,
     ROLE_CLINICIAN,
     ROLE_PATIENT,
     create_access_token,
@@ -660,6 +661,60 @@ class AuthService:
         )
 
     # =========================================================
+    # TRUSTED SERVER-ENV ADMIN BOOTSTRAP
+    # =========================================================
+
+    @staticmethod
+    async def ensure_bootstrap_admin(db: AsyncSession) -> None:
+        """Creates or promotes env-configured bootstrap admin accounts on startup."""
+        admin_emails = sorted(settings.bootstrap_admin_emails())
+        if not admin_emails:
+            return
+
+        bootstrap_password = (
+            os.getenv("BOOTSTRAP_ADMIN_PASSWORD") or settings.BOOTSTRAP_ADMIN_PASSWORD or ""
+        ).strip()
+        bootstrap_name = (
+            os.getenv("BOOTSTRAP_ADMIN_NAME") or settings.BOOTSTRAP_ADMIN_NAME or "System Administrator"
+        ).strip()
+
+        for idx, clean_email in enumerate(admin_emails):
+            user = await AuthService.get_user_by_email(db, clean_email)
+            if user is not None:
+                changed = False
+                if normalize_role(user.role) != ROLE_ADMIN:
+                    user.role = ROLE_ADMIN
+                    changed = True
+                if not user.is_active:
+                    user.is_active = True
+                    changed = True
+                if not user.is_email_verified:
+                    user.is_email_verified = True
+                    changed = True
+                if idx == 0 and len(bootstrap_password) >= 8:
+                    user.password_hash = hash_password(bootstrap_password)
+                    changed = True
+                if changed:
+                    await db.commit()
+                    logger.info("[BOOTSTRAP] Promoted configured admin account id=%s", user.id)
+            elif idx == 0 and len(bootstrap_password) >= 8:
+                base_username = clean_email.split("@")[0].replace(".", "_").replace("-", "_")
+                admin_user = User(
+                    email=clean_email,
+                    username=f"{base_username}_admin",
+                    full_name=bootstrap_name,
+                    password_hash=hash_password(bootstrap_password),
+                    role=ROLE_ADMIN,
+                    organization_id="org-default",
+                    auth_provider="LOCAL",
+                    is_active=True,
+                    is_email_verified=True,
+                )
+                db.add(admin_user)
+                await db.commit()
+                logger.info("[BOOTSTRAP] Created configured admin account for %s", clean_email)
+
+    # =========================================================
     # FIREBASE & GOOGLE OAUTH LOGIN WITH PERSISTENT 7-DAY SESSION
     # =========================================================
 
@@ -671,6 +726,7 @@ class AuthService:
         picture: str | None,
         auth_provider: str,
         email_verified: bool = True,
+        provider_verified_email: bool = False,
         user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> AuthResponse:
@@ -678,6 +734,9 @@ class AuthService:
         clean_email = email.lower().strip()
         user = await AuthService.get_user_by_email(db, clean_email)
         is_new_user = False
+        is_trusted_bootstrap_admin = (
+            bool(provider_verified_email) and clean_email in settings.bootstrap_admin_emails()
+        )
 
         if not user:
             is_new_user = True
@@ -688,7 +747,7 @@ class AuthService:
                 username=username,
                 full_name=display_name or username,
                 password_hash=None,
-                role=ROLE_PATIENT,
+                role=ROLE_ADMIN if is_trusted_bootstrap_admin else ROLE_PATIENT,
                 organization_id="org-default",
                 auth_provider=auth_provider,
                 profile_image_url=picture,
@@ -701,6 +760,8 @@ class AuthService:
         else:
             if not user.is_active:
                 raise ValueError("This account has been disabled. Please contact support.")
+            if is_trusted_bootstrap_admin and normalize_role(user.role) != ROLE_ADMIN:
+                user.role = ROLE_ADMIN
             if email_verified and not user.is_email_verified:
                 user.is_email_verified = True
             if picture and not user.profile_image_url:
@@ -775,6 +836,7 @@ class AuthService:
 
         resolved_name = id_info.get("name") or full_name
         picture = id_info.get("picture")
+        provider_verified_email = id_info.get("email_verified") is True
         # Email/password Firebase accounts can proceed immediately; Google accounts are pre-verified.
         email_verified = bool(id_info.get("email_verified", True)) or sign_in_provider == "password"
 
@@ -785,6 +847,7 @@ class AuthService:
             picture=picture,
             auth_provider=auth_provider,
             email_verified=email_verified,
+            provider_verified_email=provider_verified_email,
             user_agent=user_agent,
             ip_address=ip_address,
         )
@@ -819,6 +882,7 @@ class AuthService:
                 picture=id_info.get("picture"),
                 auth_provider="GOOGLE",
                 email_verified=bool(id_info.get("email_verified", True)),
+                provider_verified_email=id_info.get("email_verified") is True,
                 user_agent=user_agent,
                 ip_address=ip_address,
             )

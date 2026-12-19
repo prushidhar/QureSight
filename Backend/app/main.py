@@ -20,9 +20,10 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import AsyncSessionLocal, init_db
 from app.core.perf import perf_monitor
 from app.core.request_context import get_request_id, set_request_id
+from app.services.auth_service import AuthService
 from app.api.routes.auth import router as auth_router
 from app.api.routes.user import router as user_router
 from app.api.routes.datasets import router as datasets_router
@@ -93,6 +94,8 @@ async def lifespan(app: FastAPI):
     settings.validate_production_safety()
     # Initialize all database tables on startup
     await init_db()
+    async with AsyncSessionLocal() as db:
+        await AuthService.ensure_bootstrap_admin(db)
     print("[QureSight Backend] Database Initialized & Connected.")
     app.state.warmup_summary = None
     env_name = (settings.APP_ENV or "").strip().lower()

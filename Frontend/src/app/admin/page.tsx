@@ -230,17 +230,34 @@ export default function AdminOnlyPage() {
     }
     setLoggingIn(true);
     try {
-      const response = isFirebaseConfigured()
-        ? await AuthService.firebaseLogin({
-            email: loginEmail.trim(),
-            password: loginPassword,
-            expectedRole: "ADMIN",
-          })
-        : await AuthService.login({
+      let response;
+      if (isFirebaseConfigured()) {
+        try {
+          response = await AuthService.firebaseLogin({
             email: loginEmail.trim(),
             password: loginPassword,
             expectedRole: "ADMIN",
           });
+        } catch (firebaseErr) {
+          const fbMsg = firebaseErr instanceof Error ? firebaseErr.message : "";
+          const isRoleOrPolicyRejection =
+            fbMsg.startsWith("Access denied") || fbMsg.toLowerCase().includes("disabled");
+          if (isRoleOrPolicyRejection) {
+            throw firebaseErr;
+          }
+          response = await AuthService.login({
+            email: loginEmail.trim(),
+            password: loginPassword,
+            expectedRole: "ADMIN",
+          });
+        }
+      } else {
+        response = await AuthService.login({
+          email: loginEmail.trim(),
+          password: loginPassword,
+          expectedRole: "ADMIN",
+        });
+      }
       setCurrentUser(response.user);
       setLoginPassword("");
       setAuthState("authorized");
