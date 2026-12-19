@@ -23,6 +23,8 @@ import {
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
+import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
+import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -677,6 +679,22 @@ export default function LiverILPDStudioPage() {
           )}
         </div>
       </div>
+
+      {telemetry && (
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <StudioDiagnosticInsights
+            {...buildStudioInsightsProps({
+              moduleKey: "liver-ilpd",
+              patientName,
+              patientId,
+              patientAge: ageInput || values.Age,
+              patientGender: values.Gender === 1 ? "Male" : "Female",
+              values,
+              telemetry,
+            })}
+          />
+        </motion.div>
+      )}
 
       <BiomarkerUploadModal
         isOpen={isUploadModalOpen}

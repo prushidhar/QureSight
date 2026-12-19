@@ -25,6 +25,10 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
+import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
+import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
+import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import type { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
   validatePatientDemographics,
@@ -45,8 +49,26 @@ export default function CardiomegalyStudioPage() {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const [features, setFeatures] = useState<number[]>([0.48, 0.35, -0.12, 0.55, 0.28, 0.41]);
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState<boolean>(false);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [telemetry, setTelemetry] = useState<any>(null);
+
+  const handleApplyExtractedData = (extractedValues: Record<string, number>, metadata: PatientMetadata) => {
+    const nextCtr = extractedValues.measured_ctr ?? extractedValues.ctr;
+    if (typeof nextCtr === "number" && Number.isFinite(nextCtr)) {
+      setCtr(Number(Math.min(0.85, Math.max(0.25, nextCtr)).toFixed(2)));
+    }
+    const rawMetaAge = metadata.patientAge !== undefined ? Number(metadata.patientAge) : undefined;
+    const nextAge = extractedValues.patient_age ?? (rawMetaAge !== undefined && Number.isFinite(rawMetaAge) ? rawMetaAge : undefined);
+    if (typeof nextAge === "number" && Number.isFinite(nextAge)) {
+      setPatientAge(nextAge);
+      setAgeInput(String(nextAge));
+    }
+    if (metadata.patientName) setPatientName(metadata.patientName);
+    if (metadata.patientId) setPatientId(metadata.patientId);
+    if (metadata.patientGender) setPatientGender(metadata.patientGender);
+    setValidationBanner(null);
+  };
 
   const handleCxrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -255,7 +277,7 @@ export default function CardiomegalyStudioPage() {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -263,6 +285,13 @@ export default function CardiomegalyStudioPage() {
               onChange={handleCxrFileChange}
               className="hidden"
             />
+            <button
+              type="button"
+              onClick={() => setIsUploadModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl border border-[#DFEBE8] bg-white text-[#082827] hover:bg-[#F2F7F6] font-semibold text-xs transition-all shadow-2xs hover:border-[#006766]/40 cursor-pointer"
+            >
+              <UploadCloud size={14} className="text-[#006766]" /> Upload CXR Report
+            </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -562,10 +591,10 @@ export default function CardiomegalyStudioPage() {
                   6-Qubit Pauli-Z Expectation Values
                 </span>
                 <div className="grid grid-cols-3 gap-2">
-                  {telemetry.quantum_observables.map((zVal: number, i: number) => (
+                  {(telemetry.quantum_observables ?? []).map((zVal: number, i: number) => (
                     <div key={i} className="p-2 rounded-lg bg-muted/40 border border-border/30 text-center">
                       <span className="text-[10px] font-mono text-muted-foreground block">⟨Z{i}⟩</span>
-                      <span className="text-xs font-mono font-medium text-foreground">{zVal.toFixed(3)}</span>
+                      <span className="text-xs font-mono font-medium text-foreground">{Number(zVal).toFixed(3)}</span>
                     </div>
                   ))}
                 </div>
@@ -584,6 +613,30 @@ export default function CardiomegalyStudioPage() {
           )}
         </div>
       </div>
+
+      {telemetry && (
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <StudioDiagnosticInsights
+            {...buildStudioInsightsProps({
+              moduleKey: "cardiomegaly-cxr",
+              patientName,
+              patientId,
+              patientAge: ageInput || patientAge,
+              patientGender,
+              values: { measured_ctr: ctr, patient_age: Number(ageInput || patientAge) },
+              telemetry,
+            })}
+          />
+        </motion.div>
+      )}
+
+      <BiomarkerUploadModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        onApplyData={handleApplyExtractedData}
+        schemaType="cardiomegaly-cxr"
+        diseaseTitle="Cardiomegaly Chest Radiography"
+      />
     </div>
   );
 }

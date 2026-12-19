@@ -23,8 +23,36 @@ import {
   PatientMetadata,
 } from "@/lib/medicalReportParser";
 import { validateExtractedFields } from "@/lib/uploadValidator";
-import { validateClinicalInputs } from "@/lib/clinicalValidation";
+import { validateClinicalInputs, type ClinicalModuleKey } from "@/lib/clinicalValidation";
 import { playSound } from "@/lib/sound";
+
+function resolveModuleKey(schemaType: string): ClinicalModuleKey | null {
+  switch (schemaType) {
+    case "breast-cancer":
+      return "breast-cancer";
+    case "chronic-kidney":
+    case "kidney":
+      return "chronic-kidney";
+    case "heart-tabular":
+    case "cardiovascular":
+      return "heart-tabular";
+    case "hepatitis-c":
+    case "hcv":
+      return "hepatitis-c";
+    case "liver-ilpd":
+    case "liver":
+      return "liver-ilpd";
+    case "neurological":
+    case "neuro":
+    case "brain":
+      return "neurological";
+    case "cardiomegaly-cxr":
+    case "cardiomegaly":
+      return "cardiomegaly-cxr";
+    default:
+      return null;
+  }
+}
 
 interface BiomarkerUploadModalProps {
   isOpen: boolean;
@@ -89,6 +117,7 @@ export default function BiomarkerUploadModal({
       for (const m of nonDefaultMatches) {
         extractedOnly[m.key] = result.extractedFields[m.key];
       }
+      const moduleKey = resolveModuleKey(schemaType);
       if (schemaType === "breast-cancer" || schemaType === "chronic-kidney") {
         const rangeCheck = validateExtractedFields(
           extractedOnly,
@@ -98,6 +127,14 @@ export default function BiomarkerUploadModal({
           setErrorMessage(
             `${rangeCheck.message}${rangeCheck.details ? " " + rangeCheck.details : ""}`
           );
+          setIsProcessing(false);
+          playSound("error");
+          return;
+        }
+      } else if (moduleKey) {
+        const rangeCheck = validateClinicalInputs(moduleKey, extractedOnly, { requireAll: false });
+        if (!rangeCheck.valid) {
+          setErrorMessage(rangeCheck.message || "Extracted values fall outside valid physiological bounds.");
           setIsProcessing(false);
           playSound("error");
           return;
@@ -143,12 +180,9 @@ export default function BiomarkerUploadModal({
 
   const handleApply = () => {
     if (!parseResult) return;
-    if (schemaType === "breast-cancer" || schemaType === "chronic-kidney") {
-      const check = validateClinicalInputs(
-        schemaType === "chronic-kidney" ? "chronic-kidney" : "breast-cancer",
-        editableValues,
-        { requireAll: false }
-      );
+    const moduleKey = resolveModuleKey(schemaType);
+    if (moduleKey) {
+      const check = validateClinicalInputs(moduleKey, editableValues, { requireAll: false });
       if (!check.valid) {
         setErrorMessage(check.message);
         playSound("error");

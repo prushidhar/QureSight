@@ -24,6 +24,8 @@ import {
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
+import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
+import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -729,6 +731,24 @@ export default function ChronicKidneyStudioPage() {
           )}
         </div>
       </div>
+
+      {telemetry && (
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <StudioDiagnosticInsights
+            {...buildStudioInsightsProps({
+              moduleKey: "chronic-kidney",
+              patientName,
+              patientId,
+              patientAge: rawInputs.age || values.age,
+              patientGender: "Unspecified",
+              values,
+              telemetry,
+            })}
+            showDualCards={false}
+            showPdfButton={false}
+          />
+        </motion.div>
+      )}
 
       <BiomarkerUploadModal
         isOpen={isUploadModalOpen}

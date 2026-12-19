@@ -1579,7 +1579,7 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
 export function downloadOnePageClinicianReport(payload: OnePageClinicianReportPayload): void {
   const doc = generateOnePageClinicianReport(payload);
   const safeId = (payload.patient.patientId || "Patient").replace(/[^a-zA-Z0-9_-]/g, "_");
-  const safeMod = payload.moduleTitle.toLowerCase().includes("kidney") ? "CKD" : "BreastCancer";
+  const safeMod = payload.moduleTitle.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 32) || "Clinical";
   triggerPdfDownload(doc, `QureSight_1Page_ClinicianReport_${safeMod}_${safeId}.pdf`);
 }
 

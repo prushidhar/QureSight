@@ -636,6 +636,27 @@ export const NEUROLOGICAL_CANONICAL_SCHEMA: BiomarkerFieldConfig[] = [
   },
 ];
 
+export const CARDIOMEGALY_CXR_CANONICAL_SCHEMA: BiomarkerFieldConfig[] = [
+  {
+    key: "measured_ctr",
+    label: "Cardiothoracic Ratio (CTR)",
+    unit: "ratio",
+    min: 0.25,
+    max: 0.85,
+    defaultValue: 0.52,
+    aliases: ["measured_ctr", "ctr", "cardiothoracic ratio", "cardiac ratio", "ct ratio"],
+  },
+  {
+    key: "patient_age",
+    label: "Patient Age (Years)",
+    unit: "yrs",
+    min: 1.0,
+    max: 110.0,
+    defaultValue: 62.0,
+    aliases: ["age", "patient_age", "patient age", "yrs", "years old"],
+  },
+];
+
 export function getSchemaByType(schemaType: string = "breast-cancer"): BiomarkerFieldConfig[] {
   switch (schemaType) {
     case "heart-tabular":
@@ -654,6 +675,9 @@ export function getSchemaByType(schemaType: string = "breast-cancer"): Biomarker
     case "neuro":
     case "brain":
       return NEUROLOGICAL_CANONICAL_SCHEMA;
+    case "cardiomegaly-cxr":
+    case "cardiomegaly":
+      return CARDIOMEGALY_CXR_CANONICAL_SCHEMA;
     case "breast-cancer":
     default:
       return BREAST_CANCER_CANONICAL_SCHEMA;
@@ -1179,7 +1203,8 @@ export function parseUnstructuredMedicalText(rawText: string, fileName: string =
     for (const config of schema) {
       if (config.key in extracted) continue;
       for (const alias of config.aliases) {
-        const regex = new RegExp(`(?:${alias})[\\s\\:\\=\\-\\(]+\\s*([0-9]+\\.?[0-9]*)`, "i");
+        const escapedAlias = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex = new RegExp(`(?:${escapedAlias})(?:\\s*\\([^)]{1,24}\\))?[\\s\\:\\=\\-\\(\\)\\[\\]]+\\s*([0-9]+\\.?[0-9]*)`, "i");
         const found = trimmed.match(regex);
         if (found && found[1]) {
           const num = parseFloat(found[1]);

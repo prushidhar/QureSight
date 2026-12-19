@@ -1,29 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BREAST_CANCER_CANONICAL_SCHEMA, parseUnstructuredMedicalText, getSchemaByType } from "@/lib/medicalReportParser";
+import { BREAST_CANCER_CANONICAL_SCHEMA, parseCsvReport, parseUnstructuredMedicalText, getSchemaByType } from "@/lib/medicalReportParser";
 import zlib from "zlib";
 
+function extractTextMatches(segment: string): string {
+  const matches = segment.match(/\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g);
+  if (!matches) return "";
+  return matches
+    .map((token) =>
+      token.slice(1, -1).replace(/\\([nrt()\\])/g, (_, ch: string) => {
+        if (ch === "n") return "\n";
+        if (ch === "r") return "\r";
+        if (ch === "t") return " ";
+        return ch;
+      })
+    )
+    .join(" ");
+}
+
 function extractTextFromPdfBuffer(buffer: Buffer): string {
-  let extractedText = "";
+  const chunks: string[] = [];
   const str = buffer.toString("latin1");
   const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
   let match;
   while ((match = streamRegex.exec(str)) !== null) {
     const streamData = Buffer.from(match[1], "latin1");
+    let decoded = "";
     try {
-      const decompressed = zlib.inflateSync(streamData).toString("latin1");
-      const textMatches = decompressed.match(/\(([^)]+)\)/g);
-      if (textMatches) {
-        extractedText += "\n" + textMatches.map((s) => s.slice(1, -1)).join("");
-      }
-    } catch (e) {
-      // not compressed or raw
-      const rawMatches = match[1].match(/\(([^)]+)\)/g);
-      if (rawMatches) {
-        extractedText += "\n" + rawMatches.map((s) => s.slice(1, -1)).join("");
-      }
+      decoded = zlib.inflateSync(streamData).toString("latin1");
+    } catch {
+      decoded = match[1];
+    }
+    const lineText = extractTextMatches(decoded);
+    if (lineText.trim()) {
+      chunks.push(lineText);
     }
   }
-  return extractedText || buffer.toString("utf8");
+  const combined = chunks.join("\n").trim();
+  if (combined.length > 0) return combined;
+  const fallbackParens = extractTextMatches(str);
+  return fallbackParens.trim() || buffer.toString("utf8");
 }
 
 export async function POST(req: NextRequest) {
@@ -43,8 +58,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. First-pass rule & regex alias parsing
-    const firstPassResult = parseUnstructuredMedicalText(rawText, fileName, schemaType);
+    // 1. First-pass rule & regex alias parsing (or CSV table parsing when CSV is provided)
+    const isCsvLike =
+      fileName.toLowerCase().endsWith(".csv") ||
+      (rawText.includes(",") && rawText.split(/\r?\n/).filter((l: string) => l.trim()).length >= 2 && !rawText.includes(":"));
+    const firstPassResult = isCsvLike
+      ? parseCsvReport(rawText, fileName, schemaType)
+      : parseUnstructuredMedicalText(rawText, fileName, schemaType);
 
     // 2. Check if GEMINI_API_KEY is present for deep semantic resolution of unmapped items
     const apiKey = process.env.GEMINI_API_KEY;

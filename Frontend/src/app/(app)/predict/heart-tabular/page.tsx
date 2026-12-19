@@ -23,6 +23,8 @@ import {
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
+import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
+import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -191,10 +193,10 @@ export default function HeartTabularStudioPage() {
             disease: "Cardiovascular Vitals (CAD)",
             cohort: "UCI Cleveland Clinic Cohort (303 Cases)",
             quantumPrediction: isCAD ? "Coronary Artery Disease Risk" : "Normal Hemodynamic Baseline",
-            quantumRiskScore: Number(((data.telemetry.heart_disease_probability ?? 0.3) * 100).toFixed(1)),
+            quantumRiskScore: Number(((data.telemetry.calibrated_cad_probability ?? data.telemetry.heart_disease_probability ?? 0.3) * 100).toFixed(1)),
             quantumConfidence,
             classicalPrediction: isCAD ? "Coronary Artery Disease Risk" : "Normal Hemodynamic Baseline",
-            classicalRiskScore: Number(((data.telemetry.classical_probability ?? 0.28) * 100).toFixed(1)),
+            classicalRiskScore: Number(((data.telemetry.classical_results?.probability ?? data.telemetry.classical_probability ?? 0.28) * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isCAD ? "High" : "Low",
             topDriver: topDriverName,
@@ -589,7 +591,7 @@ export default function HeartTabularStudioPage() {
                     <h4 className="font-medium text-sm">{telemetry.prediction_label}</h4>
                   </div>
                   <span className="text-xs font-mono font-bold">
-                    {(telemetry.calibrated_cad_probability * 100).toFixed(1)}% CAD Prob
+                    {(Number(telemetry.calibrated_cad_probability ?? telemetry.heart_disease_probability ?? 0) * 100).toFixed(1)}% CAD Prob
                   </span>
                 </div>
                 <p className="text-xs opacity-90 leading-relaxed">
@@ -650,6 +652,22 @@ export default function HeartTabularStudioPage() {
           )}
         </div>
       </div>
+
+      {telemetry && (
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+          <StudioDiagnosticInsights
+            {...buildStudioInsightsProps({
+              moduleKey: "heart-tabular",
+              patientName,
+              patientId,
+              patientAge: ageInput || values.age,
+              patientGender: values.sex === 1 ? "Male" : "Female",
+              values,
+              telemetry,
+            })}
+          />
+        </motion.div>
+      )}
 
       <BiomarkerUploadModal
         isOpen={isUploadModalOpen}
