@@ -14,11 +14,12 @@ router = APIRouter(
 
 
 class UpdateProfileRequest(BaseModel):
-    fullName: str | None = Field(default=None, alias="fullName")
-    profileImageUrl: str | None = Field(default=None, alias="profileImageUrl")
+    fullName: str | None = Field(default=None, alias="fullName", max_length=100)
+    profileImageUrl: str | None = Field(default=None, alias="profileImageUrl", max_length=500)
 
     model_config = {
         "populate_by_name": True,
+        "extra": "forbid",
     }
 
 

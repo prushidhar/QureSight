@@ -88,6 +88,13 @@ Exact routes will firm up as the pipeline gets built (track this in `Plan/`), bu
 - `POST /predict` — single-record inference with explainability output
 - `GET /quantum/backends` — available quantum backends (simulators + connected real hardware) and their current status
 
+## R3 & R4 API Surface
+
+- **ECG Signal Module (`/ecg`):** `GET /ecg/status`, `GET /ecg/records`, `GET /ecg/records/{record_id}` (returns `503` if uncached/offline), `POST /ecg/analyze` (real MIT-BIH record or validated 1D `signal_mv`), `GET /ecg/uploads`, `GET /ecg/uploads/{id}`, `GET /ecg/uploads/{id}/export`, `DELETE /ecg/uploads/{id}`.
+- **Ownership-Scoped Screenings & Reports (`/screenings`):** `GET /screenings` (`user_id == current_user.id` unless `ADMIN` with `scope=org`), `GET /screenings/export`, `GET /screenings/{id}/report` (embeds `ecg_context` if present, `None` otherwise), `POST /screenings`, `POST /screenings/batch`, `PATCH /screenings/{id}`, `DELETE /screenings/{id}`.
+- **Administration & Audit (`/admin`, `ADMIN`-only):** `GET /admin/users`, `PATCH /admin/users/{target_user_id}/role`, `GET /admin/audit-logs`.
+- **Reproducible MIT-BIH Evaluation:** Run `cd Backend; .\.venv\Scripts\python.exe scripts/train_ecg_mitdb.py` (`random_seed = 42`, 16 train / 8 disjoint held-out test records, measured held-out accuracy `97.09%`, macro-F1 `0.9223`).
+
 ## Testing
 
 `pytest`, with particular attention to quantum-specific cases that a generic "did it run" test won't catch:

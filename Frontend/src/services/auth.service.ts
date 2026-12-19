@@ -23,6 +23,8 @@ export interface UserProfile {
   email: string;
   fullName?: string | null;
   role: string;
+  organizationId?: string | null;
+  permissions?: string[];
   authProvider: 'LOCAL' | 'GOOGLE' | 'FIREBASE';
   emailVerified: boolean;
   profileImageUrl: string | null;

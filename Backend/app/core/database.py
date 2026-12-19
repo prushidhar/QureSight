@@ -2,6 +2,7 @@ import asyncio
 import os
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -107,32 +108,60 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
+async def _ensure_rbac_schema_columns(conn) -> None:
+    """Safely adds RBAC/ownership columns to pre-existing SQLite/Postgres tables."""
+    column_migrations = [
+        ("users", "organization_id", "VARCHAR(64) DEFAULT 'org-default'"),
+        ("screenings", "organization_id", "VARCHAR(64) DEFAULT 'org-default'"),
+        ("datasets", "user_id", "INTEGER"),
+        ("datasets", "organization_id", "VARCHAR(64) DEFAULT 'org-default'"),
+        ("datasets", "is_public", "BOOLEAN NOT NULL DEFAULT 0"),
+    ]
+    dialect = conn.dialect.name
+    for table_name, col_name, col_def in column_migrations:
+        if dialect == "sqlite":
+            res = await conn.execute(text(f"PRAGMA table_info({table_name})"))
+            existing = {row[1] for row in res.fetchall()}
+            if col_name not in existing:
+                await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+        else:
+            pg_def = col_def.replace("BOOLEAN NOT NULL DEFAULT 0", "BOOLEAN NOT NULL DEFAULT FALSE")
+            await conn.execute(
+                text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {pg_def}")
+            )
+
+
 async def init_db() -> None:
     """
     Initialize all database tables automatically on startup.
     Ensures both primary and fallback databases are always migrated and operational.
     """
     global engine, AsyncSessionLocal
-    import app.models  # Registers User, UserSession, VerificationToken, Screening, Notification
+    import app.models  # Registers User, UserSession, VerificationToken, Screening, Notification, EcgAnalysisRecord, AuditLog
 
-    # 1. Always ensure local fallback database schema is fully populated first
+    # 1. If operating on a local/custom SQLite URL as primary, create/migrate tables directly on `engine`
+    if ACTIVE_DB_URL.startswith("sqlite"):
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await _ensure_rbac_schema_columns(conn)
+        print("[QureSight Database] Operating on local SQLite engine (schema ready).")
+        return
+
+    # 2. Ensure fallback SQLite schema is populated for PostgreSQL failover
     try:
         async with fallback_engine.begin() as fconn:
             await fconn.run_sync(Base.metadata.create_all)
-        print("[QureSight Database] Local SQLite database verified and schema ready.")
+            await _ensure_rbac_schema_columns(fconn)
+        print("[QureSight Database] Fallback SQLite database verified and schema ready.")
     except Exception as e:
         print(f"[QureSight Database] Local schema init note: {e}")
-
-    # 2. If using local SQLite as primary, we're all done
-    if ACTIVE_DB_URL.startswith("sqlite"):
-        print("[QureSight Database] Operating on local SQLite engine (quresight.db).")
-        return
 
     # 3. For remote PostgreSQL, verify connectivity with a quick 3-second ping
     try:
         async def _connect_primary():
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+                await _ensure_rbac_schema_columns(conn)
 
         await asyncio.wait_for(_connect_primary(), timeout=3.0)
         print("[QureSight Backend] Remote PostgreSQL connected and initialized.")

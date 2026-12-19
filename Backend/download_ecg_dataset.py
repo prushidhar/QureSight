@@ -11,8 +11,11 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 ZIP_PATH = OUTPUT_DIR / "ecg-analysis.zip"
 
-# Use the new KGAT token format
-TOKEN = os.environ.get("KAGGLE_API_TOKEN", "KGAT_bc9483c061e356b52cf4bd294cdded98")
+# Read Kaggle token strictly from environment — never store credentials in source control.
+TOKEN = os.environ.get("KAGGLE_API_TOKEN", "")
+if not TOKEN:
+    print("Set KAGGLE_API_TOKEN in environment before running Kaggle ECG download.")
+    sys.exit(1)
 
 print(f"Downloading dataset: {DATASET}")
 print(f"Output directory: {OUTPUT_DIR}")

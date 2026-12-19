@@ -304,3 +304,44 @@ This project is licensed under the **Apache License 2.0**. This allows for permi
 
 *Built by Team Confidential for SIH26139.*
 
+---
+
+## R3 — Public-Data PhysioNet MIT-BIH ECG Signal Module
+
+### Data Provenance & Subset Protocol
+- **Dataset:** PhysioNet MIT-BIH Arrhythmia Database (`mitdb v1.0.0`, `https://physionet.org/content/mitdb/1.0.0/`), Open Data Commons Attribution License v1.0 (**ODC-By 1.0**).
+- **Sampling & Lead:** 360 Hz, 11-bit over 10 mV range, primary modified limb lead II (`MLII`, fallback channel 0).
+- **Exclusion Rule (AAMI EC57):** Paced records (`102`, `104`, `107`, `217`) and non-beat/paced annotation symbols are excluded.
+- **Record-Disjoint Cohort (24 Curated Patients):**
+  - **16 Training Records:** `100, 101, 105, 106, 108, 113, 115, 118, 119, 200, 205, 209, 210, 215, 221, 230` (`37,272` beats: `34,033` Normal, `3,239` Arrhythmia).
+  - **8 Disjoint Held-Out Test Records:** `103, 116, 117, 202, 213, 223, 233, 234` (`19,826` beats: `17,577` Normal, `2,249` Arrhythmia). Beats from the same patient/record never appear across splits.
+- **Binary Label Mapping:** `0 = Normal` (`N, L, R, e, j`), `1 = Arrhythmia / Ectopic` (`A, a, J, S, V, E, F`).
+- **Signal Processing & Anti-Leakage:** Zero-phase `0.5–40.0 Hz` 4th-order Butterworth bandpass -> NeuroKit2 R-peak detection (`nk.ecg_peaks`, strictly signal-only; `.atr` annotations are never read during detection/prediction) -> 36 record-local unsupervised features -> `RobustScaler` + `SelectKBest` (`k=30`) + `HistGradientBoostingClassifier` (`mitdb-rf-v1.0.0`) fit strictly inside training folds.
+- **Local Cache:** Raw WFDB files download into gitignored `Backend/data/physionet/mitdb/` via `Backend/scripts/download_mitdb.py`. When uncached/offline, the UI/API displays setup steps and returns HTTP `503` rather than simulating ECG signals.
+
+### Measured Reproducible Benchmark (`random_seed = 42`, `evaluation_report.json`)
+- **5-Fold `StratifiedGroupKFold` (Train Records):** `98.49% ± 1.15%` accuracy, `0.9520` macro-F1.
+- **Untouched Held-Out Test Cohort (8 Patients, 19,826 Beats):**
+  - **Accuracy:** **97.09%** (exceeds the **85.0%** acceptance target)
+  - **Macro-F1 / Weighted-F1 / ROC-AUC:** `0.9223` / `0.9698` / `0.9708`
+  - **Confusion Matrix (`[[TN, FP], [FN, TP]]`):** `[[17470, 107], [469, 1780]]`
+  - **Normal (`0`):** Precision `0.9739`, Recall `0.9939`, F1 `0.9838` (`support = 17,577`)
+  - **Arrhythmia (`1`):** Precision `0.9433`, Recall `0.7915`, F1 `0.8607` (`support = 2,249`)
+- **Known Limitations:** Research/demo classifier trained only on single-lead (`MLII`) 360 Hz MIT-BIH recordings; excludes paced rhythms, does not localize 12-lead STEMI, and is not a cleared medical device or clinical diagnosis.
+
+---
+
+## R4 — Role-Based Access Control (RBAC) & Patient Data Protection
+
+| Role | Inference (`/inference/*`) | Screenings & Reports (`/screenings/*`) | PhysioNet & User ECG (`/ecg/*`) | Datasets (`/datasets/*`) | Admin & Audit (`/admin/*`) |
+| --- | --- | --- | --- | --- | --- |
+| **`ADMIN`** | Run + own history | Read/export own & **org-scoped** (`?scope=org`), create/update/delete | Analyze, read/export/delete own + org ECG analyses | Read/upload/delete own + org + public | Manage org user roles/status & read privacy-safe `AuditLog` |
+| **`CLINICIAN`** | Run + own history | Create, read, update, delete, **own** PDF/CSV/JSON exports (`scope=org` denied `403`) | Analyze PhysioNet & uploaded waves; read/export/delete **own** ECG records | Read/upload/delete **own** + public datasets | **Denied (`403`)** |
+| **`RESEARCHER`** | **Denied (`403`)** | **Denied (`403`)** | Analyze PhysioNet & uploaded waves; read/export/delete **own** ECG records | Read/upload/delete **own** + public research datasets | **Denied (`403`)** |
+
+### Security & Privacy Controls Enforced in Backend (`FastAPI`) & Next.js Proxies
+- **Server-Verified Identity & Tenant Scoping:** All queries and mutations derive `user_id`, `role`, and `organization_id` exclusively from the verified JWT + DB user row. Client-supplied `user_id`, `owner_id`, `organization_id`, or `role` fields on registration, profile updates, and screening writes are rejected (`422`); ID collisions on create are rejected (`403`).
+- **Next.js API Proxy Authorization (`Frontend/src/lib/backendProxy.ts`):** All `/api/inference/*` proxy routes forward `Authorization` / `Cookie` headers upstream, return `401` if credentials are absent, and relay upstream `400/401/403/413/422` errors without falling back to local JS engines.
+- **Privacy-Conscious Audit Logging (`audit_logs`):** Logs metadata (`event_type`, `actor_user_id`, `actor_role`, `organization_id`, `resource_type`, `resource_id`, `outcome`, `status_code`, redacted summary) for inference, screenings, ECG reads/exports, denied access (`403`), and admin changes while strictly omitting raw ECG signals, lab values, Bearer tokens, and patient names.
+- **Frontend Cache Isolation:** Removed cross-user `localStorage` scanning and hardcoded cohort seeding; active cache is isolated by user key and wiped on `clearAuth()`.
+

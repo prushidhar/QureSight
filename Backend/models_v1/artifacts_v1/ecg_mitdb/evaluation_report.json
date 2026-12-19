@@ -1,0 +1,698 @@
+{
+  "model_version": "mitdb-rf-v1.0.0",
+  "selected_model": "hist_gb_k30",
+  "generated_at_utc": "2026-12-19T12:15:26.700354+00:00",
+  "elapsed_seconds": 188.15,
+  "random_seed": 42,
+  "dataset_name": "PhysioNet MIT-BIH Arrhythmia Database (mitdb v1.0.0)",
+  "dataset_url": "https://physionet.org/content/mitdb/1.0.0/",
+  "license": "Open Data Commons Attribution License v1.0 (ODC-By 1.0)",
+  "preprocessing": {
+    "sampling_rate_hz": 360.0,
+    "lead_selection": "Primary MLII lead (fallback channel 0)",
+    "bandpass_filter": "0.5 - 40.0 Hz 4th-order zero-phase Butterworth (sosfiltfilt)",
+    "beat_detector": "NeuroKit2 nk.ecg_peaks(method='neurokit') from filtered signal only",
+    "annotation_match_tolerance_ms": 100.0,
+    "label_mapping": {
+      "0_Normal": [
+        "N",
+        "L",
+        "R",
+        "e",
+        "j"
+      ],
+      "1_Arrhythmia": [
+        "A",
+        "a",
+        "J",
+        "S",
+        "V",
+        "E",
+        "F"
+      ],
+      "excluded": [
+        "Paced records 102,104,107,217 and non-beat/paced symbols (/ , f, Q, +, ~)"
+      ]
+    },
+    "feature_count": 36,
+    "feature_names": [
+      "pre_rr_sec",
+      "post_rr_sec",
+      "pre_rr_ratio",
+      "post_rr_ratio",
+      "rr_diff_ratio",
+      "pre_to_post_ratio",
+      "local_rr_cv",
+      "local_hr_bpm",
+      "r_amp_norm",
+      "q_amp_norm",
+      "s_amp_norm",
+      "qrs_ptp_norm",
+      "qrs_energy_norm",
+      "qrs_width_ms",
+      "st_mean_norm",
+      "t_wave_amp_norm",
+      "pre_r_p_amp_norm",
+      "up_slope_max",
+      "down_slope_min",
+      "wave_skewness",
+      "wave_kurtosis",
+      "template_corr",
+      "template_rmse",
+      "template_diff_max",
+      "morph_bin_0",
+      "morph_bin_1",
+      "morph_bin_2",
+      "morph_bin_3",
+      "morph_bin_4",
+      "morph_bin_5",
+      "morph_bin_6",
+      "morph_bin_7",
+      "morph_bin_8",
+      "morph_bin_9",
+      "morph_bin_10",
+      "morph_bin_11"
+    ],
+    "leakage_guard": "RobustScaler and SelectKBest fit strictly inside training folds & full TRAIN_RECORDS only; all RR/template normalization computed locally within each record."
+  },
+  "split": {
+    "protocol": "Record-disjoint outer holdout (16 Train records vs 8 Held-out Test records) + 5-fold StratifiedGroupKFold inside Train",
+    "train_records": [
+      "100",
+      "101",
+      "105",
+      "106",
+      "108",
+      "113",
+      "115",
+      "118",
+      "119",
+      "200",
+      "205",
+      "209",
+      "210",
+      "215",
+      "221",
+      "230"
+    ],
+    "test_records": [
+      "103",
+      "116",
+      "117",
+      "202",
+      "213",
+      "223",
+      "233",
+      "234"
+    ],
+    "train_total_beats": 37272,
+    "train_class_counts": {
+      "Normal": 34033,
+      "Arrhythmia": 3239
+    },
+    "test_total_beats": 19826,
+    "test_class_counts": {
+      "Normal": 17577,
+      "Arrhythmia": 2249
+    },
+    "train_record_stats": [
+      {
+        "record_id": "100",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2270,
+        "matched_beats": 2270,
+        "normal_beats": 2237,
+        "arrhythmia_beats": 33,
+        "detector_precision": 1.0,
+        "detector_recall": 0.9987
+      },
+      {
+        "record_id": "101",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 1870,
+        "matched_beats": 1862,
+        "normal_beats": 1859,
+        "arrhythmia_beats": 3,
+        "detector_precision": 0.9957,
+        "detector_recall": 0.9995
+      },
+      {
+        "record_id": "105",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2571,
+        "matched_beats": 2547,
+        "normal_beats": 2506,
+        "arrhythmia_beats": 41,
+        "detector_precision": 0.9907,
+        "detector_recall": 0.9922
+      },
+      {
+        "record_id": "106",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2040,
+        "matched_beats": 2026,
+        "normal_beats": 1507,
+        "arrhythmia_beats": 519,
+        "detector_precision": 0.9931,
+        "detector_recall": 0.9995
+      },
+      {
+        "record_id": "108",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 1775,
+        "matched_beats": 1667,
+        "normal_beats": 1644,
+        "arrhythmia_beats": 23,
+        "detector_precision": 0.9392,
+        "detector_recall": 0.9455
+      },
+      {
+        "record_id": "113",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 1802,
+        "matched_beats": 1794,
+        "normal_beats": 1788,
+        "arrhythmia_beats": 6,
+        "detector_precision": 0.9956,
+        "detector_recall": 0.9994
+      },
+      {
+        "record_id": "115",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 1953,
+        "matched_beats": 1953,
+        "normal_beats": 1953,
+        "arrhythmia_beats": 0,
+        "detector_precision": 1.0,
+        "detector_recall": 1.0
+      },
+      {
+        "record_id": "118",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2278,
+        "matched_beats": 2277,
+        "normal_beats": 2165,
+        "arrhythmia_beats": 112,
+        "detector_precision": 0.9996,
+        "detector_recall": 0.9996
+      },
+      {
+        "record_id": "119",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 1987,
+        "matched_beats": 1987,
+        "normal_beats": 1543,
+        "arrhythmia_beats": 444,
+        "detector_precision": 1.0,
+        "detector_recall": 1.0
+      },
+      {
+        "record_id": "200",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2611,
+        "matched_beats": 2596,
+        "normal_beats": 1740,
+        "arrhythmia_beats": 856,
+        "detector_precision": 0.9943,
+        "detector_recall": 0.9981
+      },
+      {
+        "record_id": "205",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2629,
+        "matched_beats": 2629,
+        "normal_beats": 2571,
+        "arrhythmia_beats": 58,
+        "detector_precision": 1.0,
+        "detector_recall": 0.9898
+      },
+      {
+        "record_id": "209",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 3005,
+        "matched_beats": 3005,
+        "normal_beats": 2621,
+        "arrhythmia_beats": 384,
+        "detector_precision": 1.0,
+        "detector_recall": 1.0
+      },
+      {
+        "record_id": "210",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2626,
+        "matched_beats": 2624,
+        "normal_beats": 2421,
+        "arrhythmia_beats": 203,
+        "detector_precision": 0.9992,
+        "detector_recall": 0.9902
+      },
+      {
+        "record_id": "215",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 3358,
+        "matched_beats": 3358,
+        "normal_beats": 3193,
+        "arrhythmia_beats": 165,
+        "detector_precision": 1.0,
+        "detector_recall": 0.9985
+      },
+      {
+        "record_id": "221",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2428,
+        "matched_beats": 2422,
+        "normal_beats": 2031,
+        "arrhythmia_beats": 391,
+        "detector_precision": 0.9975,
+        "detector_recall": 0.9979
+      },
+      {
+        "record_id": "230",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2256,
+        "matched_beats": 2255,
+        "normal_beats": 2254,
+        "arrhythmia_beats": 1,
+        "detector_precision": 0.9996,
+        "detector_recall": 0.9996
+      }
+    ],
+    "test_record_stats": [
+      {
+        "record_id": "103",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2084,
+        "matched_beats": 2084,
+        "normal_beats": 2082,
+        "arrhythmia_beats": 2,
+        "detector_precision": 1.0,
+        "detector_recall": 1.0
+      },
+      {
+        "record_id": "116",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2398,
+        "matched_beats": 2396,
+        "normal_beats": 2287,
+        "arrhythmia_beats": 109,
+        "detector_precision": 0.9992,
+        "detector_recall": 0.9934
+      },
+      {
+        "record_id": "117",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 1535,
+        "matched_beats": 1534,
+        "normal_beats": 1533,
+        "arrhythmia_beats": 1,
+        "detector_precision": 0.9993,
+        "detector_recall": 0.9993
+      },
+      {
+        "record_id": "202",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2138,
+        "matched_beats": 2135,
+        "normal_beats": 2061,
+        "arrhythmia_beats": 74,
+        "detector_precision": 0.9986,
+        "detector_recall": 0.9995
+      },
+      {
+        "record_id": "213",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 3247,
+        "matched_beats": 3247,
+        "normal_beats": 2639,
+        "arrhythmia_beats": 608,
+        "detector_precision": 1.0,
+        "detector_recall": 0.9988
+      },
+      {
+        "record_id": "223",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2605,
+        "matched_beats": 2605,
+        "normal_beats": 2045,
+        "arrhythmia_beats": 560,
+        "detector_precision": 1.0,
+        "detector_recall": 1.0
+      },
+      {
+        "record_id": "233",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 3072,
+        "matched_beats": 3072,
+        "normal_beats": 2230,
+        "arrhythmia_beats": 842,
+        "detector_precision": 1.0,
+        "detector_recall": 0.9977
+      },
+      {
+        "record_id": "234",
+        "lead": "MLII",
+        "sampling_rate_hz": 360.0,
+        "detected_peaks": 2753,
+        "matched_beats": 2753,
+        "normal_beats": 2700,
+        "arrhythmia_beats": 53,
+        "detector_precision": 1.0,
+        "detector_recall": 1.0
+      }
+    ]
+  },
+  "cross_validation_5fold": {
+    "random_forest_k30": {
+      "mean_accuracy_pct": 98.35,
+      "std_accuracy_pct": 1.11,
+      "mean_macro_f1": 0.9242,
+      "folds": [
+        {
+          "fold": 1,
+          "val_records": [
+            "101",
+            "106",
+            "215"
+          ],
+          "val_beats": 7246,
+          "accuracy_pct": 99.78,
+          "macro_f1": 0.9936,
+          "weighted_f1": 0.9978
+        },
+        {
+          "fold": 2,
+          "val_records": [
+            "118",
+            "119",
+            "205"
+          ],
+          "val_beats": 6893,
+          "accuracy_pct": 98.9,
+          "macro_f1": 0.964,
+          "weighted_f1": 0.9886
+        },
+        {
+          "fold": 3,
+          "val_records": [
+            "100",
+            "105",
+            "221"
+          ],
+          "val_beats": 7239,
+          "accuracy_pct": 98.38,
+          "macro_f1": 0.9373,
+          "weighted_f1": 0.9844
+        },
+        {
+          "fold": 4,
+          "val_records": [
+            "108",
+            "200",
+            "210",
+            "230"
+          ],
+          "val_beats": 9142,
+          "accuracy_pct": 98.28,
+          "macro_f1": 0.9588,
+          "weighted_f1": 0.9828
+        },
+        {
+          "fold": 5,
+          "val_records": [
+            "113",
+            "115",
+            "209"
+          ],
+          "val_beats": 6752,
+          "accuracy_pct": 96.39,
+          "macro_f1": 0.7671,
+          "weighted_f1": 0.9564
+        }
+      ]
+    },
+    "extra_trees_k30": {
+      "mean_accuracy_pct": 97.75,
+      "std_accuracy_pct": 1.38,
+      "mean_macro_f1": 0.8878,
+      "folds": [
+        {
+          "fold": 1,
+          "val_records": [
+            "101",
+            "106",
+            "215"
+          ],
+          "val_beats": 7246,
+          "accuracy_pct": 99.03,
+          "macro_f1": 0.973,
+          "weighted_f1": 0.9905
+        },
+        {
+          "fold": 2,
+          "val_records": [
+            "118",
+            "119",
+            "205"
+          ],
+          "val_beats": 6893,
+          "accuracy_pct": 98.94,
+          "macro_f1": 0.9657,
+          "weighted_f1": 0.9891
+        },
+        {
+          "fold": 3,
+          "val_records": [
+            "100",
+            "105",
+            "221"
+          ],
+          "val_beats": 7239,
+          "accuracy_pct": 97.64,
+          "macro_f1": 0.9127,
+          "weighted_f1": 0.9777
+        },
+        {
+          "fold": 4,
+          "val_records": [
+            "108",
+            "200",
+            "210",
+            "230"
+          ],
+          "val_beats": 9142,
+          "accuracy_pct": 97.92,
+          "macro_f1": 0.9518,
+          "weighted_f1": 0.9795
+        },
+        {
+          "fold": 5,
+          "val_records": [
+            "113",
+            "115",
+            "209"
+          ],
+          "val_beats": 6752,
+          "accuracy_pct": 95.22,
+          "macro_f1": 0.6358,
+          "weighted_f1": 0.936
+        }
+      ]
+    },
+    "hist_gb_k30": {
+      "mean_accuracy_pct": 98.49,
+      "std_accuracy_pct": 1.15,
+      "mean_macro_f1": 0.952,
+      "folds": [
+        {
+          "fold": 1,
+          "val_records": [
+            "101",
+            "106",
+            "215"
+          ],
+          "val_beats": 7246,
+          "accuracy_pct": 99.74,
+          "macro_f1": 0.9924,
+          "weighted_f1": 0.9974
+        },
+        {
+          "fold": 2,
+          "val_records": [
+            "118",
+            "119",
+            "205"
+          ],
+          "val_beats": 6893,
+          "accuracy_pct": 99.13,
+          "macro_f1": 0.972,
+          "weighted_f1": 0.9911
+        },
+        {
+          "fold": 3,
+          "val_records": [
+            "100",
+            "105",
+            "221"
+          ],
+          "val_beats": 7239,
+          "accuracy_pct": 98.31,
+          "macro_f1": 0.9353,
+          "weighted_f1": 0.9838
+        },
+        {
+          "fold": 4,
+          "val_records": [
+            "108",
+            "200",
+            "210",
+            "230"
+          ],
+          "val_beats": 9142,
+          "accuracy_pct": 96.38,
+          "macro_f1": 0.9151,
+          "weighted_f1": 0.9642
+        },
+        {
+          "fold": 5,
+          "val_records": [
+            "113",
+            "115",
+            "209"
+          ],
+          "val_beats": 6752,
+          "accuracy_pct": 98.89,
+          "macro_f1": 0.9451,
+          "weighted_f1": 0.9885
+        }
+      ]
+    }
+  },
+  "held_out_evaluation": {
+    "accuracy_pct": 97.09,
+    "target_accuracy_pct": 85.0,
+    "target_met": true,
+    "macro_f1": 0.9223,
+    "weighted_f1": 0.9698,
+    "roc_auc": 0.9708,
+    "confusion_matrix_labels": [
+      "Normal (0)",
+      "Arrhythmia (1)"
+    ],
+    "confusion_matrix": [
+      [
+        17470,
+        107
+      ],
+      [
+        469,
+        1780
+      ]
+    ],
+    "per_class_metrics": {
+      "Normal": {
+        "label": 0,
+        "precision": 0.9739,
+        "recall": 0.9939,
+        "f1_score": 0.9838,
+        "support": 17577
+      },
+      "Arrhythmia": {
+        "label": 1,
+        "precision": 0.9433,
+        "recall": 0.7915,
+        "f1_score": 0.8607,
+        "support": 2249
+      }
+    },
+    "per_record_accuracy": [
+      {
+        "record_id": "103",
+        "total_beats": 2084,
+        "normal_beats": 2082,
+        "arrhythmia_beats": 2,
+        "accuracy_pct": 99.9
+      },
+      {
+        "record_id": "116",
+        "total_beats": 2396,
+        "normal_beats": 2287,
+        "arrhythmia_beats": 109,
+        "accuracy_pct": 99.62
+      },
+      {
+        "record_id": "117",
+        "total_beats": 1534,
+        "normal_beats": 1533,
+        "arrhythmia_beats": 1,
+        "accuracy_pct": 100.0
+      },
+      {
+        "record_id": "202",
+        "total_beats": 2135,
+        "normal_beats": 2061,
+        "arrhythmia_beats": 74,
+        "accuracy_pct": 96.25
+      },
+      {
+        "record_id": "213",
+        "total_beats": 3247,
+        "normal_beats": 2639,
+        "arrhythmia_beats": 608,
+        "accuracy_pct": 90.7
+      },
+      {
+        "record_id": "223",
+        "total_beats": 2605,
+        "normal_beats": 2045,
+        "arrhythmia_beats": 560,
+        "accuracy_pct": 95.59
+      },
+      {
+        "record_id": "233",
+        "total_beats": 3072,
+        "normal_beats": 2230,
+        "arrhythmia_beats": 842,
+        "accuracy_pct": 98.96
+      },
+      {
+        "record_id": "234",
+        "total_beats": 2753,
+        "normal_beats": 2700,
+        "arrhythmia_beats": 53,
+        "accuracy_pct": 98.69
+      }
+    ]
+  },
+  "software_versions": {
+    "python": "3.12.10",
+    "wfdb": "6.3.0",
+    "neurokit2": "0.3.0",
+    "scikit_learn": "1.9.1",
+    "scipy": "1.18.1",
+    "numpy": "2.5.5",
+    "joblib": "1.6.0"
+  }
+}

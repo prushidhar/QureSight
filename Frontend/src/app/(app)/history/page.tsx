@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { ScreeningService, type StoredPrediction } from "@/services/screening.service";
+import { AuthService } from "@/services/auth.service";
 import { downloadCombinedReport, type ReportPayload, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
 import { getBatchSessions, type BatchSession, exportBatchAsCSV, exportBatchAsJSON, exportBatchAsPdfZip } from "@/services/batch.service";
 import { showToast } from "@/components/common/ToastNotification";
@@ -45,19 +46,62 @@ export default function HistoryPage() {
   const [batchSessions, setBatchSessions] = useState<BatchSession[]>([]);
   const [exportingBatchId, setExportingBatchId] = useState<string | null>(null);
   const [batchPdfProgress, setBatchPdfProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
+  const [scopeMode, setScopeMode] = useState<"own" | "org">("own");
+  const [userRole, setUserRole] = useState<string>("CLINICIAN");
+  const [rbacDeniedMsg, setRbacDeniedMsg] = useState<string | null>(null);
+  const [isExportingServer, setIsExportingServer] = useState<boolean>(false);
 
   useEffect(() => {
-    // 1. Instant 0ms cached load
+    const cachedUser = AuthService.getCachedUser();
+    if (cachedUser?.role) {
+      setUserRole(cachedUser.role.toUpperCase());
+    }
     const cached = ScreeningService.getCachedScreenings();
-    if (cached && cached.length > 0) {
+    if (cached && cached.length > 0 && scopeMode === "own") {
       setPredictions(cached);
     }
-    // 2. Parallel background sync
-    ScreeningService.getScreenings().then((records) => {
-      setPredictions(records || []);
-    });
+    ScreeningService.getScreenings(scopeMode)
+      .then((records) => {
+        setRbacDeniedMsg(null);
+        setPredictions(records || []);
+      })
+      .catch((err: any) => {
+        if (err?.response?.status === 403) {
+          setPredictions([]);
+          setRbacDeniedMsg(
+            err?.response?.data?.detail ||
+              "Patient screening history is restricted to CLINICIAN and ADMIN roles."
+          );
+        }
+      });
     setBatchSessions(getBatchSessions());
-  }, []);
+  }, [scopeMode]);
+
+  const handleServerJsonExport = async () => {
+    setIsExportingServer(true);
+    try {
+      const blob = await ScreeningService.exportScreeningsServer("json", scopeMode);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `quresight_authorized_screenings_${scopeMode}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast({
+        title: "Authorized Export Ready",
+        message: "Downloaded server-authorized screening records (JSON).",
+        type: "success",
+      });
+    } catch (err: any) {
+      showToast({
+        title: "Export Denied",
+        message: err?.response?.data?.detail || "You are not authorized to export these screenings.",
+        type: "warning",
+      });
+    } finally {
+      setIsExportingServer(false);
+    }
+  };
 
   const highRiskCount = predictions.filter((p) => p.riskLevel === "High").length;
   const lowRiskCount = predictions.filter((p) => p.riskLevel === "Low").length;
@@ -138,16 +182,30 @@ export default function HistoryPage() {
   const handleExportReport = (pred: StoredPrediction, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
 
-    const isCardiac = (pred.disease || pred.diseaseType || "").toLowerCase().includes("cardiac") || (pred.disease || pred.diseaseType || "").toLowerCase().includes("heart");
+    const ecgCtxRaw = pred.inputFeatures?.ecg_context;
+    const isMitdbEcg = Boolean(ecgCtxRaw) || (pred.disease || pred.diseaseType || "").toLowerCase().includes("mit-bih");
+    const isCardiac = isMitdbEcg || (pred.disease || pred.diseaseType || "").toLowerCase().includes("cardiac") || (pred.disease || pred.diseaseType || "").toLowerCase().includes("heart");
 
-    const biomarkers: BiomarkerEntry[] = pred.inputFeatures
-      ? Object.entries(pred.inputFeatures).map(([k, v]) => ({
-          key: k,
-          label: k.replace(/_/g, " "),
-          value: Number(v) || 0,
-          unit: "μm",
-        }))
+    const numericBiomarkers: BiomarkerEntry[] = pred.inputFeatures
+      ? Object.entries(pred.inputFeatures)
+          .filter(([, v]) => typeof v === "number" && Number.isFinite(v))
+          .map(([k, v]) => ({
+            key: k,
+            label: k.replace(/_/g, " "),
+            value: Number(v) || 0,
+            unit: isCardiac ? "bpm/mV" : "μm",
+          }))
       : [];
+    const biomarkers: BiomarkerEntry[] =
+      numericBiomarkers.length > 0
+        ? numericBiomarkers
+        : ecgCtxRaw?.beat_counts
+          ? [
+              { key: "total_beats", label: "Detected Beats", value: Number(ecgCtxRaw.beat_counts.total_beats) || 0, unit: "beats" },
+              { key: "abnormal_beats", label: "Arrhythmia Beats", value: Number(ecgCtxRaw.beat_counts.abnormal_beats) || 0, unit: "beats" },
+              { key: "heart_rate_bpm", label: "Ventricular Rate", value: Number(ecgCtxRaw.beat_counts.heart_rate_bpm) || 0, unit: "bpm" },
+            ]
+          : [];
 
     const payload: ReportPayload = {
       patient: {
@@ -211,7 +269,23 @@ export default function HistoryPage() {
         ],
       },
       consensusStatus: (pred.consensusStatus as "Concordant" | "Discordant") || "Concordant",
-      clinicalAdvice: "Refer to clinical provider for follow-up evaluation.",
+      clinicalAdvice: isMitdbEcg
+        ? "Research/demo output trained on public PhysioNet MIT-BIH single-lead records; confirm findings clinically."
+        : "Refer to clinical provider for follow-up evaluation.",
+      ecgSignalContext: ecgCtxRaw
+        ? {
+            recordId: String(ecgCtxRaw.record_id || pred.patientId || "MITDB"),
+            leadName: String(ecgCtxRaw.lead_name || "MLII"),
+            samplingRateHz: Number(ecgCtxRaw.sampling_rate_hz || 360),
+            durationSec: 12,
+            totalBeats: Number(ecgCtxRaw.beat_counts?.total_beats || 0),
+            normalBeats: Number(ecgCtxRaw.beat_counts?.normal_beats || 0),
+            abnormalBeats: Number(ecgCtxRaw.beat_counts?.abnormal_beats || 0),
+            abnormalBurdenPct: Number(ecgCtxRaw.beat_counts?.abnormal_burden_pct || 0),
+            heartRateBpm: Number(ecgCtxRaw.beat_counts?.heart_rate_bpm || 0),
+            modelVersion: String(ecgCtxRaw.model_version || "mitdb-rf-v1.0.0"),
+          }
+        : undefined,
     };
 
     try {
@@ -480,6 +554,38 @@ export default function HistoryPage() {
 
           {/* Quick Action Navigation Buttons */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {userRole === "ADMIN" && (
+              <div className="inline-flex p-0.5 rounded-xl bg-[#F0F7F5] border border-[#DFEBE8] text-xs font-mono">
+                <button
+                  type="button"
+                  onClick={() => setScopeMode("own")}
+                  className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                    scopeMode === "own" ? "bg-[#006766] text-white" : "text-[#5A7470]"
+                  }`}
+                >
+                  My Records
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScopeMode("org")}
+                  className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                    scopeMode === "org" ? "bg-[#082827] text-white" : "text-[#5A7470]"
+                  }`}
+                >
+                  Org Scope
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={isExportingServer}
+              onClick={handleServerJsonExport}
+              className="px-3.5 py-2 rounded-xl bg-[#F7FAF9] hover:bg-[#E6F7F4] border border-[#DFEBE8] hover:border-[#006766]/40 text-[#082827] font-semibold text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title="Server-authorized export (audited)"
+            >
+              <FileJson size={13} className="text-[#006766]" />
+              <span>{isExportingServer ? "Exporting..." : "Authorized JSON"}</span>
+            </button>
             <button
               type="button"
               onClick={handleExportAllCSV}
@@ -498,6 +604,21 @@ export default function HistoryPage() {
             </Link>
           </div>
         </div>
+
+        {rbacDeniedMsg && (
+          <div className="mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 font-medium">
+              <Lock size={15} className="text-amber-700 shrink-0" />
+              <span>{rbacDeniedMsg}</span>
+            </div>
+            <Link
+              href="/predict/heart-disease"
+              className="px-3 py-1.5 rounded-xl bg-[#082827] text-white font-semibold hover:bg-[#0D3C3A]"
+            >
+              Open ECG Research Signal Studio →
+            </Link>
+          </div>
+        )}
 
         {/* ── INTELLIGENCE SUMMARY METRICS RIBBON ── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 pt-5 mt-5 border-t border-[#DFEBE8]/80">

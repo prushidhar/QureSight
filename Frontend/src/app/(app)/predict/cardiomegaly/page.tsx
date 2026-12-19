@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
+import { authFetch } from "@/lib/api";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
 import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
@@ -148,7 +149,7 @@ export default function CardiomegalyStudioPage() {
     setIsEvaluating(true);
     setTelemetry(null);
     try {
-      const res = await fetch("/api/inference/cardiomegaly-cxr", {
+      const res = await authFetch("/api/inference/cardiomegaly-cxr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -4,8 +4,17 @@ import math
 import base64
 import numpy as np
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, status, UploadFile, File, Form, Request
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import require_permissions
+from app.core.database import get_db
+from app.core.rbac import Permission
+from app.models.user import User
+from app.services.audit_service import record_audit_event
+
+MAX_CARDIAC_IMAGE_BYTES = 10 * 1024 * 1024
 
 # ==============================================================================
 # LAZY PIPELINE ACCESSORS (Cuts Idle Boot RAM from 500MB to 45MB on Cloud Free Tier)
@@ -415,7 +424,12 @@ class InferenceRequest(BaseModel):
         return self
 
 @router.post("/breast-cancer", status_code=status.HTTP_200_OK)
-async def run_breast_cancer_inference(payload: InferenceRequest):
+async def run_breast_cancer_inference(
+    payload: InferenceRequest,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes one of the dedicated model pipelines:
       - Classical: Classical Benchmark (SVM-RBF + XGBoost)
@@ -459,6 +473,17 @@ async def run_breast_cancer_inference(payload: InferenceRequest):
             # Default to Quantum Simulator (VQC)
             result = get_transfinite_1().predict(biomarker_dict)
 
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_breast_cancer",
+            resource_id=target,
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed breast cytology screening inference (biomarkers redacted)",
+        )
         return {"success": True, "telemetry": result}
     except Exception as e:
         raise HTTPException(
@@ -480,6 +505,8 @@ class CardiacBase64Request(BaseModel):
 async def run_cardiac_ecg_inference(
     request: Request,
     file: Optional[UploadFile] = File(None),
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
 ):
     """
     Executes production Cardiac ECG Dual-Engine Inference:
@@ -510,7 +537,13 @@ async def run_cardiac_ecg_inference(
             if "," in b64_str:
                 b64_str = b64_str.split(",")[1]
             if b64_str:
-                image_bytes = base64.b64decode(b64_str)
+                try:
+                    image_bytes = base64.b64decode(b64_str, validate=True)
+                except Exception:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid base64 encoding in image_base64 payload.",
+                    )
             filename = data.get("filename") or "ecg_image.jpg"
         elif file is not None:
             image_bytes = await file.read()
@@ -527,16 +560,38 @@ async def run_cardiac_ecg_inference(
                     b64_str = str(form["image_base64"])
                     if "," in b64_str:
                         b64_str = b64_str.split(",")[1]
-                    image_bytes = base64.b64decode(b64_str)
+                    image_bytes = base64.b64decode(b64_str, validate=True)
                     filename = str(form.get("filename", "ecg_image.jpg"))
+            except HTTPException:
+                raise
             except Exception:
-                pass
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Malformed multipart form upload.",
+                )
 
         if not image_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Either an image file upload or image_base64 payload must be provided."
             )
+        if len(image_bytes) > MAX_CARDIAC_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Uploaded image exceeds the 10 MB safety limit.",
+            )
+
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_cardiac_ecg_image",
+            resource_id="cardiac-ecg",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed 12-lead ECG image inference (image bytes redacted)",
+        )
 
         try:
             engine = get_cardiac_engine()
@@ -569,7 +624,12 @@ class CardiacDemoRequest(BaseModel):
 
 
 @router.post("/cardiac-demo", status_code=status.HTTP_200_OK)
-async def run_cardiac_demo_inference(payload: CardiacDemoRequest):
+async def run_cardiac_demo_inference(
+    payload: CardiacDemoRequest,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Runs instant inference on verified clinical sample ECG cases.
     """
@@ -589,6 +649,18 @@ async def run_cardiac_demo_inference(payload: CardiacDemoRequest):
 
     rel_path, display_name = sample_map[sample_key]
     filename = Path(rel_path).name
+
+    await record_audit_event(
+        db,
+        event_type="inference.run",
+        actor=current_user,
+        resource_type="inference_cardiac_demo",
+        resource_id=sample_key,
+        outcome="allowed",
+        status_code=200,
+        request=request,
+        detail_summary=f"Executed reference ECG image sample '{sample_key}'",
+    )
 
     try:
         possible_paths = [
@@ -666,7 +738,12 @@ class HepatitisBiomarkerInput(BaseModel):
 
 
 @router.post("/hepatitis-c", status_code=status.HTTP_200_OK)
-async def run_hepatitis_inference(payload: HepatitisBiomarkerInput):
+async def run_hepatitis_inference(
+    payload: HepatitisBiomarkerInput,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes Tri-Model Hepatology Triage for Hepatitis C / Liver Fibrosis:
       - Classical Liver Ensemble (XGBoost / Logistic Regression)
@@ -677,6 +754,17 @@ async def run_hepatitis_inference(payload: HepatitisBiomarkerInput):
     try:
         raw_dict = payload.model_dump()
         result = get_hepatitis_pipeline().predict(raw_dict)
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_hepatitis_c",
+            resource_id="hepatitis-c",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed hepatitis-c serum inference (biomarkers redacted)",
+        )
         return {"success": True, "telemetry": result}
     except Exception as e:
         raise HTTPException(
@@ -717,7 +805,12 @@ class HeartTabularInput(BaseModel):
 
 
 @router.post("/heart-disease-tabular", status_code=status.HTTP_200_OK)
-async def run_heart_disease_tabular_inference(payload: HeartTabularInput):
+async def run_heart_disease_tabular_inference(
+    payload: HeartTabularInput,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes 4-Qubit StronglyEntanglingLayers QML Inference
     on the 13-feature UCI Cleveland Cardiology panel with Adaptive Confidence Routing.
@@ -725,6 +818,17 @@ async def run_heart_disease_tabular_inference(payload: HeartTabularInput):
     try:
         raw_dict = payload.model_dump()
         result = get_heart_tabular_pipeline().predict(raw_dict)
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_heart_tabular",
+            resource_id="heart-disease-tabular",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed Cleveland tabular cardiology inference (vitals redacted)",
+        )
         return {"success": True, "telemetry": result}
     except Exception as e:
         raise HTTPException(
@@ -747,7 +851,12 @@ class AdaptiveRouteRequest(BaseModel):
 
 
 @router.post("/adaptive-route", status_code=status.HTTP_200_OK)
-async def evaluate_adaptive_routing(payload: AdaptiveRouteRequest):
+async def evaluate_adaptive_routing(
+    payload: AdaptiveRouteRequest,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Evaluates dynamic clinical routing between Classical and Quantum predictions
     using Shannon entropy, confidence margins, historical benchmark F1, and NISQ costs.
@@ -760,6 +869,17 @@ async def evaluate_adaptive_routing(payload: AdaptiveRouteRequest):
             hardware_mode=payload.hardware_mode,
             classical_latency_ms=payload.classical_latency_ms or 3.5,
             quantum_latency_ms=payload.quantum_latency_ms or 12.0,
+        )
+        await record_audit_event(
+            db,
+            event_type="inference.route",
+            actor=current_user,
+            resource_type="inference_adaptive_router",
+            resource_id=payload.disease_type,
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary=f"Evaluated adaptive router for {payload.disease_type}",
         )
         return {"success": True, "routing_decision": decision}
     except Exception as e:
@@ -800,7 +920,12 @@ class CXRInferenceRequest(BaseModel):
 
 
 @router.post("/cardiomegaly-cxr", status_code=status.HTTP_200_OK)
-async def run_cardiomegaly_cxr_inference(payload: CXRInferenceRequest):
+async def run_cardiomegaly_cxr_inference(
+    payload: CXRInferenceRequest,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes Classical-Quantum Transfer Learning
     on CheXpert Chest Radiographs using 6-Qubit PennyLane VQC with DenseNet-121 features.
@@ -811,6 +936,17 @@ async def run_cardiomegaly_cxr_inference(payload: CXRInferenceRequest):
             features=features_np,
             ctr_measurement=payload.measured_ctr,
             sample_label=payload.sample_label or "CheXpert CXR Patient Study"
+        )
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_cardiomegaly_cxr",
+            resource_id="cardiomegaly-cxr",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed CheXpert CXR CTR inference",
         )
         return {"success": True, "telemetry": telemetry}
     except Exception as e:
@@ -857,13 +993,29 @@ class LiverILPDInput(BaseModel):
 
 
 @router.post("/liver-ilpd", status_code=status.HTTP_200_OK)
-async def run_liver_ilpd_inference(payload: LiverILPDInput):
+async def run_liver_ilpd_inference(
+    payload: LiverILPDInput,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes ultra-compact 2-Qubit Minimal Footprint VQC on 10 Indian Liver Patient Dataset biomarkers.
     """
     try:
         raw_dict = payload.model_dump()
         telemetry = get_donaire_liver_pipeline().predict(raw_dict)
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_liver_ilpd",
+            resource_id="liver-ilpd",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed liver ILPD screening inference (biomarkers redacted)",
+        )
         return {"success": True, "telemetry": telemetry}
     except Exception as e:
         raise HTTPException(
@@ -896,7 +1048,12 @@ class NeurologicalInput(BaseModel):
 
 
 @router.post("/neurological", status_code=status.HTTP_200_OK)
-async def run_neurological_inference(payload: NeurologicalInput):
+async def run_neurological_inference(
+    payload: NeurologicalInput,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes PennyLane 4-Qubit Variational Quantum Classification and
     Classical Multi-Domain Ensemble on EEG spectral, acoustic, and motor biomarkers.
@@ -904,6 +1061,17 @@ async def run_neurological_inference(payload: NeurologicalInput):
     try:
         raw_dict = payload.model_dump()
         telemetry = get_neurological_pipeline().predict(raw_dict)
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_neurological",
+            resource_id="neurological",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed neurological biomarker inference (values redacted)",
+        )
         return {"success": True, "telemetry": telemetry}
     except Exception as e:
         raise HTTPException(
@@ -937,7 +1105,12 @@ class ChronicKidneyInput(BaseModel):
 
 
 @router.post("/chronic-kidney", status_code=status.HTTP_200_OK)
-async def run_chronic_kidney_inference(payload: ChronicKidneyInput):
+async def run_chronic_kidney_inference(
+    payload: ChronicKidneyInput,
+    request: Request,
+    current_user: User = Depends(require_permissions(Permission.INFERENCE_RUN)),
+    db: AsyncSession = Depends(get_db),
+):
     """
     Executes PennyLane 4-Qubit Variational Quantum Classification and
     Classical Ensemble on 8 renal panel biomarkers with KDIGO staging and eGFR estimation.
@@ -945,6 +1118,17 @@ async def run_chronic_kidney_inference(payload: ChronicKidneyInput):
     try:
         raw_dict = payload.model_dump()
         telemetry = get_ckd_pipeline().predict(raw_dict)
+        await record_audit_event(
+            db,
+            event_type="inference.run",
+            actor=current_user,
+            resource_type="inference_chronic_kidney",
+            resource_id="chronic-kidney",
+            outcome="allowed",
+            status_code=200,
+            request=request,
+            detail_summary="Executed chronic kidney renal panel inference (biomarkers redacted)",
+        )
         return {"success": True, "telemetry": telemetry}
     except Exception as e:
         raise HTTPException(

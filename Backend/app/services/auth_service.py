@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.rbac import Role, get_permissions_for_role, normalize_role
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -74,12 +75,15 @@ class AuthService:
     @staticmethod
     def user_to_profile(user: User) -> UserProfile:
         created_at_str = user.created_at.isoformat() if user.created_at else datetime.now(timezone.utc).isoformat()
+        norm_role = normalize_role(user.role)
         return UserProfile(
             id=user.id,
             username=user.username or (user.email.split("@")[0] if user.email else "User"),
             email=user.email,
             fullName=user.full_name,
-            role=user.role or "USER",
+            role=norm_role.value,
+            organizationId=getattr(user, "organization_id", None) or "org-default",
+            permissions=get_permissions_for_role(norm_role),
             authProvider=user.auth_provider or "LOCAL",
             emailVerified=bool(user.is_email_verified),
             profileImageUrl=user.profile_image_url,
@@ -141,6 +145,8 @@ class AuthService:
             subject=str(user.id),
             session_id=session.id,
             expires_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+            role=normalize_role(user.role).value,
+            organization_id=getattr(user, "organization_id", None) or "org-default",
         )
 
         return access_token, refresh_token, session
@@ -214,6 +220,8 @@ class AuthService:
             subject=str(user.id),
             session_id=session.id,
             expires_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+            role=normalize_role(user.role).value,
+            organization_id=getattr(user, "organization_id", None) or "org-default",
         )
         new_refresh_token = create_refresh_token(
             subject=str(user.id),
@@ -340,7 +348,8 @@ class AuthService:
             username=username,
             full_name=full_name,
             password_hash=hash_password(data.password),
-            role="USER",
+            role=Role.CLINICIAN.value,
+            organization_id="org-default",
             auth_provider="LOCAL",
             is_active=True,
             is_email_verified=True,  # Instantly verified
@@ -397,7 +406,8 @@ class AuthService:
             username=username,
             full_name=full_name,
             password_hash=hash_password(data.password),
-            role="USER",
+            role=Role.CLINICIAN.value,
+            organization_id="org-default",
             auth_provider="LOCAL",
             is_active=True,
             is_email_verified=False,
@@ -671,7 +681,8 @@ class AuthService:
                 username=username,
                 full_name=display_name or username,
                 password_hash=None,
-                role="USER",
+                role=Role.CLINICIAN.value,
+                organization_id="org-default",
                 auth_provider=auth_provider,
                 profile_image_url=picture,
                 is_active=True,
@@ -894,10 +905,14 @@ class AuthService:
         if not user:
             raise ValueError("User account not found.")
 
-        from app.models.screening import Screening
+        from app.models.dataset import Dataset
+        from app.models.ecg_analysis import EcgAnalysisRecord
         from app.models.notification import Notification
+        from app.models.screening import Screening
 
         await db.execute(delete(Screening).where(Screening.user_id == user_id))
+        await db.execute(delete(EcgAnalysisRecord).where(EcgAnalysisRecord.user_id == user_id))
+        await db.execute(delete(Dataset).where(Dataset.user_id == user_id))
         await db.execute(delete(Notification).where(Notification.user_id == user_id))
         await db.execute(delete(UserSession).where(UserSession.user_id == user_id))
         await db.execute(delete(VerificationToken).where(VerificationToken.user_id == user_id))

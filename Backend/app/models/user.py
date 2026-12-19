@@ -38,8 +38,15 @@ class User(Base):
 
     role: Mapped[str] = mapped_column(
         String(30),
-        default="USER",
+        default="CLINICIAN",
         nullable=False,
+    )
+
+    organization_id: Mapped[str | None] = mapped_column(
+        String(64),
+        default="org-default",
+        nullable=True,
+        index=True,
     )
 
     auth_provider: Mapped[str] = mapped_column(

@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
+import {
+  extractAuthHeaders,
+  getBackendUrl,
+  isNonFallbackUpstreamStatus,
+  relayUpstreamError,
+  requireAuthOr401,
+} from "@/lib/backendProxy";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function getBackendUrl(): string {
-  if (process.env.BACKEND_INTERNAL_URL) {
-    return process.env.BACKEND_INTERNAL_URL.replace(/\/$/, "");
-  }
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
-
 export async function POST(req: NextRequest) {
+  const unauth = requireAuthOr401(req);
+  if (unauth) return unauth;
+
   let filename = "ecg_upload.jpg";
   let imageBase64 = "";
   let patientAge: unknown = undefined;
@@ -72,11 +72,12 @@ export async function POST(req: NextRequest) {
 
     const backendUrl = getBackendUrl();
     const targetEndpoint = `${backendUrl}/inference/cardiac-ecg`;
+    const { headers: authHeaders } = extractAuthHeaders(req);
 
     try {
       const upstreamResp = await fetch(targetEndpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify({
           image_base64: cleanB64,
           filename: filename,
@@ -91,10 +92,8 @@ export async function POST(req: NextRequest) {
           return NextResponse.json(liveData);
         }
       }
-      if (upstreamResp.status === 400 || upstreamResp.status === 422) {
-        const errJson = await upstreamResp.json().catch(() => ({}));
-        const detailMsg = errJson.detail || errJson.message || "Invalid cardiac ECG input.";
-        return NextResponse.json({ success: false, detail: detailMsg, error: detailMsg }, { status: upstreamResp.status });
+      if (isNonFallbackUpstreamStatus(upstreamResp.status)) {
+        return await relayUpstreamError(upstreamResp, "Invalid cardiac ECG input.");
       }
       console.warn(`[Cardiac ECG API] Upstream backend returned HTTP ${upstreamResp.status}. Activating autonomous edge engine.`);
     } catch (upstreamErr: any) {

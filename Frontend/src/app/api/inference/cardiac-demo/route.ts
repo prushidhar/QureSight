@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
+import {
+  extractAuthHeaders,
+  getBackendUrl,
+  isNonFallbackUpstreamStatus,
+  relayUpstreamError,
+  requireAuthOr401,
+} from "@/lib/backendProxy";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function getBackendUrl(): string {
-  if (process.env.BACKEND_INTERNAL_URL) {
-    return process.env.BACKEND_INTERNAL_URL.replace(/\/$/, "");
-  }
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
-
 export async function POST(req: NextRequest) {
+  const unauth = requireAuthOr401(req);
+  if (unauth) return unauth;
+
   let sampleType = "mi";
   let patientAge: unknown = undefined;
   try {
@@ -43,11 +43,12 @@ export async function POST(req: NextRequest) {
 
   const backendUrl = getBackendUrl();
   const targetEndpoint = `${backendUrl}/inference/cardiac-demo`;
+  const { headers: authHeaders } = extractAuthHeaders(req);
 
   try {
     const resp = await fetch(targetEndpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({ sample_type: sampleType, ...(patientAge !== undefined ? { patient_age: patientAge } : {}) }),
       signal: AbortSignal.timeout(8000), // Fast 8s timeout to avoid Vercel edge termination
     });
@@ -58,10 +59,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(liveData);
       }
     }
-    if (resp.status === 400 || resp.status === 422) {
-      const errJson = await resp.json().catch(() => ({}));
-      const detailMsg = errJson.detail || errJson.message || "Invalid cardiac demo parameter.";
-      return NextResponse.json({ success: false, detail: detailMsg, error: detailMsg }, { status: resp.status });
+    if (isNonFallbackUpstreamStatus(resp.status)) {
+      return await relayUpstreamError(resp, "Invalid cardiac demo parameter.");
     }
     console.warn(`[Cardiac Demo API] Upstream backend returned HTTP ${resp.status}. Activating autonomous edge engine.`);
   } catch (error: any) {

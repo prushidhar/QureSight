@@ -54,10 +54,10 @@ INVALID_CKD_CASES = [
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("case_name,biomarkers,expected_keyword", INVALID_BREAST_CANCER_CASES)
-async def test_rejects_invalid_breast_cancer_inputs(case_name, biomarkers, expected_keyword):
+async def test_rejects_invalid_breast_cancer_inputs(case_name, biomarkers, expected_keyword, clinician_headers):
     payload = {"model_name": "transfinite_1", "biomarkers": biomarkers}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/breast-cancer", json=payload)
+        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_headers)
     assert response.status_code == 422, f"{case_name} was not rejected: {response.status_code}"
     data = response.json()
     msg = (data.get("detail") or data.get("message") or "").lower()
@@ -69,9 +69,9 @@ async def test_rejects_invalid_breast_cancer_inputs(case_name, biomarkers, expec
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("case_name,payload,expected_keyword", INVALID_CKD_CASES)
-async def test_rejects_invalid_ckd_inputs(case_name, payload, expected_keyword):
+async def test_rejects_invalid_ckd_inputs(case_name, payload, expected_keyword, clinician_headers):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/chronic-kidney", json=payload)
+        response = await ac.post("/inference/chronic-kidney", json=payload, headers=clinician_headers)
     assert response.status_code == 422, f"{case_name} was not rejected: {response.status_code}"
     data = response.json()
     msg = (data.get("detail") or data.get("message") or "").lower()
@@ -167,9 +167,9 @@ INVALID_COMMON_SENSE_AND_AGE_CASES = [
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("case_name,endpoint,payload", INVALID_COMMON_SENSE_AND_AGE_CASES)
-async def test_rejects_invalid_age_and_common_sense_inputs(case_name, endpoint, payload):
+async def test_rejects_invalid_age_and_common_sense_inputs(case_name, endpoint, payload, clinician_headers):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post(endpoint, json=payload)
+        response = await ac.post(endpoint, json=payload, headers=clinician_headers)
     assert response.status_code == 422, f"{case_name} on {endpoint} was not rejected: {response.status_code} {response.text}"
     data = response.json()
     msg = (data.get("detail") or data.get("message") or "").lower()

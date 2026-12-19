@@ -11,7 +11,9 @@ class UserProfile(BaseModel):
     username: str
     email: EmailStr
     fullName: str | None = Field(default=None, serialization_alias="fullName")
-    role: str = Field(default="USER", serialization_alias="role")
+    role: str = Field(default="CLINICIAN", serialization_alias="role")
+    organizationId: str | None = Field(default="org-default", serialization_alias="organizationId")
+    permissions: list[str] = Field(default_factory=list, serialization_alias="permissions")
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified")
     profileImageUrl: str | None = Field(default=None, serialization_alias="profileImageUrl")
@@ -81,6 +83,7 @@ class RegisterRequest(BaseModel):
 
     model_config = ConfigDict(
         populate_by_name=True,
+        extra="forbid",
     )
 
 

@@ -143,6 +143,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   // User state & session verification (100% Real Live Auth)
   const [userName, setUserName] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
+  const [userRole, setUserRole] = useState<string>("CLINICIAN");
   const [userAvatar, setUserAvatar] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
 
@@ -167,6 +168,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
     if (cachedUser) {
       setUserName(cachedUser.fullName || cachedUser.username || "");
       setUserEmail(cachedUser.email || "");
+      setUserRole((cachedUser.role || "CLINICIAN").toUpperCase());
       if (cachedUser.profileImageUrl) {
         setUserAvatar(cachedUser.profileImageUrl);
       }
@@ -181,6 +183,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
         if (user) {
           setUserName(user.fullName || user.username || "");
           setUserEmail(user.email || "");
+          setUserRole((user.role || "CLINICIAN").toUpperCase());
           if (user.profileImageUrl) {
             setUserAvatar(user.profileImageUrl);
           }
@@ -474,11 +477,18 @@ export default function AppLayout({ children }: AppLayoutProps) {
               </AnimatePresence>
             </div>
 
-            {/* Account Icon in Header (Routes to /account) */}
+            {/* Server-Verified Role Pill + Account Icon in Header (Routes to /account) */}
+            <Link
+              href="/account"
+              className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full bg-[#F0F7F5] border border-[#CBE0DC] text-[10px] font-mono font-bold text-[#006766] hover:bg-[#E2F2EE] transition-colors"
+              title={`Authenticated Role: ${userRole}`}
+            >
+              {userRole}
+            </Link>
             <Link
               href="/account"
               aria-label="User Account Settings"
-              title={`Account Settings: ${userName}`}
+              title={`Account Settings: ${userName} (${userRole})`}
               className="w-8 h-8 rounded-full bg-[#006766] text-white border border-[#00B489]/40 flex items-center justify-center cursor-pointer overflow-hidden shadow-xs hover:ring-2 hover:ring-[#00B489]/40 transition-all shrink-0"
             >
               {userAvatar ? (

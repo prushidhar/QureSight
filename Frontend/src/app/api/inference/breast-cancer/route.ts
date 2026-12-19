@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { validateClinicalInputs } from "@/lib/clinicalValidation";
+import {
+  extractAuthHeaders,
+  getBackendUrl,
+  isNonFallbackUpstreamStatus,
+  relayUpstreamError,
+  requireAuthOr401,
+} from "@/lib/backendProxy";
 
 export const maxDuration = 60; // 60-second timeout for serverless function
 
@@ -80,6 +86,8 @@ function calculateMorphometricIndex(biomarkers: Record<string, number>) {
 }
 
 export async function POST(req: NextRequest) {
+  const unauth = requireAuthOr401(req);
+  if (unauth) return unauth;
   try {
     const body = await req.json();
     const {
@@ -149,14 +157,15 @@ export async function POST(req: NextRequest) {
     const { morphometricIndex, dimensionDetails } = calculateMorphometricIndex(b);
 
     // Connect to real Python Backend (Port 8000) running trained PyTorch, PennyLane & Scikit-Learn pipelines
-    const backendUrl = process.env.BACKEND_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+    const backendUrl = getBackendUrl();
+    const { headers: authHeaders } = extractAuthHeaders(req);
     let livePythonData: any = null;
 
     try {
       const [tfResp, cxResp] = await Promise.all([
         fetch(`${backendUrl}/inference/breast-cancer`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders },
           body: JSON.stringify({
             model_name: "transfinite_1",
             biomarkers: b,
@@ -165,7 +174,7 @@ export async function POST(req: NextRequest) {
         }),
         fetch(`${backendUrl}/inference/breast-cancer`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders },
           body: JSON.stringify({
             model_name: "cx_01",
             biomarkers: b,
@@ -173,6 +182,13 @@ export async function POST(req: NextRequest) {
           signal: AbortSignal.timeout(10000),
         }),
       ]);
+
+      if (isNonFallbackUpstreamStatus(tfResp.status)) {
+        return await relayUpstreamError(tfResp, "Access denied or invalid input.");
+      }
+      if (isNonFallbackUpstreamStatus(cxResp.status)) {
+        return await relayUpstreamError(cxResp, "Access denied or invalid input.");
+      }
 
       if (tfResp.ok && cxResp.ok) {
         const tfData = await tfResp.json();
@@ -321,7 +337,7 @@ export async function POST(req: NextRequest) {
       try {
         const alephResp = await fetch(`${backendUrl}/inference/breast-cancer`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...authHeaders },
           body: JSON.stringify({
             model_name: "aleph_1",
             biomarkers: b,
@@ -329,6 +345,9 @@ export async function POST(req: NextRequest) {
           }),
           signal: AbortSignal.timeout(resolvedIbmToken ? 45000 : 10000),
         });
+        if (isNonFallbackUpstreamStatus(alephResp.status)) {
+          return await relayUpstreamError(alephResp, "Access denied or invalid input.");
+        }
         if (alephResp.ok) {
           const alephData = await alephResp.json();
           if (alephData?.telemetry) {
@@ -430,42 +449,7 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString()
     };
 
-    // Asynchronously log to Supabase if configured
-    try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-      if (supabaseUrl && supabaseKey) {
-        const supabase = createClient(supabaseUrl, supabaseKey);
-        await supabase.from("screenings").insert({
-          id: `scr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          patient_id: patient_info.patient_id || "QS-PATIENT-001",
-          patient_name: patient_info.name || "Test Patient",
-          patient_age: patient_info.age ? parseInt(patient_info.age) : null,
-          patient_gender: patient_info.gender || "Female",
-          disease_type: "breast-cancer",
-          model_family,
-          execution_mode,
-          quantum_prediction: primaryTelemetry.prediction_label,
-          quantum_confidence: primaryTelemetry.confidence_percentage,
-          classical_prediction: cxTelemetry.prediction_label,
-          classical_confidence: cxTelemetry.confidence_percentage,
-          risk_level: primaryTelemetry.risk_tag,
-          risk_score: primaryTelemetry.composite_risk_score,
-          morphometric_index: morphometricIndex,
-          top_driver: shapAttributions[0]?.featureName || "Cell Size",
-          quantum_execution_time_ms: Math.round(latencyMs),
-          input_features: b,
-          gate_attributions: shapAttributions,
-          shap_attributions: shapAttributions,
-          hardware_receipt: hardwareReceipt,
-          clinical_note: `${primaryTelemetry.risk_tier} - ${primaryTelemetry.clinical_action}`
-        });
-      }
-    } catch (dbErr) {
-      console.warn("Supabase background logging notice:", dbErr);
-    }
-
+    // Screening persistence is enforced solely via FastAPI /screenings with user JWT & RBAC ownership.
     return NextResponse.json(responsePayload);
   } catch (error: any) {
     console.error("Inference Engine API Error:", error);

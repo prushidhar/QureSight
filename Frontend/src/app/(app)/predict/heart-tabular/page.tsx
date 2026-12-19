@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
+import { authFetch } from "@/lib/api";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
 import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
@@ -135,7 +136,7 @@ export default function HeartTabularStudioPage() {
     setIsEvaluating(true);
     setTelemetry(null);
     try {
-      const res = await fetch("/api/inference/heart-disease-tabular", {
+      const res = await authFetch("/api/inference/heart-disease-tabular", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...values, age: Number(ageInput) }),

@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
+import { authFetch } from "@/lib/api";
+import MitbihEcgSignalPanel from "@/components/predict/MitbihEcgSignalPanel";
 import BatchUploadPanel from "@/components/predict/BatchUploadPanel";
 import BatchResultsTable from "@/components/predict/BatchResultsTable";
 import { executeBatch, type BatchSession, type BatchRecord } from "@/services/batch.service";
@@ -173,7 +175,7 @@ export default function HeartDiseaseStudioPage() {
   const [viewMode, setViewMode] = useState<"heatmap" | "raw">("heatmap");
 
   // ── Batch Mode State ──────────────────────────────────────────────────
-  const [screeningMode, setScreeningMode] = useState<"single" | "batch">("single");
+  const [screeningMode, setScreeningMode] = useState<"mitdb_signal" | "single" | "batch">("mitdb_signal");
   const [batchParseResult, setBatchParseResult] = useState<BatchParseResult | null>(null);
   const [batchSession, setBatchSession] = useState<BatchSession | null>(null);
   const [isBatchExecuting, setIsBatchExecuting] = useState(false);
@@ -653,7 +655,7 @@ export default function HeartDiseaseStudioPage() {
 
         if (selectedReferenceKey) {
           // Direct reference sample route through Next.js API
-          res = await fetch("/api/inference/cardiac-demo", {
+          res = await authFetch("/api/inference/cardiac-demo", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -666,13 +668,13 @@ export default function HeartDiseaseStudioPage() {
           const formData = new FormData();
           formData.append("file", imageFile);
           formData.append("patient_age", String(Number(patientAge)));
-          res = await fetch("/api/inference/cardiac-ecg", {
+          res = await authFetch("/api/inference/cardiac-ecg", {
             method: "POST",
             body: formData,
           });
         } else {
           // Real base64 upload through Next.js API
-          res = await fetch("/api/inference/cardiac-ecg", {
+          res = await authFetch("/api/inference/cardiac-ecg", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -889,15 +891,25 @@ export default function HeartDiseaseStudioPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="font-sans text-2xl sm:text-3xl font-extrabold text-[#082827] tracking-tight">
-                    12-Lead ECG Cardiac Studio
+                    ECG Arrhythmia &amp; Electrophysiology Studio
                   </h1>
-                  <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-800 font-bold flex items-center gap-1">
-                    <Lock size={10} />
-                    LOCKED • PHASE 2 CALIBRATION
+                  <span
+                    className={`text-[11px] font-mono px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1 ${
+                      screeningMode === "mitdb_signal"
+                        ? "bg-emerald-50 border border-emerald-300 text-emerald-800"
+                        : "bg-amber-50 border border-amber-300 text-amber-800"
+                    }`}
+                  >
+                    {screeningMode === "mitdb_signal" ? <Activity size={10} /> : <Lock size={10} />}
+                    {screeningMode === "mitdb_signal"
+                      ? "ACTIVE • PHYSIONET MIT-BIH (360 HZ)"
+                      : "CALIBRATION LOCK (LEGACY PHOTO STRIPS)"}
                   </span>
                 </div>
                 <p className="text-xs text-[#5A7470]">
-                  Clinical Safety Protocol: Custom mobile phone photo ingestion locked. Switch to Cardiovascular Hemodynamics (CAD) for active risk assessment.
+                  {screeningMode === "mitdb_signal"
+                    ? "Public-data NeuroKit2 beat detection + patient-disjoint scikit-learn classifier (research/demo output; uncalibrated phone photos remain locked)."
+                    : "Clinical Safety Protocol: Uncalibrated phone camera photo ingestion remains locked; use PhysioNet MIT-BIH Signal Studio or CAD Studio."}
                 </p>
               </div>
             </div>
@@ -941,33 +953,44 @@ export default function HeartDiseaseStudioPage() {
         </div>
       </div>
 
-      {/* ── CLINICAL SAFETY CALIBRATION BANNER ── */}
-      <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-[#082827] flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-start gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
-            <Lock size={18} />
+      {/* ── CLINICAL SAFETY CALIBRATION BANNER (legacy phone-photo tabs only) ── */}
+      {screeningMode !== "mitdb_signal" && (
+        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-[#082827] flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+              <Lock size={18} />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-bold text-amber-950 text-sm flex items-center gap-2">
+                Diagnostic Photo Ingestion Locked for Multi-Center Clinical Calibration
+              </h3>
+              <p className="text-xs text-amber-900 leading-relaxed font-sans max-w-3xl">
+                To guarantee diagnostic safety and eliminate false positive alarms, uncalibrated mobile camera photo ingestion is locked. Switch to the active <strong>PhysioNet MIT-BIH Signal Studio</strong> tab for reproducible waveform &amp; beat classification, or launch <strong>Cardiovascular Hemodynamics (CAD)</strong>.
+              </p>
+            </div>
           </div>
-          <div className="space-y-1">
-            <h3 className="font-bold text-amber-950 text-sm flex items-center gap-2">
-              Diagnostic Ingestion Locked for Multi-Center Clinical Calibration
-            </h3>
-            <p className="text-xs text-amber-900 leading-relaxed font-sans max-w-3xl">
-              To guarantee diagnostic safety and eliminate false positive alarms, uncalibrated mobile camera photo ingestion is locked. Variations in phone camera optics, lighting angles, and paper fold shadows can distort ST segment baselines. Please use the verified <strong>Cardiovascular Hemodynamics (CAD)</strong> Studio for clinical risk assessment, or inspect calibrated benchmarks below.
-            </p>
-          </div>
+          <Link
+            href="/predict/heart-tabular"
+            className="shrink-0 px-4 py-2.5 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white font-semibold text-xs flex items-center gap-2 transition-all shadow-md shadow-[#006766]/20 cursor-pointer self-start md:self-auto"
+          >
+            <span>Launch Verified CAD Studio</span>
+            <ChevronRight size={14} />
+          </Link>
         </div>
-        <Link
-          href="/predict/heart-tabular"
-          className="shrink-0 px-4 py-2.5 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white font-semibold text-xs flex items-center gap-2 transition-all shadow-md shadow-[#006766]/20 cursor-pointer self-start md:self-auto"
-        >
-          <span>Launch Verified CAD Studio</span>
-          <ChevronRight size={14} />
-        </Link>
-      </div>
+      )}
 
       {/* ── SCREENING MODE TOGGLE ── */}
-      <div className="flex items-center gap-2">
-        <div className="inline-flex p-1 rounded-xl bg-white border border-[#DFEBE8] shadow-2xs">
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="inline-flex p-1 rounded-xl bg-white border border-[#DFEBE8] shadow-2xs flex-wrap">
+          <button
+            onClick={() => { setScreeningMode("mitdb_signal"); setBatchSession(null); setBatchParseResult(null); }}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
+              screeningMode === "mitdb_signal" ? "bg-[#006766] text-white shadow-xs" : "text-[#5A7470] hover:text-[#082827]"
+            }`}
+          >
+            <Activity size={14} />
+            PhysioNet MIT-BIH Signal (Active)
+          </button>
           <button
             onClick={() => { setScreeningMode("single"); setBatchSession(null); setBatchParseResult(null); }}
             className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
@@ -975,7 +998,7 @@ export default function HeartDiseaseStudioPage() {
             }`}
           >
             <User size={14} />
-            Single Patient
+            Legacy Strip Photo (Locked)
           </button>
           <button
             onClick={() => setScreeningMode("batch")}
@@ -984,7 +1007,7 @@ export default function HeartDiseaseStudioPage() {
             }`}
           >
             <Users size={14} />
-            Batch Screening (Bulk ECG / ZIP)
+            Batch Screening (ZIP)
           </button>
         </div>
         {screeningMode === "batch" && batchSession && batchSession.isComplete && (
@@ -993,6 +1016,9 @@ export default function HeartDiseaseStudioPage() {
           </span>
         )}
       </div>
+
+      {/* ── PHYSIONET MIT-BIH SIGNAL STUDIO (R3 ACTIVE WORKFLOW) ── */}
+      {screeningMode === "mitdb_signal" && <MitbihEcgSignalPanel />}
 
       {/* ── BATCH MODE CONTENT ── */}
       {screeningMode === "batch" && (

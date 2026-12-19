@@ -103,8 +103,6 @@ export function getUserData(): Record<string, unknown> | null {
 
 export function clearAuth(): void {
   if (typeof window === 'undefined') return;
-  // Note: Patient screening records are immutable medical audit logs and are intentionally
-  // preserved across sessions unless explicitly cleared by the user in Settings.
   localStorage.removeItem(TOKEN_KEYS.ACCESS_TOKEN);
   localStorage.removeItem(TOKEN_KEYS.REFRESH_TOKEN);
   localStorage.removeItem(TOKEN_KEYS.USER_DATA);
@@ -112,6 +110,41 @@ export function clearAuth(): void {
   localStorage.removeItem(TOKEN_KEYS.USER_NAME);
   localStorage.removeItem(TOKEN_KEYS.USER_AVATAR);
   localStorage.removeItem('quresight_is_new_registration');
+  // Clear client-side screening caches to prevent cross-user patient visibility on shared browsers
+  const keysToDelete: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (
+      k &&
+      (k === 'quresight_all_screenings' ||
+        k.startsWith('quresight_screenings_') ||
+        k.startsWith('quresight_user_screenings'))
+    ) {
+      keysToDelete.push(k);
+    }
+  }
+  keysToDelete.forEach((k) => localStorage.removeItem(k));
+}
+
+export function getAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getAccessToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+}
+
+export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const incomingHeaders =
+    init.headers instanceof Headers
+      ? Object.fromEntries(init.headers.entries())
+      : Array.isArray(init.headers)
+        ? Object.fromEntries(init.headers)
+        : (init.headers as Record<string, string> | undefined) || {};
+
+  const mergedHeaders = getAuthHeaders(incomingHeaders);
+  return fetch(input, {
+    ...init,
+    headers: mergedHeaders,
+    credentials: init.credentials ?? 'include',
+  });
 }
 
 export function isAuthenticated(): boolean {

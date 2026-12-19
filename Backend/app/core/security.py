@@ -78,6 +78,8 @@ def create_access_token(
     subject: str,
     expires_minutes: int | None = None,
     session_id: str | None = None,
+    role: str | None = None,
+    organization_id: str | None = None,
 ) -> str:
     """Creates a signed short-lived JWT access token."""
     exp_mins = expires_minutes or settings.ACCESS_TOKEN_EXPIRE_MINUTES
@@ -94,6 +96,10 @@ def create_access_token(
 
     if session_id:
         payload["sid"] = session_id
+    if role:
+        payload["role"] = role
+    if organization_id:
+        payload["org"] = organization_id
 
     return jwt.encode(
         payload,

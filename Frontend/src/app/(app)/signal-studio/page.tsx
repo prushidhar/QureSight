@@ -89,7 +89,14 @@ export default function SignalStudioPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/predict/heart-disease"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-[#DFEBE8] hover:border-[#006766] text-[#082827] font-semibold text-xs transition-all cursor-pointer"
+            >
+              <span>Open PhysioNet ECG Signal Studio</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#006766]" />
+            </Link>
             <Link
               href="/benchmarks"
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-[#006766] to-[#0A4F46] hover:from-[#005756] hover:to-[#083E37] text-white font-semibold text-xs shadow-md shadow-[#006766]/25 transition-all cursor-pointer active:scale-98"

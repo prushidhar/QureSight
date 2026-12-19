@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateClinicalInputs } from "@/lib/clinicalValidation";
+import {
+  extractAuthHeaders,
+  getBackendUrl,
+  isNonFallbackUpstreamStatus,
+  relayUpstreamError,
+  requireAuthOr401,
+} from "@/lib/backendProxy";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-
-function getBackendUrl(): string {
-  if (process.env.BACKEND_INTERNAL_URL) {
-    return process.env.BACKEND_INTERNAL_URL.replace(/\/$/, "");
-  }
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
 
 function computeHeartTabularInference(body: any) {
   const age = Number(body.age ?? 55);
@@ -108,6 +105,8 @@ function computeHeartTabularInference(body: any) {
 }
 
 export async function POST(req: NextRequest) {
+  const unauth = requireAuthOr401(req);
+  if (unauth) return unauth;
   try {
     const body = await req.json();
     const validation = validateClinicalInputs("heart-tabular", body ?? {}, { requireAll: true });
@@ -124,11 +123,12 @@ export async function POST(req: NextRequest) {
     }
 
     const backendUrl = getBackendUrl();
+    const { headers: authHeaders } = extractAuthHeaders(req);
 
     try {
       const res = await fetch(`${backendUrl}/inference/heart-disease-tabular`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeaders },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(6000),
       });
@@ -138,13 +138,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(json);
       }
 
-      if (res.status === 400 || res.status === 422) {
-        const errJson = await res.json().catch(() => ({}));
-        const detailMsg = errJson.detail || errJson.message || "Invalid cardiology clinical biomarker input.";
-        return NextResponse.json(
-          { success: false, detail: detailMsg, error: detailMsg },
-          { status: res.status }
-        );
+      if (isNonFallbackUpstreamStatus(res.status)) {
+        return await relayUpstreamError(res, "Invalid cardiology clinical biomarker input.");
       }
     } catch {
       // Backend unreachable or offline — use verified edge QML pipeline

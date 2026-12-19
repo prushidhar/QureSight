@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
+import { authFetch } from "@/lib/api";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
 import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
@@ -132,7 +133,7 @@ export default function LiverILPDStudioPage() {
     setIsEvaluating(true);
     setTelemetry(null);
     try {
-      const res = await fetch("/api/inference/liver-ilpd", {
+      const res = await authFetch("/api/inference/liver-ilpd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...values, Age: Number(ageInput) }),

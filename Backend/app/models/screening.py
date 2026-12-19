@@ -15,6 +15,9 @@ class Screening(Base):
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    organization_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True, default="org-default"
+    )
     patient_id: Mapped[str] = mapped_column(String(128), nullable=False)
     patient_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     patient_age: Mapped[int | None] = mapped_column(Integer, nullable=True)

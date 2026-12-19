@@ -1,6 +1,10 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+_FORBIDDEN_OWNERSHIP_FIELDS = frozenset(
+    {"user_id", "userId", "owner_id", "ownerId", "organization_id", "organizationId", "role"}
+)
 
 
 class ScreeningCreate(BaseModel):
@@ -29,14 +33,44 @@ class ScreeningCreate(BaseModel):
     aiSynthesis: Optional[Dict[str, Any]] = Field(None, alias="ai_synthesis")
     clinicalNote: Optional[str] = Field(None, alias="clinical_note")
 
+    @model_validator(mode="before")
+    @classmethod
+    def reject_client_ownership_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            forbidden_found = _FORBIDDEN_OWNERSHIP_FIELDS.intersection(data.keys())
+            if forbidden_found:
+                raise ValueError(
+                    "Ownership, tenant, and role fields are assigned by the server and cannot be supplied by clients."
+                )
+        return data
+
     model_config = {
         "populate_by_name": True,
         "extra": "ignore",
     }
 
 
+class ScreeningBatchCreate(BaseModel):
+    records: List[ScreeningCreate] = Field(..., min_length=1, max_length=100)
+
+    model_config = {
+        "extra": "forbid",
+    }
+
+
+class ScreeningUpdate(BaseModel):
+    clinicalNote: Optional[str] = Field(None, alias="clinical_note", max_length=2000)
+
+    model_config = {
+        "populate_by_name": True,
+        "extra": "forbid",
+    }
+
+
 class ScreeningResponse(BaseModel):
     id: str
+    userId: int = Field(..., serialization_alias="userId", validation_alias="user_id")
+    organizationId: Optional[str] = Field(None, serialization_alias="organizationId", validation_alias="organization_id")
     patientId: Optional[str] = Field(None, serialization_alias="patientId", validation_alias="patient_id")
     patientName: Optional[str] = Field(None, serialization_alias="patientName", validation_alias="patient_name")
     patientAge: Optional[int] = Field(None, serialization_alias="patientAge", validation_alias="patient_age")

@@ -56,6 +56,7 @@ import { PatientMetadata } from "@/lib/medicalReportParser";
 import { showToast } from "@/components/common/ToastNotification";
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import { ScreeningService } from "@/services/screening.service";
+import { authFetch } from "@/lib/api";
 import { executeBatch, type BatchSession, type BatchRecord } from "@/services/batch.service";
 import { type BatchParseResult } from "@/lib/batchFileProcessor";
 import {
@@ -447,7 +448,7 @@ export default function BreastCancerDetailPage() {
 
     try {
       // 1. Call the Dedicated Inference Engine API
-      const response = await fetch("/api/inference/breast-cancer", {
+      const response = await authFetch("/api/inference/breast-cancer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

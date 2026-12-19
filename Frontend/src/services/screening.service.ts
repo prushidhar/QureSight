@@ -24,7 +24,7 @@ export interface StoredPrediction {
   consensusStatus?: "Concordant" | "Discordant";
   quantumExecutionTimeMs?: number;
   classicalExecutionTimeMs?: number;
-  inputFeatures?: Record<string, number>;
+  inputFeatures?: Record<string, any>;
   gateAttributions?: Array<{ name: string; impact: number; description: string }>;
   clinicalNote?: string;
   imageUrl?: string;
@@ -292,10 +292,20 @@ export const REAL_HISTORICAL_SCREENINGS: StoredPrediction[] = [
   },
 ];
 
-function getUserScreeningKey(): string {
-  if (typeof window === "undefined") return "quresight_user_screenings";
-  const email = localStorage.getItem("quresight_user_email") || "default";
-  return `quresight_screenings_${email}`;
+function getUserScreeningKey(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const rawUser = localStorage.getItem("quresight_user_data");
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.id) return `quresight_screenings_uid_${parsed.id}`;
+      if (parsed?.email) return `quresight_screenings_${String(parsed.email).toLowerCase()}`;
+    }
+  } catch {
+    // ignore malformed user JSON
+  }
+  const email = localStorage.getItem("quresight_user_email");
+  return email ? `quresight_screenings_${email.toLowerCase()}` : null;
 }
 
 /**
@@ -374,146 +384,113 @@ function normalizeScreeningRecord(s: any): StoredPrediction {
 
 export class ScreeningService {
   /**
-   * Synchronously returns real user screening records and authentic historical cases
-   * for instant 0ms initial render. Proactively purges any fake/mock items.
+   * Synchronously returns only the currently authenticated user's own cached records.
+   * Never scans cross-user keys or injects global cohort patient records across tenants.
    */
   static getCachedScreenings(): StoredPrediction[] {
-    if (typeof window === "undefined") return REAL_HISTORICAL_SCREENINGS;
+    if (typeof window === "undefined") return [];
+
+    const activeKey = getUserScreeningKey();
+    if (!activeKey) return [];
 
     try {
-      const allFoundRecords: StoredPrediction[] = [];
+      const item = localStorage.getItem(activeKey);
+      if (!item) return [];
+      const parsed = JSON.parse(item);
+      if (!Array.isArray(parsed)) return [];
+
+      const ownedRecords: StoredPrediction[] = [];
       const seenIds = new Set<string>();
-
-      // 1. Gather real user records from all relevant localStorage keys
-      const candidateKeys: string[] = [
-        getUserScreeningKey(),
-        "quresight_all_screenings",
-        "quresight_screenings_default",
-        "quresight_user_screenings",
-        "quresight_prediction_history",
-      ];
-
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && (key.startsWith("quresight_screenings_") || key.startsWith("quresight_user_screenings"))) {
-          if (!candidateKeys.includes(key)) {
-            candidateKeys.push(key);
-          }
+      for (const raw of parsed) {
+        if (raw && raw.id && !seenIds.has(raw.id) && !isFakeSample(raw)) {
+          ownedRecords.push(normalizeScreeningRecord(raw));
+          seenIds.add(raw.id);
         }
       }
 
-      for (const key of candidateKeys) {
-        try {
-          const item = localStorage.getItem(key);
-          if (!item) continue;
-          const parsed = JSON.parse(item);
-          if (Array.isArray(parsed)) {
-            for (const raw of parsed) {
-              if (raw && raw.id && !seenIds.has(raw.id) && !isFakeSample(raw)) {
-                allFoundRecords.push(normalizeScreeningRecord(raw));
-                seenIds.add(raw.id);
-              }
-            }
-          }
-        } catch {
-          // ignore corrupted key
-        }
-      }
-
-      // 2. Ensure all verified real historical records from the DB are present
-      for (const realRecord of REAL_HISTORICAL_SCREENINGS) {
-        if (!seenIds.has(realRecord.id)) {
-          allFoundRecords.push(realRecord);
-          seenIds.add(realRecord.id);
-        }
-      }
-
-      // Sort by createdAt descending (newest first)
-      allFoundRecords.sort((a, b) => {
+      ownedRecords.sort((a, b) => {
         const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
         return timeB - timeA;
       });
 
-      // Persist cleaned list (without any fake data)
-      try {
-        const activeKey = getUserScreeningKey();
-        localStorage.setItem(activeKey, JSON.stringify(allFoundRecords));
-        localStorage.setItem("quresight_all_screenings", JSON.stringify(allFoundRecords));
-      } catch {
-        // ignore storage quota
-      }
-
-      return allFoundRecords;
+      return ownedRecords;
     } catch {
-      return REAL_HISTORICAL_SCREENINGS;
+      return [];
     }
   }
 
   /**
-   * Fetch persistent screening records from the remote backend database
-   * and merge them with local real records.
+   * Fetch ownership-scoped screening records directly from FastAPI (`/screenings`).
+   * Scoped server-side by JWT user_id (or organization_id when ADMIN specifies scope="org").
    */
-  static async getScreenings(): Promise<StoredPrediction[]> {
-    const cached = ScreeningService.getCachedScreenings();
+  static async getScreenings(scope: "own" | "org" = "own"): Promise<StoredPrediction[]> {
+    const activeKey = getUserScreeningKey();
 
     try {
       const response = await apiClient.get<StoredPrediction[]>("/screenings", {
-        timeout: 4500,
+        params: scope === "org" ? { scope: "org" } : undefined,
+        timeout: 6000,
       });
 
-      if (response.data && Array.isArray(response.data) && response.data.length > 0) {
+      if (response.data && Array.isArray(response.data)) {
         const backendRecords = response.data
           .filter((s) => !isFakeSample(s))
           .map((s: any) => normalizeScreeningRecord(s));
 
-        const merged: StoredPrediction[] = [];
-        const seen = new Set<string>();
-
-        // 1. Remote backend records first
-        for (const r of backendRecords) {
-          if (r.id && !seen.has(r.id)) {
-            merged.push(r);
-            seen.add(r.id);
-          }
-        }
-
-        // 2. Cached local records next
-        for (const r of cached) {
-          if (r.id && !seen.has(r.id) && !isFakeSample(r)) {
-            merged.push(r);
-            seen.add(r.id);
-          }
-        }
-
-        // 3. Ensure all real historical DB records are present
-        for (const realRecord of REAL_HISTORICAL_SCREENINGS) {
-          if (!seen.has(realRecord.id)) {
-            merged.push(realRecord);
-            seen.add(realRecord.id);
-          }
-        }
-
-        merged.sort((a, b) => {
+        backendRecords.sort((a, b) => {
           const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
           const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
           return timeB - timeA;
         });
 
-        if (typeof window !== "undefined") {
-          const activeKey = getUserScreeningKey();
-          localStorage.setItem(activeKey, JSON.stringify(merged));
-          localStorage.setItem("quresight_all_screenings", JSON.stringify(merged));
+        if (typeof window !== "undefined" && scope === "own" && activeKey) {
+          try {
+            localStorage.setItem(activeKey, JSON.stringify(backendRecords));
+          } catch {
+            // ignore storage quota
+          }
         }
 
-        return merged;
+        return backendRecords;
       }
-    } catch (err) {
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        throw err;
+      }
       console.warn("Could not fetch screenings from remote server:", err);
-      return cached;
+      return ScreeningService.getCachedScreenings();
     }
 
-    return cached;
+    return ScreeningService.getCachedScreenings();
+  }
+
+  static async exportScreeningsServer(
+    fmt: "json" | "csv" = "json",
+    scope: "own" | "org" = "own"
+  ): Promise<Blob> {
+    const response = await apiClient.get("/screenings/export", {
+      params: { fmt, scope },
+      responseType: "blob",
+    });
+    return response.data;
+  }
+
+  static async getScreeningReport(screeningId: string): Promise<any> {
+    const response = await apiClient.get(`/screenings/${encodeURIComponent(screeningId)}/report`);
+    return response.data;
+  }
+
+  static async deleteScreening(screeningId: string): Promise<void> {
+    await apiClient.delete(`/screenings/${encodeURIComponent(screeningId)}`);
+    if (typeof window !== "undefined") {
+      const storageKey = getUserScreeningKey();
+      if (storageKey) {
+        const updated = ScreeningService.getCachedScreenings().filter((r) => r.id !== screeningId);
+        localStorage.setItem(storageKey, JSON.stringify(updated));
+      }
+    }
   }
 
   /**
@@ -580,23 +557,22 @@ export class ScreeningService {
       timestamp: nowStr,
     });
 
-    // Save to user-scoped and universal localStorage for instantaneous UI updates
+    // Save strictly to the authenticated user's own localStorage cache
     if (typeof window !== "undefined") {
       try {
         const storageKey = getUserScreeningKey();
-        const currentList = ScreeningService.getCachedScreenings();
-        const filtered = currentList.filter((r) => r.id !== newRecord.id);
-        const updatedList = [newRecord, ...filtered];
-
-        localStorage.setItem(storageKey, JSON.stringify(updatedList));
-        localStorage.setItem("quresight_all_screenings", JSON.stringify(updatedList));
-        localStorage.setItem("quresight_screenings_default", JSON.stringify(updatedList));
+        if (storageKey) {
+          const currentList = ScreeningService.getCachedScreenings();
+          const filtered = currentList.filter((r) => r.id !== newRecord.id);
+          const updatedList = [newRecord, ...filtered];
+          localStorage.setItem(storageKey, JSON.stringify(updatedList));
+        }
       } catch (e) {
         console.warn("Could not save screening to localStorage:", e);
       }
     }
 
-    // Persist to backend database (FastAPI / Supabase)
+    // Persist to backend database (FastAPI with JWT ownership)
     try {
       const backendPayload = {
         id: newRecord.id,
@@ -622,7 +598,10 @@ export class ScreeningService {
       };
 
       await apiClient.post("/screenings", backendPayload);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        throw err;
+      }
       console.warn("Could not persist screening record to backend:", err);
     }
 
@@ -643,14 +622,16 @@ export class ScreeningService {
   }
 
   /**
-   * Resets custom user screenings back to authentic historical screening records.
+   * Clears the authenticated user's own screening records from backend and local cache.
    */
   static async clearAllScreenings(): Promise<void> {
     if (typeof window !== "undefined") {
       const storageKey = getUserScreeningKey();
-      localStorage.setItem(storageKey, JSON.stringify(REAL_HISTORICAL_SCREENINGS));
-      localStorage.setItem("quresight_all_screenings", JSON.stringify(REAL_HISTORICAL_SCREENINGS));
-      localStorage.setItem("quresight_screenings_default", JSON.stringify(REAL_HISTORICAL_SCREENINGS));
+      if (storageKey) {
+        localStorage.removeItem(storageKey);
+      }
+      localStorage.removeItem("quresight_all_screenings");
+      localStorage.removeItem("quresight_screenings_default");
       localStorage.removeItem("quresight_prediction_history");
     }
     try {

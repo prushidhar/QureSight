@@ -101,8 +101,14 @@ cd QureSight
    ```bash
    pip install -r requirements.txt
    ```
-5. Set up datasets:
-   Download the WDBC, Cardiac ECG, and Neurological EEG datasets and place them in the designated `Backend/data/` folder (or as defined by the data pipeline).
+5. Download and cache public PhysioNet MIT-BIH Arrhythmia data + train the patient-disjoint ECG model (large raw `.dat`/`.hea`/`.atr` files stay gitignored under `Backend/data/`):
+   ```bash
+   cd Backend
+   .\.venv\Scripts\python.exe scripts/download_mitdb.py
+   .\.venv\Scripts\python.exe scripts/train_ecg_mitdb.py
+   ```
+   - Outputs compact deployable artifacts: `Backend/models_v1/artifacts_v1/ecg_mitdb/ecg_beat_classifier.joblib` and `evaluation_report.json`.
+   - If the dataset is not cached locally and PhysioNet is unreachable, `/ecg/status` reports `dataset_cached: false` and `/ecg/records/{id}` returns HTTP `503` without fabricating waveforms.
 
 ---
 

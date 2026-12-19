@@ -30,6 +30,7 @@ import { showToast } from "@/components/common/ToastNotification";
 
 import { AuthService, UserProfile } from "@/services/auth.service";
 import { ScreeningService, StoredPrediction } from "@/services/screening.service";
+import AdminRbacPanel from "@/components/account/AdminRbacPanel";
 
 export default function AccountPage() {
   const [userName, setUserName] = useState<string>("");
@@ -224,7 +225,10 @@ export default function AccountPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-sans text-xl font-bold text-[#082827]">{userName || "Clinical Researcher"}</h2>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-[#E6F7F4] text-[#006766] border border-[#00B489]/30 font-bold">
-                {userProfile?.role ? userProfile.role.toUpperCase() : "RESEARCHER"}
+                {userProfile?.role ? userProfile.role.toUpperCase() : "CLINICIAN"}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
+                {userProfile?.organizationId || "org-default"}
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1 font-semibold">
                 <CheckCircle2 size={10} /> Verified Session
@@ -498,6 +502,9 @@ export default function AccountPage() {
           </div>
         </div>
       </div>
+
+      {/* Role & Privacy Audit Management Console (Server-Enforced ADMIN Only) */}
+      {(userProfile?.role || "").toUpperCase() === "ADMIN" && <AdminRbacPanel />}
     </motion.div>
   );
 }

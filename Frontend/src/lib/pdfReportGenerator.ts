@@ -90,6 +90,23 @@ export interface EngineResult {
   };
 }
 
+export interface EcgSignalReportContext {
+  recordId: string;
+  sourceType?: string;
+  leadName: string;
+  samplingRateHz: number;
+  durationSec: number;
+  windowStartSec?: number;
+  totalBeats: number;
+  normalBeats: number;
+  abnormalBeats: number;
+  abnormalBurdenPct?: number;
+  heartRateBpm: number;
+  modelVersion: string;
+  heldOutAccuracyPct?: number;
+  limitationStatement?: string;
+}
+
 export interface ReportPayload {
   patient: PatientReportData;
   biomarkers: BiomarkerEntry[];
@@ -103,6 +120,7 @@ export interface ReportPayload {
   // Cardiac-specific
   ecgLeadDetected?: string;
   ecgAnatomicalRegion?: string;
+  ecgSignalContext?: EcgSignalReportContext;
 }
 
 // ── Signature Hash ──────────────────────────────────────────────────────────────
@@ -1372,6 +1390,7 @@ export interface OnePageClinicianReportPayload {
   topContributingFeatures: OnePageFeatureDriver[];
   clinicalAction: string;
   explainabilityNote?: string;
+  ecgSignalContext?: EcgSignalReportContext;
 }
 
 export function generateOnePageClinicianReport(payload: OnePageClinicianReportPayload): jsPDF {
@@ -1400,7 +1419,10 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
   doc.text(cleanPdfText(`Ref: ${sig} | ${reportDate}`), PW - M, 10, { align: "right" });
   doc.setFontSize(8);
   doc.setTextColor(215, 228, 236);
-  doc.text(cleanPdfText(`${payload.moduleTitle} | Cohort: ${payload.cohortName}`), M, 17.5);
+  const subtitleSuffix = payload.ecgSignalContext
+    ? ` | RESEARCH / DEMO OUTPUT (MIT-BIH ${payload.ecgSignalContext.recordId})`
+    : "";
+  doc.text(cleanPdfText(`${payload.moduleTitle} | Cohort: ${payload.cohortName}${subtitleSuffix}`), M, 17.5);
 
   // 2. Patient Intake & Overall Verdict Card (28..56mm)
   let y = 28;
@@ -1477,6 +1499,28 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
   doc.text(`Inference Latency: ${Number(payload.quantumSummary.latencyMs ?? 18.0).toFixed(1)} ms`, M + colW + 7, y + 16.5);
 
   y = 84;
+  if (payload.ecgSignalContext) {
+    const ecg = payload.ecgSignalContext;
+    doc.setFillColor(...C.classicBg);
+    doc.setDrawColor(...C.blue);
+    doc.roundedRect(M, y, CW, 17, 1.5, 1.5, "FD");
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...C.blue);
+    doc.text("PHYSIONET ECG SIGNAL & EVALUATION CONTEXT (RESEARCH / DEMO OUTPUT)", M + 3, y + 4.8);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...C.ink);
+    const ecgLine1 = cleanPdfText(
+      `Record: MIT-BIH ${ecg.recordId} (${ecg.leadName}, ${ecg.samplingRateHz} Hz, ${ecg.durationSec}s strip) | Beats: ${ecg.totalBeats} total (${ecg.normalBeats} Normal, ${ecg.abnormalBeats} Arrhythmia) | HR: ${ecg.heartRateBpm} bpm`
+    );
+    const ecgLine2 = cleanPdfText(
+      `Model: ${ecg.modelVersion} | Held-Out Benchmark Accuracy: ${ecg.heldOutAccuracyPct ? `${ecg.heldOutAccuracyPct}% (disjoint records)` : "Cross-validated MIT-BIH"} | Not a medical diagnosis`
+    );
+    doc.text(ecgLine1.slice(0, 128), M + 3, y + 9.8);
+    doc.text(ecgLine2.slice(0, 128), M + 3, y + 14.3);
+    y += 20;
+  }
+
   if (payload.clinicalMetrics && payload.clinicalMetrics.length > 0) {
     const lineMetrics = payload.clinicalMetrics
       .slice(0, 3)
@@ -1561,14 +1605,19 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
     doc.setFontSize(7);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(...C.ink);
-    doc.text("CLINICAL SAFETY NOTICE & CLINICIAN SIGN-OFF", M + 4, boxY + 5);
+    doc.text(
+      payload.ecgSignalContext
+        ? "RESEARCH / DEMO DISCLAIMER & LIMITATIONS (NOT A CLINICAL DIAGNOSIS)"
+        : "CLINICAL SAFETY NOTICE & CLINICIAN SIGN-OFF",
+      M + 4,
+      boxY + 5
+    );
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...C.slate);
-    doc.text(
-      "Decision-support screening summary only; must be reviewed with full patient history and confirmatory testing.",
-      M + 4,
-      boxY + 10.5
-    );
+    const safetyMsg = payload.ecgSignalContext
+      ? "Research/demo output trained on public PhysioNet MIT-BIH single-lead records (excludes paced rhythms & STEMI). Not a standalone diagnosis."
+      : "Decision-support screening summary only; must be reviewed with full patient history and confirmatory testing.";
+    doc.text(cleanPdfText(safetyMsg), M + 4, boxY + 10.5);
     doc.text("Reviewing Clinician Signature: _____________________________    Date / Time: ____________________", M + 4, boxY + 18.5);
   }
 
