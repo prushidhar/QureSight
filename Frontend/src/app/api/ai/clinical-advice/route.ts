@@ -1,17 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireClinicianSession } from "@/lib/serverAuthGuard";
+import { checkNextApiRateLimit, readAndValidateJson } from "@/lib/nextApiGuards";
+
+const MAX_BODY_BYTES = 16_000;
+
+const clinicalAdviceSchema = z.object({
+  category: z.string().max(160).optional(),
+  urgency_tier: z.string().max(160).optional(),
+  risk_score: z.coerce.number().finite().min(0).max(100).optional(),
+});
 
 export async function POST(req: NextRequest) {
-  try {
-    const auth = await requireClinicianSession(req);
-    if (!auth.ok) return auth.response;
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
 
-    const body = await req.json();
+  const rate = checkNextApiRateLimit("ai:clinical-advice", auth.user.id, { maxRequests: 20 });
+  if (!rate.ok) return rate.response;
+
+  const parsed = await readAndValidateJson(req, clinicalAdviceSchema, MAX_BODY_BYTES, rate.headers);
+  if (!parsed.ok) return parsed.response;
+
+  try {
     const {
       category = "Normal Sinus Rhythm",
-      urgency_tier = "LOW RISK (NORMAL SINUS RHYTHM)",
-      risk_score = 5.0,
-    } = body;
+    } = parsed.data;
 
     // Standardize category name
     let standardCategory = category;
@@ -210,11 +223,14 @@ If you have a first-degree relative (parent or sibling) who had a heart attack b
   — Exercise stress test every 2–3 years if family history is significant`
     };
 
-    return NextResponse.json({
-      success: true,
-      source: "local-clinical-protocol",
-      advice: CLINICAL_PROTOCOLS[standardCategory] || CLINICAL_PROTOCOLS["Normal Sinus Rhythm"],
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        source: "local-clinical-protocol",
+        advice: CLINICAL_PROTOCOLS[standardCategory] || CLINICAL_PROTOCOLS["Normal Sinus Rhythm"],
+      },
+      { headers: rate.headers }
+    );
 
   } catch {
     return NextResponse.json(
@@ -222,7 +238,7 @@ If you have a first-degree relative (parent or sibling) who had a heart attack b
         success: false,
         error: "Failed to generate clinical advice.",
       },
-      { status: 500 }
+      { status: 500, headers: rate.headers }
     );
   }
 }

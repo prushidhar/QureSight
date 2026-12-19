@@ -1,47 +1,79 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireClinicianSession } from "@/lib/serverAuthGuard";
+import { checkNextApiRateLimit, readAndValidateJson } from "@/lib/nextApiGuards";
+
+const MAX_BODY_BYTES = 24_000;
+
+const askConsultationSchema = z.object({
+  question: z.string().trim().min(1).max(2000),
+  patientInfo: z
+    .object({
+      name: z.string().max(160).optional(),
+      patient_id: z.string().max(64).optional(),
+      age: z.coerce.number().finite().min(0).max(130).optional(),
+      gender: z.string().max(32).optional(),
+    })
+    .optional(),
+  biomarkers: z.record(z.string(), z.union([z.number().finite(), z.string().max(64), z.null()])).optional(),
+  screeningResult: z
+    .object({
+      composite_risk_score: z.coerce.number().finite().min(0).max(100).optional(),
+      prediction_label: z.string().max(160).optional(),
+      confidence: z.coerce.number().finite().min(0).max(100).optional(),
+      risk_tier: z.string().max(160).optional(),
+      dual_comparison: z
+        .object({
+          cx_01: z
+            .object({
+              risk_score: z.coerce.number().finite().min(0).max(100).optional(),
+              prediction_label: z.string().max(160).optional(),
+            })
+            .optional(),
+          transfinite_1: z
+            .object({
+              risk_score: z.coerce.number().finite().min(0).max(100).optional(),
+              prediction_label: z.string().max(160).optional(),
+            })
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  activeEngine: z.string().max(120).optional(),
+  history: z.array(z.record(z.string(), z.unknown())).max(40).optional(),
+});
 
 export async function POST(req: NextRequest) {
-  try {
-    const auth = await requireClinicianSession(req);
-    if (!auth.ok) return auth.response;
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
 
-    const body = await req.json();
+  const rate = checkNextApiRateLimit("ai:ask-consultation", auth.user.id, { maxRequests: 20 });
+  if (!rate.ok) return rate.response;
+
+  const parsed = await readAndValidateJson(req, askConsultationSchema, MAX_BODY_BYTES, rate.headers);
+  if (!parsed.ok) return parsed.response;
+
+  try {
     const {
       question,
       patientInfo = {},
       biomarkers = {},
       screeningResult = {},
-      activeEngine = "Quantum Model (8-Qubit VQC)",
-      history = [],
-    } = body;
-
-    if (!question || typeof question !== "string") {
-      return NextResponse.json(
-        { error: "Question is required", success: false },
-        { status: 400 }
-      );
-    }
+    } = parsed.data;
 
     // Build deterministic local response without fabricated patient defaults or outbound AI calls
     const patientName = patientInfo.name || "the patient";
     const patientId = patientInfo.patient_id || "Not provided";
-    const age = patientInfo.age || 55;
-    const gender = patientInfo.gender || "Female";
 
-    const r = biomarkers.radius_mean ?? 12.2;
-    const t = biomarkers.texture_mean ?? 17.39;
-    const p = biomarkers.perimeter_mean ?? 78.18;
-    const a = biomarkers.area_mean ?? 458.7;
-    const s = biomarkers.smoothness_mean ?? 0.0908;
-    const c = biomarkers.compactness_mean ?? 0.0645;
-    const conc = biomarkers.concavity_mean ?? 0.0371;
-    const conc_pts = biomarkers.concave_points_mean ?? 0.0234;
+    const r = Number(biomarkers.radius_mean ?? 12.2);
+    const p = Number(biomarkers.perimeter_mean ?? 78.18);
+    const a = Number(biomarkers.area_mean ?? 458.7);
+    const conc = Number(biomarkers.concavity_mean ?? 0.0371);
 
     const riskScore = screeningResult.composite_risk_score ?? 35.4;
     const predictionLabel = screeningResult.prediction_label ?? "Benign";
     const confidence = screeningResult.confidence ?? 50.6;
-    const riskTier = screeningResult.risk_tier ?? "BORDERLINE / ATYPICAL DYSPLASIA";
 
     const dc = screeningResult.dual_comparison;
     const cxRisk = dc?.cx_01?.risk_score ?? 20.7;
@@ -82,15 +114,18 @@ The biopsy screening combines 8 precision cell measurements with dual-engine AI 
 All measured cellular parameters—including cell radius (${r} μm), nuclear area (${a} μm²), and border concavity (${conc})—have been compared against clinical biopsy standards. If you are experiencing any localized symptoms or pain, please share these results with your attending physician or surgical oncologist for a complete clinical correlation.`;
     }
 
-    return NextResponse.json({
-      success: true,
-      answer: fallbackAnswer,
-      source: "clinical-knowledge-engine",
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        answer: fallbackAnswer,
+        source: "clinical-knowledge-engine",
+      },
+      { headers: rate.headers }
+    );
   } catch {
     return NextResponse.json(
       { error: "Failed to process consultation question", success: false },
-      { status: 500 }
+      { status: 500, headers: rate.headers }
     );
   }
 }

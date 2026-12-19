@@ -1,37 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAuthenticatedSession } from "@/lib/serverAuthGuard";
+import { checkNextApiRateLimit, readAndValidateJson } from "@/lib/nextApiGuards";
 
-const MAX_BODY_LENGTH = 64_000;
+const MAX_BODY_BYTES = 24_000;
 const MAX_MESSAGE_LENGTH = 1_000;
+
+const chatSchema = z.object({
+  message: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
+});
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
 
-  if (Number(req.headers.get("content-length") || 0) > MAX_BODY_LENGTH) {
-    return NextResponse.json({ error: "Request is too large." }, { status: 413 });
-  }
+  const rate = checkNextApiRateLimit("api:chat", auth.user.id, { maxRequests: 20 });
+  if (!rate.ok) return rate.response;
 
-  try {
-    const raw = await req.text();
-    if (raw.length > MAX_BODY_LENGTH) {
-      return NextResponse.json({ error: "Request is too large." }, { status: 413 });
-    }
-    const body: unknown = JSON.parse(raw);
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
-    }
-    const message = (body as { message?: unknown }).message;
-    if (typeof message !== "string" || !message.trim() || message.length > MAX_MESSAGE_LENGTH) {
-      return NextResponse.json({ error: "Message must be between 1 and 1000 characters." }, { status: 400 });
-    }
+  const parsed = await readAndValidateJson(req, chatSchema, MAX_BODY_BYTES, rate.headers);
+  if (!parsed.ok) return parsed.response;
 
-    // Do not accept patient histories, identifiers, or backend configuration from
-    // client-supplied context. This local helper only returns general guidance.
-    return NextResponse.json({ reply: generateExpertResponse(message) });
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
+  // Do not accept patient histories, identifiers, or backend configuration from
+  // client-supplied context. This local helper only returns general guidance.
+  return NextResponse.json(
+    { reply: generateExpertResponse(parsed.data.message) },
+    { headers: rate.headers }
+  );
 }
 
 function generateExpertResponse(query: string): string {

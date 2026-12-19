@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { BREAST_CANCER_CANONICAL_SCHEMA, parseCsvReport, parseUnstructuredMedicalText, getSchemaByType } from "@/lib/medicalReportParser";
+import { z } from "zod";
+import { parseCsvReport, parseUnstructuredMedicalText } from "@/lib/medicalReportParser";
 import { requireClinicianSession } from "@/lib/serverAuthGuard";
+import { checkNextApiRateLimit, readAndValidateJson } from "@/lib/nextApiGuards";
 import zlib from "zlib";
+
+const MAX_BODY_BYTES = 5_000_000;
+
+const parseReportSchema = z.object({
+  rawText: z.string().max(500_000).optional(),
+  base64Data: z.string().max(4_500_000).optional(),
+  fileName: z.string().max(256).optional(),
+  schemaType: z.string().max(64).optional(),
+});
 
 function extractTextMatches(segment: string): string {
   const matches = segment.match(/\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g);
@@ -43,22 +54,27 @@ function extractTextFromPdfBuffer(buffer: Buffer): string {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
+
+  const rate = checkNextApiRateLimit("ai:parse-report", auth.user.id, { maxRequests: 20 });
+  if (!rate.ok) return rate.response;
+
+  const parsed = await readAndValidateJson(req, parseReportSchema, MAX_BODY_BYTES, rate.headers);
+  if (!parsed.ok) return parsed.response;
+
   try {
-    const auth = await requireClinicianSession(req);
-    if (!auth.ok) return auth.response;
+    let { rawText = "", base64Data, fileName = "medical_report.pdf", schemaType = "breast-cancer" } = parsed.data;
 
-    const body = await req.json();
-    let { rawText, base64Data, fileName = "medical_report.pdf", schemaType = "breast-cancer" } = body;
-
-    if (base64Data && (!rawText || rawText.length < 50)) {
+    if (base64Data && rawText.length < 50) {
       const buf = Buffer.from(base64Data, "base64");
       rawText = extractTextFromPdfBuffer(buf);
     }
 
-    if (!rawText || typeof rawText !== "string") {
+    if (!rawText) {
       return NextResponse.json(
         { error: "Invalid payload: rawText or base64Data is required." },
-        { status: 400 }
+        { status: 400, headers: rate.headers }
       );
     }
 
@@ -70,14 +86,17 @@ export async function POST(req: NextRequest) {
       ? parseCsvReport(rawText, fileName, schemaType)
       : parseUnstructuredMedicalText(rawText, fileName, schemaType);
 
-    return NextResponse.json({
-      success: true,
-      data: firstPassResult,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        data: firstPassResult,
+      },
+      { headers: rate.headers }
+    );
   } catch {
     return NextResponse.json(
       { error: "Failed to parse medical report." },
-      { status: 500 }
+      { status: 500, headers: rate.headers }
     );
   }
 }

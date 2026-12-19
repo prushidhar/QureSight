@@ -1,31 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireClinicianSession } from "@/lib/serverAuthGuard";
+import { checkNextApiRateLimit, readAndValidateJson } from "@/lib/nextApiGuards";
+
+const MAX_BODY_BYTES = 24_000;
+
+const cardiacConsultationSchema = z.object({
+  question: z.string().trim().min(1).max(2000),
+  patient: z
+    .object({
+      name: z.string().max(160).optional(),
+      age: z.coerce.number().finite().min(0).max(130).optional(),
+      gender: z.string().max(32).optional(),
+      id: z.string().max(64).optional(),
+    })
+    .optional(),
+  finding: z
+    .object({
+      diagnosis: z.string().max(200).optional(),
+      riskScore: z.coerce.number().finite().min(0).max(100).optional(),
+      tier: z.string().max(160).optional(),
+      lead: z.string().max(120).optional(),
+      region: z.string().max(160).optional(),
+      recommendation: z.string().max(600).optional(),
+    })
+    .optional(),
+  history: z.array(z.record(z.string(), z.unknown())).max(40).optional(),
+});
 
 export async function POST(req: NextRequest) {
-  try {
-    const auth = await requireClinicianSession(req);
-    if (!auth.ok) return auth.response;
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
 
-    const body = await req.json();
+  const rate = checkNextApiRateLimit("ai:cardiac-consultation", auth.user.id, { maxRequests: 20 });
+  if (!rate.ok) return rate.response;
+
+  const parsed = await readAndValidateJson(req, cardiacConsultationSchema, MAX_BODY_BYTES, rate.headers);
+  if (!parsed.ok) return parsed.response;
+
+  try {
     const {
       question,
       patient = {},
       finding = {},
-      history = [],
-    } = body;
-
-    if (!question || typeof question !== "string") {
-      return NextResponse.json(
-        { error: "Question is required", success: false },
-        { status: 400 }
-      );
-    }
+    } = parsed.data;
 
     const pName = patient.name || "Patient";
-    const pAge = patient.age || 62;
-    const pGender = patient.gender || "Male";
-    const pId = patient.id || "";
-
     const diagTitle = finding.diagnosis || "Acute Myocardial Infarction";
     const riskScore = finding.riskScore ?? 87.4;
     const tier = finding.tier || "CRITICAL / ACUTE ISCHEMIA";
@@ -33,7 +53,7 @@ export async function POST(req: NextRequest) {
     const region = finding.region || "High Lateral Wall (LCx / Diagonal)";
     const recommendation = finding.recommendation || "Immediate Cath Lab Activation & Dual Antiplatelet Therapy";
 
-    // Dynamic, lead-tailored clinical fallback engine if all cloud models are unreachable
+    // Local deterministic clinical knowledge response (no external AI calls)
     const qLower = question.toLowerCase();
     let dynamicAnswer = "";
 
@@ -59,15 +79,18 @@ export async function POST(req: NextRequest) {
       dynamicAnswer = `• **Assessment:** For **${pName}**, the diagnostic finding of **${diagTitle}** with risk score **${riskScore}/100** indicates **${tier}**.\n• **Pathology:** Electrical patterns localized to **${lead}** (${region}) demonstrate significant regional repolarization strain consistent with active or evolving coronary compromise.\n• **Recommended Protocol:** ${recommendation}.\n• **Next Step:** Continuous telemetry monitoring, baseline cardiac biomarker sampling, and direct cardiology attending evaluation.`;
     }
 
-    return NextResponse.json({
-      success: true,
-      answer: dynamicAnswer,
-      modelUsed: "clinical-knowledge-engine",
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        answer: dynamicAnswer,
+        modelUsed: "clinical-knowledge-engine",
+      },
+      { headers: rate.headers }
+    );
   } catch {
     return NextResponse.json(
       { error: "Failed to process cardiac consultation", success: false },
-      { status: 500 }
+      { status: 500, headers: rate.headers }
     );
   }
 }

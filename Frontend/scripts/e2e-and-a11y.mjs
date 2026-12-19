@@ -554,7 +554,8 @@ async function main() {
       `Boolean(localStorage.getItem('quresight_i18n_v1_te') || localStorage.getItem('quresight_i18n_v1_hi'))`
     );
 
-    const directBatchResp = await fetch(`${FRONTEND_URL}/api/ai/translate-batch`, {
+    // Direct unauthenticated call to /api/ai/translate-batch must now be rejected (401)
+    const unauthBatchResp = await fetch(`${FRONTEND_URL}/api/ai/translate-batch`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -562,8 +563,20 @@ async function main() {
         targetLanguage: "te",
       }),
     });
+    const directBatchResp = await fetch(`${FRONTEND_URL}/api/ai/translate-batch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${tempUser.token}`,
+      },
+      body: JSON.stringify({
+        texts: ["Clinical Workstation", ...canaries],
+        targetLanguage: "te",
+      }),
+    });
     const directBatchJson = await directBatchResp.json();
     const batchLocalOnly =
+      unauthBatchResp.status === 401 &&
       directBatchResp.status === 200 &&
       directBatchJson.provider === "local-catalog" &&
       directBatchJson.translations?.["Clinical Workstation"] === "క్లినికల్ వర్క్‌స్టేషన్" &&

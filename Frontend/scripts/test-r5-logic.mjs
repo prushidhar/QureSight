@@ -96,8 +96,34 @@ test("R4 privacy: LanguageContext and translation routes perform local catalog l
     assert.doesNotMatch(src, /translate\.googleapis\.com|mymemory\.translated\.net|generativelanguage\.googleapis\.com/i, `${name} route must not reference third-party translators`);
     assert.doesNotMatch(src, /console\.(log|warn|error|info)\s*\(/, `${name} route must not log input text`);
     assert.match(src, /provider:\s*"local-catalog"/, `${name} route must declare local-catalog provider`);
-    assert.match(src, /raw\.length\s*>\s*MAX_BODY_BYTES/, `${name} route must enforce actual body size limit`);
+    assert.match(src, /readAndValidateJson\(/, `${name} route must enforce Zod + actual byte-size validation`);
+    assert.match(src, /checkNextApiRateLimit\(/, `${name} route must enforce rate limiting`);
   }
+});
+
+test("R4 controls: all /api/ai routes require clinician auth, Zod/size validation, and rate limiting", () => {
+  const clinicianRoutes = [
+    "../src/app/api/ai/translate-batch/route.ts",
+    "../src/app/api/ai/translate/route.ts",
+    "../src/app/api/ai/ask-consultation/route.ts",
+    "../src/app/api/ai/synthesize-analysis/route.ts",
+    "../src/app/api/ai/cardiac-consultation/route.ts",
+    "../src/app/api/ai/clinical-advice/route.ts",
+    "../src/app/api/ai/parse-report/route.ts",
+    "../src/app/api/ai/validate-upload/route.ts",
+  ];
+  for (const rel of clinicianRoutes) {
+    const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
+    assert.match(src, /requireClinicianSession\(/, `${rel} must require clinician session`);
+    assert.match(src, /checkNextApiRateLimit\(/, `${rel} must enforce rate limiting`);
+    assert.match(src, /readAndValidateJson\(/, `${rel} must enforce Zod + body-size validation`);
+    assert.match(src, /from\s+"zod"/, `${rel} must validate payload with Zod`);
+  }
+  const chatSrc = fs.readFileSync(path.resolve(__dirname, "../src/app/api/chat/route.ts"), "utf8");
+  assert.match(chatSrc, /requireAuthenticatedSession\(/);
+  assert.match(chatSrc, /checkNextApiRateLimit\(/);
+  assert.match(chatSrc, /readAndValidateJson\(/);
+  assert.doesNotMatch(chatSrc, /recentScreenings|IBM Quantum Eagle \(127-Qubit\)|96\.8 ± 0\.4%/, "chat must not read client patient history or stale legacy claims");
 });
 
 test("R4 privacy: local translation catalog does not alter unknown patient names, lab values, or ECG strings", () => {
