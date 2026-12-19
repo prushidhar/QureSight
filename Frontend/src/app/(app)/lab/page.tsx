@@ -17,6 +17,9 @@ import { AuthService, type UserProfile } from "@/services/auth.service";
 import { DatasetService, type DatasetItem } from "@/services/dataset.service";
 import { LabService, type LabRequestItem } from "@/services/lab.service";
 import { showToast } from "@/components/common/ToastNotification";
+import AccessibleAlertBanner from "@/components/common/AccessibleAlertBanner";
+import VoiceStatusControls from "@/components/common/VoiceStatusControls";
+import { useLanguage } from "@/context/LanguageContext";
 import { getDashboardPathForRole, normalizeUserRole, ROLE_METADATA } from "@/lib/roleRouting";
 
 interface ScreeningIntakeRow {
@@ -29,6 +32,7 @@ interface ScreeningIntakeRow {
 }
 
 export default function LabTechDashboardPage() {
+  const { tKey } = useLanguage();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [datasets, setDatasets] = useState<DatasetItem[]>([]);
@@ -216,87 +220,97 @@ export default function LabTechDashboardPage() {
   if (authorized === false) {
     const actualRole = normalizeUserRole(user?.role);
     return (
-      <div className="max-w-2xl mx-auto mt-10 bg-white rounded-3xl border border-sky-200 p-8 text-center space-y-4 shadow-2xs">
-        <ShieldAlert className="mx-auto text-sky-700" size={36} />
-        <h1 className="text-xl font-bold text-[#082827]">Lab Technician Portal Only</h1>
+      <div data-no-translate="true" className="max-w-2xl mx-auto mt-10 bg-white rounded-3xl border border-sky-200 p-6 sm:p-8 text-center space-y-4 shadow-2xs">
+        <ShieldAlert className="mx-auto text-sky-700" size={36} aria-hidden={true} />
+        <h1 className="text-xl font-bold text-[#082827]">{tKey("lab.deniedTitle")}</h1>
         <p className="text-sm text-[#5A7470]">
-          Your server-verified role is <strong>{ROLE_METADATA[actualRole].label}</strong> ({actualRole}). Lab CSV &amp; ECG ingestion is scoped strictly to <code className="font-mono">LAB_TECH</code> accounts.
+          {tKey("lab.deniedDesc", { label: ROLE_METADATA[actualRole].label, role: actualRole })}
         </p>
         <Link
           href={getDashboardPathForRole(actualRole)}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800"
         >
-          Go to {ROLE_METADATA[actualRole].label} Dashboard <ArrowRight size={14} />
+          <span>{tKey("doctor.goToDashboard", { label: ROLE_METADATA[actualRole].label })}</span> <ArrowRight size={14} aria-hidden={true} />
         </Link>
       </div>
     );
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-10">
-      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-2xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
+    <div data-no-translate="true" className="max-w-6xl mx-auto space-y-6 pb-10">
+      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-2xs">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${ROLE_METADATA.LAB_TECH.badgeClass}`}>
-              LAB TECHNICIAN PORTAL
+              {tKey("lab.portalBadge")}
             </span>
             <span className="text-[11px] font-mono text-[#5A7470]">/lab</span>
           </div>
-          <h1 className="text-2xl font-bold text-[#082827] flex items-center gap-2">
-            <FlaskConical className="text-sky-700" size={24} />
-            Lab &amp; ECG Ingestion Dashboard
+          <h1 className="text-xl sm:text-2xl font-bold text-[#082827] flex items-center gap-2 break-words">
+            <FlaskConical className="text-sky-700 shrink-0" size={24} aria-hidden={true} />
+            <span>{tKey("lab.title")}</span>
           </h1>
-          <p className="text-xs text-[#5A7470]">
-            Signed in as <strong>{user?.fullName || user?.email || "Lab Technician"}</strong> · Permitted: CSV uploads, ECG signal intake &amp; sample intake logging. Blocked: clinical note edits, exports, deletions, diagnostic suites &amp; Admin console.
+          <p className="text-xs text-[#5A7470] break-words">
+            {tKey("lab.signedInAs", { name: user?.fullName || user?.email || tKey("lab.portalBadge") })}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void loadLabData(true)}
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] text-xs font-semibold text-[#082827] hover:bg-[#F7FAF9] flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} aria-hidden={true} /> <span>{tKey("doctor.refresh")}</span>
           </button>
           <Link
             href="/predict/heart-disease"
             className="px-4 py-2 rounded-xl bg-sky-700 text-white text-xs font-semibold hover:bg-sky-800 flex items-center gap-1.5"
           >
-            <Activity size={14} /> ECG Signal Studio
+            <Activity size={14} aria-hidden={true} /> <span>{tKey("lab.ecgStudio")}</span>
           </Link>
         </div>
       </div>
 
+      {/* Lab alert & audio controls (explicit user-triggered, privacy-safe) */}
+      <VoiceStatusControls
+        severity={labRequests.length > 0 ? "moderate" : "info"}
+        compact
+      />
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* CSV Upload Card */}
-        <form onSubmit={handleCsvUpload} className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
+        <form onSubmit={handleCsvUpload} className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-6 space-y-3 shadow-2xs">
           <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
-            <Upload size={16} className="text-sky-700" /> Upload Lab CSV Dataset
+            <Upload size={16} className="text-sky-700 shrink-0" aria-hidden={true} /> <span>{tKey("lab.uploadCardTitle")}</span>
           </h2>
           <input
             type="text"
+            aria-label={tKey("lab.dsNamePlaceholder")}
             value={dsName}
             onChange={(e) => setDsName(e.target.value)}
-            placeholder="Dataset Name (e.g. CKD Panel Batch #12)"
+            placeholder={tKey("lab.dsNamePlaceholder")}
             className="w-full h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
             required
           />
           <input
             type="text"
+            aria-label={tKey("lab.dsPatientPlaceholder")}
             value={dsPatientId}
             onChange={(e) => setDsPatientId(e.target.value)}
-            placeholder="Patient ID (optional, e.g. PT-LAB-101)"
+            placeholder={tKey("lab.dsPatientPlaceholder")}
             className="w-full h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
           />
           <input
             type="text"
+            aria-label={tKey("lab.dsNotePlaceholder")}
             value={dsDesc}
             onChange={(e) => setDsDesc(e.target.value)}
-            placeholder="Batch note (optional)"
+            placeholder={tKey("lab.dsNotePlaceholder")}
             className="w-full h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
           />
           <input
             type="file"
+            aria-label={tKey("lab.uploadBtn")}
             accept=".csv,text/csv"
             onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
             className="w-full text-xs text-[#5A7470] file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-sky-50 file:text-sky-800 file:font-semibold"
@@ -307,68 +321,71 @@ export default function LabTechDashboardPage() {
             disabled={uploading}
             className="w-full h-10 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            {uploading ? "Validating & Uploading..." : "Upload & Validate CSV"}
+            {uploading ? tKey("lab.uploading") : tKey("lab.uploadBtn")}
           </button>
         </form>
 
         {/* Screening Sample Intake */}
-        <form onSubmit={handleCreateIntake} className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
+        <form onSubmit={handleCreateIntake} className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-6 space-y-3 shadow-2xs">
           <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
-            <FileSpreadsheet size={16} className="text-sky-700" /> Log Sample Intake for Clinician Review
+            <FileSpreadsheet size={16} className="text-sky-700 shrink-0" aria-hidden={true} /> <span>{tKey("lab.intakeCardTitle")}</span>
           </h2>
           <input
             type="text"
+            aria-label={tKey("lab.intakePatientPlaceholder")}
             value={intakePatientId}
             onChange={(e) => setIntakePatientId(e.target.value)}
-            placeholder="Patient ID (e.g. PT-LAB-101)"
+            placeholder={tKey("lab.intakePatientPlaceholder")}
             className="w-full h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
             required
           />
           <input
             type="text"
+            aria-label={tKey("lab.intakeNamePlaceholder")}
             value={intakePatientName}
             onChange={(e) => setIntakePatientName(e.target.value)}
-            placeholder="Patient Name / Label (optional)"
+            placeholder={tKey("lab.intakeNamePlaceholder")}
             className="w-full h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
           />
           <select
+            aria-label={tKey("lab.intakeCardTitle")}
             value={intakeModule}
             onChange={(e) => setIntakeModule(e.target.value)}
             className="w-full h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs bg-white"
           >
-            <option>Chronic Kidney Lab Panel</option>
-            <option>Breast Cytology (Fine Needle Aspirate)</option>
-            <option>Cardiac ECG Signal Intake</option>
-            <option>Hepatitis C Serum Panel</option>
-            <option>Liver Function (ILPD)</option>
+            <option value="Chronic Kidney Lab Panel">{tKey("lab.moduleCkd")}</option>
+            <option value="Breast Cytology (Fine Needle Aspirate)">{tKey("lab.moduleBc")}</option>
+            <option value="Cardiac ECG Signal Intake">{tKey("lab.moduleEcg")}</option>
+            <option value="Hepatitis C Serum Panel">{tKey("lab.moduleHcv")}</option>
+            <option value="Liver Function (ILPD)">{tKey("lab.moduleIlpd")}</option>
           </select>
           <button
             type="submit"
             disabled={creatingIntake}
             className="w-full h-10 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            {creatingIntake ? "Submitting Intake..." : "Submit Lab Intake Record"}
+            {creatingIntake ? tKey("lab.submittingIntake") : tKey("lab.submitIntakeBtn")}
           </button>
         </form>
       </div>
 
       {/* Uploaded Datasets & Logged Intakes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-3 shadow-2xs">
-          <h3 className="text-xs font-bold uppercase font-mono text-[#5A7470]">My Uploaded CSV Datasets ({datasets.length})</h3>
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-5 space-y-3 shadow-2xs">
+          <h3 className="text-xs font-bold uppercase font-mono text-[#5A7470]">{tKey("lab.myDatasetsTitle", { count: datasets.length })}</h3>
           <div className="divide-y divide-[#DFEBE8] text-xs">
             {datasets.length === 0 ? (
-              <p className="py-6 text-center text-[#5A7470]">No CSV datasets uploaded yet.</p>
+              <p className="py-6 text-center text-[#5A7470]">{tKey("lab.noDatasets")}</p>
             ) : (
               datasets.map((d) => (
                 <div key={d.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[#082827]">{d.name}</div>
-                    <div className="text-[11px] font-mono text-[#5A7470]">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#082827] break-words">{d.name}</div>
+                    <div className="text-[11px] font-mono text-[#5A7470] break-all">
                       {d.fileName} {d.patientId ? `· ${d.patientId}` : ""}
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">
+                  <span className="text-[10px] font-mono text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full shrink-0">
                     CSV
                   </span>
                 </div>
@@ -377,19 +394,19 @@ export default function LabTechDashboardPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-3 shadow-2xs">
-          <h3 className="text-xs font-bold uppercase font-mono text-[#5A7470]">My / Assigned Intake Queue ({intakes.length})</h3>
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-5 space-y-3 shadow-2xs">
+          <h3 className="text-xs font-bold uppercase font-mono text-[#5A7470]">{tKey("lab.intakeQueueTitle", { count: intakes.length })}</h3>
           <div className="divide-y divide-[#DFEBE8] text-xs">
             {intakes.length === 0 ? (
-              <p className="py-6 text-center text-[#5A7470]">No sample intakes logged yet.</p>
+              <p className="py-6 text-center text-[#5A7470]">{tKey("lab.noIntakes")}</p>
             ) : (
               intakes.map((r) => (
                 <div key={r.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[#082827]">{r.patientName || r.patientId || r.id}</div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#082827] break-words">{r.patientName || r.patientId || r.id}</div>
                     <div className="text-[11px] text-[#5A7470]">{r.diseaseType || "Intake"}</div>
                   </div>
-                  <span className="text-[10px] font-mono text-[#5A7470]">{r.patientId || r.id}</span>
+                  <span className="text-[10px] font-mono text-[#5A7470] shrink-0">{r.patientId || r.id}</span>
                 </div>
               ))
             )}
@@ -398,23 +415,23 @@ export default function LabTechDashboardPage() {
       </div>
 
       {/* Assigned Laboratory Requests */}
-      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-4 shadow-2xs">
+      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-6 space-y-4 shadow-2xs">
         <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
-          <FlaskConical size={16} className="text-sky-700" /> Assigned Laboratory Requests ({labRequests.length})
+          <FlaskConical size={16} className="text-sky-700 shrink-0" aria-hidden={true} /> <span>{tKey("lab.requestsTitle", { count: labRequests.length })}</span>
         </h2>
         {labRequests.length === 0 ? (
-          <p className="text-xs text-[#5A7470] py-4">No laboratory requests currently assigned to your queue.</p>
+          <p className="text-xs text-[#5A7470] py-4">{tKey("lab.noRequests")}</p>
         ) : (
           <div className="space-y-3">
             {labRequests.map((req) => (
               <div key={req.id} className="p-4 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-bold text-[#082827]">
-                      {req.testType} · Patient {req.patientName || req.patientId} ({req.patientId})
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#082827] break-words">
+                      {req.testType} · {req.patientName || req.patientId} ({req.patientId})
                     </div>
-                    <div className="text-[11px] font-mono text-[#5A7470]">
-                      {req.id} · Status: {req.status} · Validation: {req.validationStatus}
+                    <div className="text-[11px] font-mono text-[#5A7470] break-words">
+                      {req.id} · {tKey("doctor.statusMeta", { status: req.status, validation: req.validationStatus })}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -427,27 +444,28 @@ export default function LabTechDashboardPage() {
                       }}
                       className="px-3 py-1.5 rounded-lg border border-[#DFEBE8] bg-white text-[11px] font-semibold cursor-pointer"
                     >
-                      Enter / Edit Results
+                      {tKey("lab.enterResults")}
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleValidateLab(req.id)}
                       className="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-[11px] font-semibold cursor-pointer"
                     >
-                      Validate Data
+                      {tKey("lab.validateData")}
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleSubmitLab(req.id)}
                       className="px-3 py-1.5 rounded-lg bg-[#006766] text-white text-[11px] font-semibold cursor-pointer"
                     >
-                      Submit to Doctor
+                      {tKey("lab.submitToDoctor")}
                     </button>
                   </div>
                 </div>
                 {selectedReqId === req.id && (
                   <div className="space-y-2 pt-2 border-t border-[#DFEBE8]">
                     <textarea
+                      aria-label={tKey("lab.enterResults")}
                       value={resultJsonDraft}
                       onChange={(e) => setResultJsonDraft(e.target.value)}
                       rows={3}
@@ -456,9 +474,10 @@ export default function LabTechDashboardPage() {
                     />
                     <input
                       type="text"
+                      aria-label={tKey("lab.techNotesPlaceholder")}
                       value={techNoteDraft}
                       onChange={(e) => setTechNoteDraft(e.target.value)}
-                      placeholder="Technician notes (optional)"
+                      placeholder={tKey("lab.techNotesPlaceholder")}
                       className="w-full h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs"
                     />
                     <button
@@ -466,7 +485,7 @@ export default function LabTechDashboardPage() {
                       onClick={() => void handleSaveLabResults(req.id)}
                       className="px-4 py-1.5 rounded-xl bg-sky-700 text-white text-xs font-semibold cursor-pointer"
                     >
-                      Save Lab Results
+                      {tKey("lab.saveResults")}
                     </button>
                   </div>
                 )}
@@ -477,9 +496,9 @@ export default function LabTechDashboardPage() {
       </div>
 
       {/* Live RBAC Boundary Verification */}
-      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
+      <div className="bg-white rounded-3xl border border-[#DFEBE8] p-4 sm:p-6 space-y-3 shadow-2xs">
         <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
-          <Lock size={15} className="text-sky-700" /> Verify Lab Tech Restrictions (Server `403 Forbidden`)
+          <Lock size={15} className="text-sky-700 shrink-0" aria-hidden={true} /> <span>{tKey("lab.guardTitle")}</span>
         </h2>
         <div className="flex flex-wrap gap-2">
           <button
@@ -487,29 +506,32 @@ export default function LabTechDashboardPage() {
             onClick={() => void runGuardCheck("export", () => apiClient.get("/screenings/export"))}
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-amber-50 text-xs font-semibold cursor-pointer"
           >
-            Test Bulk Export (403)
+            {tKey("lab.guardExport")}
           </button>
           <button
             type="button"
             onClick={() => void runGuardCheck("diagnosis", () => apiClient.post("/inference/breast-cancer", { biomarkers: {} }))}
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-amber-50 text-xs font-semibold cursor-pointer"
           >
-            Test Diagnostic Suite (403)
+            {tKey("lab.guardDiagnosis")}
           </button>
           <button
             type="button"
             onClick={() => void runGuardCheck("admin", () => apiClient.get("/admin/audit-logs"))}
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-amber-50 text-xs font-semibold cursor-pointer"
           >
-            Test Admin Audit Logs (403)
+            {tKey("lab.guardAdmin")}
           </button>
         </div>
         {Object.entries(guardResults).length > 0 && (
           <div className="space-y-2 pt-2">
             {Object.entries(guardResults).map(([k, v]) => (
-              <div key={k} className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-mono text-amber-900">
-                [{k}] HTTP {v.status}: {v.detail}
-              </div>
+              <AccessibleAlertBanner
+                key={k}
+                severity={v.status === 403 ? "warning" : "info"}
+                title={`${tKey("lab.guardAlertTitle")} · [${k}] HTTP ${v.status}`}
+                message={v.detail}
+              />
             ))}
           </div>
         )}

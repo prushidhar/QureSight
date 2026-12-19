@@ -1,0 +1,62 @@
+**********************
+PowerShell transcript start
+Start time: 20261220045751
+Username: DESKTOP-SKFVBEF\P RUSHIDHAR
+RunAs User: DESKTOP-SKFVBEF\P RUSHIDHAR
+Configuration Name:
+Machine: DESKTOP-SKFVBEF (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Program Files\WindowsApps\OpenAI.CodexPrimaryRuntime.v26-1218-836-0_26.1218.836.0_x64__3k8sg7r9htsxt\dependencies\native\powershell\pwsh.exe -Command try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}
+Start-Transcript -LiteralPath .\results\demo\nfr-clean-start.log -Force | Out-Null; $env:QURESIGHT_NEXT_DIST_DIR='.next-phase4'; & .\scripts\start-local.ps1 -BackendPort 8017 -FrontendPort 3018 -ProductionFrontend -DatabaseUrl "sqlite+aiosqlite:///$env:TEMP/quresight-phase2-clean-start.sqlite"; $startOk=$?; Stop-Transcript | Out-Null; if (-not $startOk) { exit 1 }; exit 0
+Process ID: 13604
+PSVersion: 7.7.0
+PSEdition: Core
+GitCommitId: 7.7.0
+OS: Microsoft Windows 10.0.26300
+Platform: Win32NT
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1, 6.0, 7.0
+PSRemotingProtocolVersion: 2.4
+SerializationVersion: 1.1.0.1
+WSManStackVersion: 3.0
+**********************
+
+=== QureSight Windows-Native Startup Pre-Flight (No Docker Required) ===
+[OK]   Backend venv Python: Python 3.12.10 (<QURESIGHT_REPO>\Backend\.venv\Scripts\python.exe)
+[OK]   Node.js: v24.16.0 | npm: 11.13.0
+[OK]   Lockfile/template present: .env.example
+[OK]   Lockfile/template present: Backend\.env.example
+[OK]   Lockfile/template present: Backend\requirements.txt
+[OK]   Lockfile/template present: Backend\requirements-dev.txt
+[OK]   Lockfile/template present: Frontend\.env.example
+[OK]   Lockfile/template present: Frontend\package.json
+[OK]   Lockfile/template present: Frontend\package-lock.json
+[INFO] Backend\.env not present; FastAPI uses config.py dev defaults unless -InitEnv is passed.
+[OK]   Frontend\.env.local present (keys only: BACKEND_INTERNAL_URL, NEXT_PUBLIC_API_URL, NEXT_PUBLIC_GOOGLE_CLIENT_ID)
+[OK]   Existing SQLite DB preserved: Backend\quresight.db (671744 bytes) — will NOT be overwritten.
+[INFO] MIT-BIH local cache: 24 .hea records | trained artifact present: True
+[INFO] Windows TTS cultures — System.Speech: [en-IN, en-US] | OneCore: [en-IN, en-US]
+[INFO] No te-IN/hi-IN Windows TTS voice installed; UI keeps honest localized text fallback (user-triggered cues only).
+PS>TerminatingError(Get-NetTCPConnection): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: No matching MSFT_NetTCPConnection objects found by CIM query for instances of the ROOT/StandardCimv2/MSFT_NetTCPConnection class on the  CIM server: SELECT * FROM MSFT_NetTCPConnection  WHERE ((LocalPort = 8017)) AND ((State = 2)). Verify query parameters and retry."
+[OK]   Port 8017 is free.
+PS>TerminatingError(Get-NetTCPConnection): "The running command stopped because the preference variable "ErrorActionPreference" or common parameter is set to Stop: No matching MSFT_NetTCPConnection objects found by CIM query for instances of the ROOT/StandardCimv2/MSFT_NetTCPConnection class on the  CIM server: SELECT * FROM MSFT_NetTCPConnection  WHERE ((LocalPort = 3018)) AND ((State = 2)). Verify query parameters and retry."
+[OK]   Port 3018 is free.
+
+=== Starting Services & Running Health Checks ===
+[INFO] Using explicit DATABASE_URL override (Backend\quresight.db untouched).
+[START] Backend PID 29144 launching on http://127.0.0.1:8017...
+PS>TerminatingError(Invoke-RestMethod): "No connection could be made because the target machine actively refused it."
+PS>TerminatingError(Invoke-RestMethod): "No connection could be made because the target machine actively refused it."
+[OK]   Backend healthy at http://127.0.0.1:8017/health
+[START] Frontend (start) PID 28140 launching on http://127.0.0.1:3018...
+[OK]   Frontend healthy at http://127.0.0.1:3018/api/health
+
+=== QureSight Local Stack Ready ===
+Backend API : http://127.0.0.1:8017  (Swagger: http://127.0.0.1:8017/docs | Health: http://127.0.0.1:8017/health)
+Frontend UI : http://127.0.0.1:3018  (Health: http://127.0.0.1:3018/api/health)
+Managed state: <USER_HOME_ALIAS>\AppData\Local\Temp\quresight-local\state-b8017-f3018.json
+Backend logs : <USER_HOME_ALIAS>\AppData\Local\Temp\quresight-local\backend-8017.out.log | <USER_HOME_ALIAS>\AppData\Local\Temp\quresight-local\backend-8017.err.log
+Frontend logs: <USER_HOME_ALIAS>\AppData\Local\Temp\quresight-local\frontend-3018.out.log | <USER_HOME_ALIAS>\AppData\Local\Temp\quresight-local\frontend-3018.err.log
+Stop command : powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -BackendPort 8017 -FrontendPort 3018 -Stop
+**********************
+PowerShell transcript end
+End time: 20261220045803
+**********************

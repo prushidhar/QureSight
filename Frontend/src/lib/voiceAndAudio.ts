@@ -195,8 +195,9 @@ export function speakCue(
 
   const voices = window.speechSynthesis.getVoices() || [];
   const match = resolveBestVoice(voices, lang);
-  if (voices.length > 0 && !match.exactOrLangMatch && lang !== "en") {
-    // Honest fallback: avoid reading Telugu/Hindi script with an incompatible English voice
+  if (!match.exactOrLangMatch && lang !== "en") {
+    // Honest fallback: an empty/unavailable voice list is not proof that speech played.
+    // Avoid reading Telugu/Hindi script with an incompatible English voice or claiming success.
     return {
       spoken: false,
       locale,

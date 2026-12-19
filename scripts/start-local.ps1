@@ -44,6 +44,12 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $BackendDir = Join-Path $RepoRoot "Backend"
 $FrontendDir = Join-Path $RepoRoot "Frontend"
+$NextBuildDirectoryName = if ([string]::IsNullOrWhiteSpace($env:QURESIGHT_NEXT_DIST_DIR)) { ".next" } else { $env:QURESIGHT_NEXT_DIST_DIR }
+$NextBuildDirectory = [System.IO.Path]::GetFullPath((Join-Path $FrontendDir $NextBuildDirectoryName))
+$FrontendRootFull = [System.IO.Path]::GetFullPath($FrontendDir)
+if (-not $NextBuildDirectory.StartsWith($FrontendRootFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "QURESIGHT_NEXT_DIST_DIR must resolve to a directory inside Frontend\."
+}
 $StateDir = Join-Path $env:TEMP "quresight-local"
 $StateFile = Join-Path $StateDir ("state-b{0}-f{1}.json" -f $BackendPort, $FrontendPort)
 $BackendOutLog = Join-Path $StateDir ("backend-{0}.out.log" -f $BackendPort)
@@ -608,15 +614,15 @@ try {
 
         $nextMode = "dev"
         if ($ProductionFrontend) {
-            $buildId = Join-Path $FrontendDir ".next\BUILD_ID"
+            $buildId = Join-Path $NextBuildDirectory "BUILD_ID"
             if (-not (Test-Path -LiteralPath $buildId)) {
-                throw "Frontend production build missing (.next\BUILD_ID). Run 'npm.cmd run build' inside Frontend\ first, or omit -ProductionFrontend."
+                throw "Frontend production build missing ($NextBuildDirectory\BUILD_ID). Run 'npm.cmd run build' inside Frontend\ first, or omit -ProductionFrontend."
             }
             $nextMode = "start"
         } else {
-            $devLockPath = Join-Path $FrontendDir ".next\dev\lock"
+            $devLockPath = Join-Path $NextBuildDirectory "dev\lock"
             if (Test-Path -LiteralPath $devLockPath) {
-                throw "Frontend\.next\dev\lock is held by an existing 'next dev' process. Reuse the running dev server or pass -ProductionFrontend to start a parallel instance on port $FrontendPort."
+                throw "Frontend Next.js dev lock is held by an existing 'next dev' process. Reuse the running dev server or pass -ProductionFrontend to start a parallel instance on port $FrontendPort."
             }
         }
 

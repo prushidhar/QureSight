@@ -172,7 +172,7 @@ function footer(doc: jsPDF, sig: string, pageNum: number, totalPages: number) {
   doc.setFontSize(6.5);
   doc.setTextColor(...C.slate);
   doc.text(`QureSight Health Intelligence Platform  |  Report ${sig}  |  Page ${pageNum} of ${totalPages}`, PW / 2, PH - 9, { align: "center" });
-  doc.text("QureSight - Hybrid Quantum-Classical Clinical Decision Support", PW / 2, PH - 5.5, { align: "center" });
+  doc.text("QureSight - Hybrid Quantum-Classical Clinical Decision Support (Not a Clinical Diagnosis)", PW / 2, PH - 5.5, { align: "center" });
 }
 
 function sectionTitle(doc: jsPDF, title: string, y: number, color: [number, number, number] = C.ink): number {
@@ -433,7 +433,7 @@ export function generateCombinedReport(payload: ReportPayload): jsPDF {
     },
     {
       title: "2. Dual-Engine Quantum vs Classical Hyperplane Concordance",
-      desc: `The Quantum VQC model evaluated the 30-dimensional cytopathological feature vector mapped into 256-basis state Hilbert space, producing a composite risk score of ${payload.transfinite1.riskScore.toFixed(1)}/100 (${payload.transfinite1.confidence.toFixed(1)}% certainty). The classical baseline produced an independent score of ${payload.cx01.riskScore.toFixed(1)}/100 (${payload.cx01.confidence.toFixed(1)}% confidence). Consensus: ${payload.consensusStatus.toUpperCase()}.`,
+      desc: `The Quantum VQC model evaluated the 8 selected cytopathological features mapped onto 8 qubits (256-basis-state Hilbert space, simulator), producing a composite risk score of ${payload.transfinite1.riskScore.toFixed(1)}/100 (${payload.transfinite1.confidence.toFixed(1)}% certainty). The classical baseline produced an independent score of ${payload.cx01.riskScore.toFixed(1)}/100 (${payload.cx01.confidence.toFixed(1)}% confidence). Consensus: ${payload.consensusStatus.toUpperCase()}.`,
     },
     {
       title: "3. Diagnostic Certainty & Staging Alignment",
@@ -1138,7 +1138,7 @@ export function generateCombinedReport(payload: ReportPayload): jsPDF {
       },
       {
         title: "2. Dual-Engine Quantum vs Classical Baseline Evaluation",
-        text: `The Quantum VQC model evaluated the 30-dimensional cytopathological feature vector mapped into 256-basis state Hilbert space, producing a composite risk score of ${payload.transfinite1.riskScore.toFixed(1)}/100 (${payload.transfinite1.confidence.toFixed(1)}% certainty). The classical baseline produced an independent risk score of ${payload.cx01.riskScore.toFixed(1)}/100 (${payload.cx01.confidence.toFixed(1)}% confidence). Consensus: ${payload.consensusStatus.toUpperCase()}.`,
+        text: `The Quantum VQC model evaluated the 8 selected cytopathological features mapped onto 8 qubits (256-basis-state Hilbert space, simulator), producing a composite risk score of ${payload.transfinite1.riskScore.toFixed(1)}/100 (${payload.transfinite1.confidence.toFixed(1)}% certainty). The classical baseline produced an independent risk score of ${payload.cx01.riskScore.toFixed(1)}/100 (${payload.cx01.confidence.toFixed(1)}% confidence). Consensus: ${payload.consensusStatus.toUpperCase()}.`,
       },
       {
         title: "3. Diagnostic Certainty & Staging Alignment",
@@ -1640,7 +1640,7 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
     doc.setTextColor(...C.slate);
     const safetyMsg = payload.ecgSignalContext
       ? "Research/demo output trained on public PhysioNet MIT-BIH single-lead records (excludes paced rhythms & STEMI). Not a standalone diagnosis."
-      : "Decision-support screening summary only; must be reviewed with full patient history and confirmatory testing.";
+      : "Decision-support screening summary only; must be reviewed with full patient history and confirmatory testing. Not a clinical diagnosis.";
     doc.text(cleanPdfText(safetyMsg), M + 4, boxY + 10.5);
     doc.text("Reviewing Clinician Signature: _____________________________    Date / Time: ____________________", M + 4, boxY + 18.5);
   }

@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep the default for normal runs, while allowing a disposable build output
+  // directory on Windows hosts where cloud-sync handles `.next` as a placeholder.
+  distDir: process.env.QURESIGHT_NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   poweredByHeader: false,
   compress: true,

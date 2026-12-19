@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-12-19T23:07:28.843Z",
+  "dataScope": "Local isolated demo users, public WDBC sample and de-identified PhysioNet MIT-BIH record 233; no real patient data.",
+  "viewport": {
+    "desktop": "1280x800",
+    "mobile": "360x800"
+  },
+  "mobileLayout": {
+    "width": 360,
+    "documentWidth": 360,
+    "bodyWidth": 360
+  },
+  "teluguMainHeadingVerified": true,
+  "voiceStatusOrFallback": "ఈ పరికరంలో te-IN వాయిస్ అందుబాటులో లేదు. తెరపై టెక్స్ట్ సందేశం చూపబడుతోంది.",
+  "videoAudioTrack": false,
+  "evidence": [
+    "phase2-demo.mp4",
+    "r1-ckd-clinician-report.pdf",
+    "r1-ckd-dual-engine-result.png",
+    "r1-clinician-workspace.png",
+    "r1-wdbc-clinician-report.pdf",
+    "r1-wdbc-dual-engine-result.png",
+    "r2-cross-validation-table.png",
+    "r2-live-model-predictions.png",
+    "r3-ecg-abnormal-beats.png",
+    "r3-ecg-classification-report.png",
+    "r3-ecg-clinician-report.pdf",
+    "r4-admin-audit-event.png",
+    "r4-admin-audit-trail.png",
+    "r4-clinician-admin-denied.png",
+    "r4-rate-limit-429.png",
+    "r5-onboarding-replay-mobile-360px.png",
+    "r5-telugu-onboarding-mobile-360px.png",
+    "r5-telugu-result-and-voice-mobile-360px.png"
+  ]
+}

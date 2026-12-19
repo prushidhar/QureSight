@@ -43,6 +43,7 @@ test("non-sensitive spoken status cue templates contain zero patient identifiers
 test("voice module uses Web Speech API safely with explicit missing-voice fallback and user-gesture audio guard", () => {
   assert.match(voiceSource, /window\.speechSynthesis\.getVoices/);
   assert.match(voiceSource, /reason:\s*"voice_missing"/);
+  assert.match(voiceSource, /if \(!match\.exactOrLangMatch && lang !== "en"\)/, "missing or empty Indic voice lists must not be reported as spoken");
   assert.match(voiceSource, /reason:\s*"unsupported"/);
   assert.match(voiceSource, /reason:\s*"muted"/);
   assert.match(voiceSource, /if \(!_userHasInteracted\) return false;/);
@@ -168,4 +169,20 @@ test("R4 privacy: all /api/ai and /api/chat routes default to local-only with ze
   const synthSrc = fs.readFileSync(path.resolve(__dirname, "../src/app/api/ai/synthesize-analysis/route.ts"), "utf8");
   assert.doesNotMatch(synthSrc, /"QS-001"/, "synthesize-analysis must not use hardcoded fake patient ID");
   assert.match(synthSrc, /source:\s*"local-deterministic-engine"/, "synthesize-analysis must disclose local-deterministic-engine source");
+});
+
+test("R5 core clinician, lab-tech, and CKD screens use direct tKey localization and accessible alert/voice controls", () => {
+  const pages = [
+    "../src/app/(app)/predict/chronic-kidney/page.tsx",
+    "../src/app/(app)/doctor/page.tsx",
+    "../src/app/(app)/lab/page.tsx",
+  ];
+  for (const rel of pages) {
+    const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
+    assert.match(src, /useLanguage/, `${rel} must use useLanguage()`);
+    assert.match(src, /tKey\(/, `${rel} must render strings via tKey()`);
+    assert.match(src, /data-no-translate="true"/, `${rel} must opt out of DOM MutationObserver rewriting`);
+    assert.match(src, /AccessibleAlertBanner/, `${rel} must use AccessibleAlertBanner for icon+text+ARIA alerts`);
+    assert.match(src, /VoiceStatusControls/, `${rel} must expose privacy-safe VoiceStatusControls`);
+  }
 });
