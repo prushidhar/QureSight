@@ -76,6 +76,9 @@ test_*.py
 !Backend/models_v1/heart_v1/artifacts/cardiac_cnn_production.pt
 !Backend/models_v1/heart_v1/artifacts/cardiac_hybrid_production.pt
 !Backend/models_v1/heart_v2/artifacts/*.pt
+# Large INT8 ResNet-34 ONNX backbone is hosted as GitHub Release asset `cardiac-onnx-v1`
+Backend/models_v1/heart_v2/artifacts/onnx/extractor_int8.onnx
+Backend/models_v1/heart_v2/artifacts/onnx/*.tmp
 *.pkl
 Plan/
 /Research/

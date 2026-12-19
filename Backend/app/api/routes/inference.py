@@ -82,13 +82,28 @@ def get_ckd_pipeline():
     return _pipeline_cache["ckd"]
 
 def get_cardiac_engine():
-    """Loads the real trained CardiacDualEngineV2 (ResNet + Hybrid Quantum VQC); never substitutes fake fallbacks."""
+    """
+    Loads the lightweight INT8 ONNX Runtime + exact NumPy 8-qubit VQC engine (~160-220 MB total
+    RAM with FastAPI, fits comfortably inside 512 MB cloud containers) when artifacts are present;
+    falls back to PyTorch CardiacDualEngineV2 otherwise. Never substitutes fake fallbacks.
+    """
     if "cardiac" not in _pipeline_cache:
         import logging
         logger = logging.getLogger("quresight.cardiac")
+        try:
+            from models_v1.heart_v2.cardiac_engine_onnx import (
+                get_cardiac_onnx_engine,
+                onnx_artifacts_available,
+            )
+            if onnx_artifacts_available():
+                _pipeline_cache["cardiac"] = get_cardiac_onnx_engine()
+                logger.info("Loaded CardiacDualEngineONNX (INT8 ResNet-34 + exact 8-qubit VQC)")
+                return _pipeline_cache["cardiac"]
+        except Exception as onnx_exc:
+            logger.warning("ONNX cardiac engine unavailable (%s); falling back to PyTorch engine", onnx_exc)
         from models_v1.heart_v2.cardiac_engine_v2 import get_cardiac_engine as _gce
         _pipeline_cache["cardiac"] = _gce()
-        logger.info("Loaded CardiacDualEngineV2 (real trained hybrid quantum model)")
+        logger.info("Loaded CardiacDualEngineV2 (real trained hybrid quantum PyTorch model)")
     return _pipeline_cache["cardiac"]
 
 router = APIRouter(

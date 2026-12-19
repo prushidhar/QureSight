@@ -24,6 +24,7 @@ torchvision>=0.17.0
 Pillow>=10.0.0
 matplotlib>=3.8.0
 opencv-python-headless>=4.8.0
+onnxruntime>=1.18.0
 
 # Database & ORM
 SQLAlchemy[asyncio]>=2.0.0

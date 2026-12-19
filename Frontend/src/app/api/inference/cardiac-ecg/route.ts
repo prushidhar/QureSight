@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
 import {
-  backendUnavailable503,
   extractAuthHeaders,
   getBackendUrl,
   isNonFallbackUpstreamStatus,
@@ -92,7 +91,13 @@ export async function POST(req: NextRequest) {
     if (isNonFallbackUpstreamStatus(upstreamResp.status) || upstreamResp.status === 503) {
       return await relayUpstreamError(upstreamResp, "Invalid cardiac ECG input.");
     }
-    return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
+    const errText = await upstreamResp.text().catch(() => "");
+    console.error("[cardiac-ecg proxy] unexpected upstream status", upstreamResp.status, errText.slice(0, 200));
+    const detail = `Cardiac ECG server returned HTTP ${upstreamResp.status}. No simulated or fallback predictions are returned.`;
+    return NextResponse.json(
+      { success: false, detail, error: detail, upstream_status: upstreamResp.status },
+      { status: 503 }
+    );
   } catch (err) {
     const isTimeout =
       err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
@@ -100,12 +105,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          detail: "The cardiac ECG server took too long to wake up. Please retry in a few seconds.",
-          error: "The cardiac ECG server took too long to wake up. Please retry in a few seconds.",
+          detail: "The cardiac ECG server took too long to wake up (HTTP 504 timeout). Please retry in a few seconds.",
+          error: "The cardiac ECG server took too long to wake up (HTTP 504 timeout). Please retry in a few seconds.",
         },
         { status: 504 }
       );
     }
-    return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
+    const reason = err instanceof Error ? err.name : "NetworkError";
+    console.error("[cardiac-ecg proxy] upstream fetch error", err);
+    const detail = `Trained Cardiac ECG Dual-Engine backend unreachable (${reason}). No simulated or fallback predictions are returned.`;
+    return NextResponse.json(
+      { success: false, detail, error: detail },
+      { status: 503 }
+    );
   }
 }
