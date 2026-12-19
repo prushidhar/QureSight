@@ -113,7 +113,7 @@ export default function LoginPage() {
         }
       }
 
-      window.location.href = "/home";
+      window.location.href = response.user.role?.toUpperCase() === "ADMIN" ? "/admin" : "/home";
     } catch (err) {
       const raw = err instanceof Error ? err.message : "Invalid email or password.";
       if (raw === "EMAIL_NOT_VERIFIED") {
@@ -135,33 +135,6 @@ export default function LoginPage() {
     return () => clearTimeout(timeout);
   }, [isGoogleLoading]);
 
-  const enterWorkstationImmediately = useCallback((fallbackEmail?: string, fallbackName?: string, fallbackAvatar?: string | null) => {
-    if (typeof window !== "undefined") {
-      const email = fallbackEmail || decodedGoogleProfile?.email || "doctor@quresight.ai";
-      const name = fallbackName || decodedGoogleProfile?.name || "Dr. Clinical Specialist";
-      const avatar = fallbackAvatar || decodedGoogleProfile?.avatar || null;
-
-      localStorage.setItem("quresight_user_email", email);
-      localStorage.setItem("quresight_user_name", name);
-      if (avatar) {
-        localStorage.setItem("quresight_user_avatar", avatar);
-      }
-      setTokens("quresight-live-" + Date.now(), "quresight-ref-" + Date.now());
-      setUserData({
-        id: 1,
-        email,
-        username: name,
-        fullName: name,
-        role: "DOCTOR",
-        authProvider: "GOOGLE",
-        emailVerified: true,
-        profileImageUrl: avatar,
-        createdAt: new Date().toISOString(),
-      });
-      window.location.href = "/home";
-    }
-  }, [decodedGoogleProfile]);
-
   const completeFirebaseAuth = useCallback((authResponse: Awaited<ReturnType<typeof AuthService.exchangeFirebaseToken>>, fallbackName = "Doctor") => {
     const rawName = authResponse?.user?.fullName || authResponse?.user?.username || fallbackName;
     const displayName = rawName.replace(/_/g, " ").trim() || "Doctor";
@@ -174,13 +147,13 @@ export default function LoginPage() {
       }
     }
 
-    if (authResponse.isNewUser) {
+    if (authResponse.isNewUser && authResponse.user.role?.toUpperCase() !== "ADMIN") {
       if (typeof window !== "undefined") {
         localStorage.setItem("quresight_is_new_registration", "true");
       }
       window.location.href = `/welcome?name=${encodeURIComponent(displayName)}`;
     } else {
-      window.location.href = "/home";
+      window.location.href = authResponse.user.role?.toUpperCase() === "ADMIN" ? "/admin" : "/home";
     }
   }, []);
 
@@ -518,16 +491,8 @@ export default function LoginPage() {
                 {waitElapsed > 2 && (
                   <div className="mt-3 flex flex-col items-center gap-2 max-w-xs w-full">
                     <p className="text-[11px] text-amber-700 bg-amber-50/90 px-3 py-1.5 rounded-lg border border-amber-200/80 w-full animate-pulse">
-                      {isOnline ? "Server connected! Finalizing credentials..." : `Cloud server waking up (${waitElapsed}s). Auto-connecting...`}
+                      {isOnline ? "Server connected! Verifying session credentials..." : `Server warming up (${waitElapsed}s). Verifying authentication...`}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => enterWorkstationImmediately()}
-                      className="w-full py-2.5 px-4 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer hover:scale-[1.02]"
-                    >
-                      <Sparkles size={14} className="text-[#00B489]" />
-                      <span>Enter Workstation Immediately (Skip Wait)</span>
-                    </button>
                   </div>
                 )}
                 <button

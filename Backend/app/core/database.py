@@ -99,6 +99,7 @@ AsyncSessionLocal = async_sessionmaker(
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """Yields a database session with robust lifecycle management."""
     global AsyncSessionLocal
+    await ensure_db_initialized()
     async with AsyncSessionLocal() as session:
         try:
             yield session
@@ -107,24 +108,100 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
+_schema_initialized: bool = False
+_schema_lock: asyncio.Lock | None = None
+
+
+def _apply_schema_upgrades_sync(sync_conn) -> None:
+    """Applies additive R4 schema upgrades idempotently for SQLite and PostgreSQL."""
+    from sqlalchemy import text
+
+    dialect = sync_conn.dialect.name
+    if dialect == "sqlite":
+        sync_conn.execute(text("PRAGMA journal_mode=WAL"))
+        sync_conn.execute(text("PRAGMA busy_timeout=5000"))
+        cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(datasets)")).fetchall()}
+        if "user_id" not in cols:
+            sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        if "patient_id" not in cols:
+            sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN patient_id VARCHAR(128)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_datasets_user_id ON datasets(user_id)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_datasets_patient_id ON datasets(patient_id)"))
+
+        # Normalize legacy 'USER' / 'DOCTOR' accounts to 'CLINICIAN'
+        sync_conn.execute(
+            text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")
+        )
+
+        # Enforce database-level append-only immutability on audit_logs
+        sync_conn.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS audit_logs_no_update
+                BEFORE UPDATE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only');
+                END;
+                """
+            )
+        )
+        sync_conn.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS audit_logs_no_delete
+                BEFORE DELETE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only');
+                END;
+                """
+            )
+        )
+    else:
+        sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS patient_id VARCHAR(128)"))
+        sync_conn.execute(
+            text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")
+        )
+
+
+async def ensure_db_initialized() -> None:
+    """Lazily initializes schema once on first DB access (e.g. under ASGI tests without lifespan)."""
+    global _schema_initialized, _schema_lock
+    if _schema_initialized:
+        return
+    if _schema_lock is None:
+        _schema_lock = asyncio.Lock()
+    async with _schema_lock:
+        if _schema_initialized:
+            return
+        await init_db()
+        _schema_initialized = True
+
+
 async def init_db() -> None:
     """
     Initialize all database tables automatically on startup.
     Ensures both primary and fallback databases are always migrated and operational.
     """
-    global engine, AsyncSessionLocal
-    import app.models  # Registers User, UserSession, VerificationToken, Screening, Notification
+    global engine, AsyncSessionLocal, _schema_initialized
+    import app.models  # Registers User, UserSession, VerificationToken, Screening, Notification, AuditLog, PatientAssignment, RateLimitEntry
 
     # 1. Always ensure local fallback database schema is fully populated first
     try:
         async with fallback_engine.begin() as fconn:
             await fconn.run_sync(Base.metadata.create_all)
+            await fconn.run_sync(_apply_schema_upgrades_sync)
         print("[QureSight Database] Local SQLite database verified and schema ready.")
     except Exception as e:
         print(f"[QureSight Database] Local schema init note: {e}")
 
-    # 2. If using local SQLite as primary, we're all done
+    # 2. If using local SQLite as primary, ensure that engine is also initialized (e.g. test temp DB)
     if ACTIVE_DB_URL.startswith("sqlite"):
+        if str(engine.url) != str(fallback_engine.url):
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+                await conn.run_sync(_apply_schema_upgrades_sync)
+        _schema_initialized = True
         print("[QureSight Database] Operating on local SQLite engine (quresight.db).")
         return
 
@@ -133,11 +210,27 @@ async def init_db() -> None:
         async def _connect_primary():
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+                await conn.run_sync(_apply_schema_upgrades_sync)
 
         await asyncio.wait_for(_connect_primary(), timeout=3.0)
+        _schema_initialized = True
         print("[QureSight Backend] Remote PostgreSQL connected and initialized.")
     except Exception as db_err:
         print(f"[QureSight Backend] Remote DB unreachable ({db_err}). Activating local SQLite storage...")
         engine = fallback_engine
         AsyncSessionLocal = FallbackSessionLocal
+        _schema_initialized = True
         print("[QureSight Backend] Switched to local SQLite engine (quresight.db).")
+
+
+def configure_database_engine(db_url: str) -> None:
+    """Rebinds primary async engine and sessionmaker (primarily for isolated test DBs)."""
+    global engine, AsyncSessionLocal, ACTIVE_DB_URL, _schema_initialized
+    ACTIVE_DB_URL = db_url
+    engine = create_engine_safely(db_url)
+    AsyncSessionLocal = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    _schema_initialized = False

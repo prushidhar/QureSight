@@ -1,61 +1,72 @@
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dataset import Dataset
 
 
 class DatasetService:
-
-    DATASET_DIR = Path("data/datasets")
+    DATASET_DIR = Path("data/datasets").resolve()
 
     @staticmethod
-    async def get_all_datasets(
-        db: AsyncSession,
-    ) -> list[Dataset]:
-
-        result = await db.execute(
-            select(Dataset).order_by(
-                Dataset.created_at.desc()
+    def _ownership_filter(user_id: int, assigned_patient_ids: set[str] | None = None):
+        if assigned_patient_ids:
+            return or_(
+                Dataset.user_id == user_id,
+                Dataset.patient_id.in_(assigned_patient_ids),
             )
-        )
+        return Dataset.user_id == user_id
 
+    @staticmethod
+    async def get_accessible_datasets(
+        db: AsyncSession,
+        *,
+        user_id: int,
+        assigned_patient_ids: set[str] | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        file_type: str | None = None,
+    ) -> list[Dataset]:
+        conditions = [DatasetService._ownership_filter(user_id, assigned_patient_ids)]
+        if file_type:
+            conditions.append(Dataset.file_type == file_type.strip().lower())
+        result = await db.execute(
+            select(Dataset)
+            .where(and_(*conditions))
+            .order_by(Dataset.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
         return list(result.scalars().all())
-    
+
     @staticmethod
     async def get_dataset_by_id(
         db: AsyncSession,
         dataset_id: int,
     ) -> Dataset | None:
-
-         result = await db.execute(
-            select(Dataset).where(
-              Dataset.id == dataset_id
-            )
+        result = await db.execute(
+            select(Dataset).where(Dataset.id == dataset_id)
         )
-         return result.scalar_one_or_none()
+        return result.scalar_one_or_none()
+
     @staticmethod
-    async def create_dataset(
-        db: AsyncSession,
+    def build_dataset(
+        *,
+        user_id: int,
+        patient_id: str | None,
         name: str,
         description: str | None,
         file_name: str,
         file_path: str,
         file_type: str,
     ) -> Dataset:
-
-        dataset = Dataset(
+        return Dataset(
+            user_id=user_id,
+            patient_id=patient_id,
             name=name,
             description=description,
             file_name=file_name,
             file_path=file_path,
             file_type=file_type,
         )
-
-        db.add(dataset)
-
-        await db.commit()
-        await db.refresh(dataset)
-
-        return dataset

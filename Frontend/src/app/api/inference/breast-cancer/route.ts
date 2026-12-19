@@ -1,9 +1,64 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { validateClinicalInputs } from "@/lib/clinicalValidation";
+import { getBackendUrl, requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export const maxDuration = 60; // 60-second timeout for serverless function
 
+interface DimensionDetail {
+  measured: number;
+  benignMedian: number;
+  malignantMedian: number;
+  deviationScore: number;
+  isElevated: boolean;
+}
+
+interface ClassicalAttrRaw {
+  feature_key: string;
+  feature_name?: string;
+  measured_value?: number;
+  baseline_value?: number;
+  impact_percentage?: number;
+  direction?: string;
+  description?: string;
+}
+
+interface QuantumSaliencyRaw {
+  feature_key: string;
+  feature_name?: string;
+  wire_index: number;
+  qubit_label?: string;
+  rotation_angle_rad: number;
+  saliency_percentage?: number;
+  direction?: string;
+  importance_rank?: number;
+  quantum_impact?: string;
+}
+
+interface BackendTelemetrySummary {
+  prediction_label: string;
+  calibrated_malignancy_prob: number;
+  confidence_percentage: number;
+  composite_risk_score: number;
+  risk_tier: string;
+  risk_tag: string;
+  severity: string;
+  iac_category?: string;
+  rom_estimate?: string;
+  latency_ms: number;
+  morphometric_index: number;
+  clinical_action: string;
+  morphology_summary: string;
+  quantum_expectation_val?: number;
+  qubit_expectations?: number[];
+  individual_models?: Record<string, unknown>;
+  shap_attributions?: ClassicalAttrRaw[];
+  quantum_saliency?: QuantumSaliencyRaw[];
+}
+
+interface LivePythonResponse {
+  cx: BackendTelemetrySummary;
+  tf: BackendTelemetrySummary;
+}
 
 // Empirical WDBC reference statistics for calculation
 const WDBC_BENIGN = {
@@ -52,7 +107,7 @@ const FEATURE_LABELS: Record<string, string> = {
 
 function calculateMorphometricIndex(biomarkers: Record<string, number>) {
   let weightedScore = 0;
-  const dimensionDetails: Record<string, any> = {};
+  const dimensionDetails: Record<string, DimensionDetail> = {};
 
   for (const [key, weight] of Object.entries(FEATURE_WEIGHTS)) {
     const val = Number(biomarkers[key] ?? WDBC_BENIGN[key as keyof typeof WDBC_BENIGN].med);
@@ -81,6 +136,11 @@ function calculateMorphometricIndex(biomarkers: Record<string, number>) {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireClinicianSession(req);
+    if (!auth.ok) {
+      return auth.response;
+    }
+
     const body = await req.json();
     const {
       biomarkers = {},
@@ -149,117 +209,66 @@ export async function POST(req: NextRequest) {
     const { morphometricIndex, dimensionDetails } = calculateMorphometricIndex(b);
 
     // Connect to real Python Backend (Port 8000) running trained PyTorch, PennyLane & Scikit-Learn pipelines
-    const backendUrl = process.env.BACKEND_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-    let livePythonData: any = null;
+    const backendUrl = getBackendUrl();
+    let livePythonData: LivePythonResponse | null = null;
 
-    try {
-      const [tfResp, cxResp] = await Promise.all([
-        fetch(`${backendUrl}/inference/breast-cancer`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model_name: "transfinite_1",
-            biomarkers: b,
-          }),
-          signal: AbortSignal.timeout(10000),
+    const [tfResp, cxResp] = await Promise.all([
+      fetch(`${backendUrl}/inference/breast-cancer`, {
+        method: "POST",
+        headers: auth.forwardHeaders,
+        body: JSON.stringify({
+          model_name: "transfinite_1",
+          biomarkers: b,
+          patient_id: patient_info?.patient_id || undefined,
+          patient_age: patient_info?.age ? Number(patient_info.age) : undefined,
         }),
-        fetch(`${backendUrl}/inference/breast-cancer`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model_name: "cx_01",
-            biomarkers: b,
-          }),
-          signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(15000),
+      }),
+      fetch(`${backendUrl}/inference/breast-cancer`, {
+        method: "POST",
+        headers: auth.forwardHeaders,
+        body: JSON.stringify({
+          model_name: "cx_01",
+          biomarkers: b,
+          patient_id: patient_info?.patient_id || undefined,
+          patient_age: patient_info?.age ? Number(patient_info.age) : undefined,
         }),
-      ]);
+        signal: AbortSignal.timeout(15000),
+      }),
+    ]);
 
-      if (tfResp.ok && cxResp.ok) {
-        const tfData = await tfResp.json();
-        const cxData = await cxResp.json();
-        if (tfData.success && cxData.success) {
-          livePythonData = {
-            tf: tfData.telemetry,
-            cx: cxData.telemetry,
-          };
-        }
-      }
-    } catch (backendErr) {
-      console.warn("Python backend connection note:", backendErr);
+    if (!tfResp.ok || !cxResp.ok) {
+      const failedResp = !tfResp.ok ? tfResp : cxResp;
+      const errJson = await failedResp.json().catch(() => ({}));
+      const msg = errJson.detail || errJson.message || errJson.error || "Inference request rejected.";
+      const passthroughHeaders: Record<string, string> = {};
+      const retryAfter = failedResp.headers.get("retry-after");
+      if (retryAfter) passthroughHeaders["Retry-After"] = retryAfter;
+      return NextResponse.json(
+        { success: false, detail: msg, error: msg },
+        { status: failedResp.status, headers: passthroughHeaders }
+      );
     }
 
-    if (!livePythonData) {
-      const isMalignant = morphometricIndex >= 50;
-      const prob = Math.min(0.985, Math.max(0.015, morphometricIndex / 100));
-      const confPct = Number(Math.max(50.0, Math.min(99.9, Math.max(prob, 1 - prob) * 100)).toFixed(1));
-      const riskTier = isMalignant ? "Critical Risk" : "Low Risk";
-      const riskTag = isMalignant ? "CRITICAL_RISK" : "LOW_RISK";
-
-      const featureKeys = Object.keys(FEATURE_WEIGHTS);
-      const shapAttrs = featureKeys.map((k) => {
-        const dim = dimensionDetails[k];
-        const impact = (dim?.deviationScore ?? 0) * (FEATURE_WEIGHTS[k] || 0.1);
-        return {
-          feature_key: k,
-          feature_name: FEATURE_LABELS[k] || k,
-          measured_value: b[k],
-          baseline_value: WDBC_BENIGN[k as keyof typeof WDBC_BENIGN]?.med ?? 0,
-          impact_percentage: Number(impact.toFixed(1)),
-          direction: dim?.isElevated || impact > 5 ? "risk_elevating" : "protective",
-          description: `${FEATURE_LABELS[k] || k} deviation from benign baseline`,
-        };
-      });
-
-      const qSaliency = featureKeys.map((k, idx) => {
-        const val = b[k];
-        const dim = dimensionDetails[k];
-        const rotAngle = ((val - (WDBC_BENIGN[k as keyof typeof WDBC_BENIGN]?.med ?? 0)) / 10) * Math.PI;
-        const salPct = Number((FEATURE_WEIGHTS[k] * 100).toFixed(1));
-        const isElev = Boolean(dim?.isElevated || (dim?.deviationScore ?? 0) > 25);
-        return {
-          feature_key: k,
-          feature_name: FEATURE_LABELS[k] || k,
-          wire_index: idx,
-          qubit_label: `Qubit q[${idx}]`,
-          rotation_angle_rad: Number(rotAngle.toFixed(3)),
-          saliency_percentage: salPct,
-          direction: isElev ? "risk_elevating" : "protective",
-          importance_rank: idx + 1,
-          quantum_impact: `${isElev ? "+" : "-"}${salPct.toFixed(1)}% ${isElev ? "risk-elevating" : "protective"}`,
-        };
-      });
-
-      livePythonData = {
-        cx: {
-          prediction_label: isMalignant ? "Malignant" : "Benign",
-          calibrated_malignancy_prob: prob,
-          confidence_percentage: confPct,
-          composite_risk_score: morphometricIndex,
-          risk_tier: riskTier,
-          risk_tag: riskTag,
-          severity: isMalignant ? "critical" : "low",
-          latency_ms: 12.4,
-          shap_attributions: shapAttrs,
-        },
-        tf: {
-          prediction_label: isMalignant ? "Malignant" : "Benign",
-          calibrated_malignancy_prob: prob,
-          confidence_percentage: confPct,
-          composite_risk_score: morphometricIndex,
-          risk_tier: riskTier,
-          risk_tag: riskTag,
-          severity: isMalignant ? "critical" : "low",
-          latency_ms: 24.8,
-          quantum_saliency: qSaliency,
-        },
-      };
+    const tfData = await tfResp.json();
+    const cxData = await cxResp.json();
+    if (!tfData.success || !cxData.success) {
+      return NextResponse.json(
+        { success: false, detail: "Inference execution failed.", error: "Inference execution failed." },
+        { status: 502 }
+      );
     }
+
+    livePythonData = {
+      tf: tfData.telemetry,
+      cx: cxData.telemetry,
+    };
 
     const cxTelemetry = livePythonData.cx;
     const tfTelemetry = livePythonData.tf;
 
     // Real Classical SHAP Attributions from trained SVM-RBF / XGBoost pipeline
-    const classicalAttributions = (cxTelemetry.shap_attributions || []).map((attr: any) => {
+    const classicalAttributions = (cxTelemetry.shap_attributions || []).map((attr: ClassicalAttrRaw) => {
       const impactVal = Number(attr.impact_percentage ?? 0);
       return {
         featureKey: attr.feature_key,
@@ -280,7 +289,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Real Quantum Saliency from trained PennyLane 8-Qubit VQC circuit
-    const quantumAttributions = (tfTelemetry.quantum_saliency || []).map((sal: any) => {
+    const quantumAttributions = (tfTelemetry.quantum_saliency || []).map((sal: QuantumSaliencyRaw) => {
       const saliencyVal = Number(sal.saliency_percentage ?? 0);
       const dim = dimensionDetails[sal.feature_key];
       const computedDir =
@@ -321,7 +330,7 @@ export async function POST(req: NextRequest) {
       try {
         const alephResp = await fetch(`${backendUrl}/inference/breast-cancer`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: auth.forwardHeaders,
           body: JSON.stringify({
             model_name: "aleph_1",
             biomarkers: b,
@@ -430,47 +439,10 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString()
     };
 
-    // Asynchronously log to Supabase if configured
-    try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-      if (supabaseUrl && supabaseKey) {
-        const supabase = createClient(supabaseUrl, supabaseKey);
-        await supabase.from("screenings").insert({
-          id: `scr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          patient_id: patient_info.patient_id || "QS-PATIENT-001",
-          patient_name: patient_info.name || "Test Patient",
-          patient_age: patient_info.age ? parseInt(patient_info.age) : null,
-          patient_gender: patient_info.gender || "Female",
-          disease_type: "breast-cancer",
-          model_family,
-          execution_mode,
-          quantum_prediction: primaryTelemetry.prediction_label,
-          quantum_confidence: primaryTelemetry.confidence_percentage,
-          classical_prediction: cxTelemetry.prediction_label,
-          classical_confidence: cxTelemetry.confidence_percentage,
-          risk_level: primaryTelemetry.risk_tag,
-          risk_score: primaryTelemetry.composite_risk_score,
-          morphometric_index: morphometricIndex,
-          top_driver: shapAttributions[0]?.featureName || "Cell Size",
-          quantum_execution_time_ms: Math.round(latencyMs),
-          input_features: b,
-          gate_attributions: shapAttributions,
-          shap_attributions: shapAttributions,
-          hardware_receipt: hardwareReceipt,
-          clinical_note: `${primaryTelemetry.risk_tier} - ${primaryTelemetry.clinical_action}`
-        });
-      }
-    } catch (dbErr) {
-      console.warn("Supabase background logging notice:", dbErr);
-    }
-
     return NextResponse.json(responsePayload);
-  } catch (error: any) {
-    console.error("Inference Engine API Error:", error);
+  } catch {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to process inference" },
+      { success: false, detail: "Failed to process inference.", error: "Failed to process inference." },
       { status: 500 }
     );
   }

@@ -9,6 +9,7 @@ os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 os.environ["TORCH_NUM_THREADS"] = "1"
 
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 from app.core.database import init_db
+from app.core.request_context import get_request_id, set_request_id
 from app.api.routes.auth import router as auth_router
 from app.api.routes.user import router as user_router
 from app.api.routes.datasets import router as datasets_router
@@ -27,6 +29,10 @@ from app.api.routes.notifications import router as notifications_router
 from app.api.routes.inference import router as inference_router
 from app.api.routes.benchmarks import router as benchmarks_router
 from app.api.routes.research import router as research_router
+from app.api.routes.admin import router as admin_router
+from app.api.routes.security_demo import router as security_demo_router
+
+logger = logging.getLogger("quresight.app")
 
 
 def humanize_validation_error(err: dict) -> str:
@@ -80,6 +86,7 @@ def humanize_validation_error(err: dict) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.validate_production_safety()
     # Initialize all database tables on startup
     await init_db()
     print("[QureSight Backend] Database Initialized & Connected.")
@@ -92,13 +99,39 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Active memory collection middleware to ensure memory is instantly recycled on cloud instances
+
 @app.middleware("http")
-async def memory_cleanup_middleware(request: Request, call_next):
+async def security_and_correlation_middleware(request: Request, call_next):
+    req_id = set_request_id(request.headers.get("x-request-id"))
+    request.state.request_id = req_id
+
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > settings.MAX_JSON_BODY_BYTES:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={
+                        "detail": f"Request payload exceeds maximum allowed size ({settings.MAX_JSON_BODY_BYTES} bytes).",
+                        "message": "Request payload too large.",
+                        "requestId": req_id,
+                    },
+                    headers={"X-Request-ID": req_id},
+                )
+        except ValueError:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"detail": "Invalid Content-Length header.", "message": "Invalid Content-Length header.", "requestId": req_id},
+                headers={"X-Request-ID": req_id},
+            )
+
     response = await call_next(request)
     if request.url.path.startswith("/inference"):
         gc.collect()
+    response.headers.setdefault("X-Request-ID", req_id)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
     return response
+
 
 # Custom validation error handler for simple, human-friendly messages
 @app.exception_handler(RequestValidationError)
@@ -109,12 +142,15 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     else:
         primary_msg = "Please check your information and try again."
 
+    req_id = getattr(request.state, "request_id", None) or get_request_id()
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
             "detail": primary_msg,
             "message": primary_msg,
+            "requestId": req_id,
         },
+        headers={"X-Request-ID": req_id},
     )
 
 
@@ -122,27 +158,39 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 @app.exception_handler(StarletteHTTPException)
 async def custom_http_exception_handler(request: Request, exc: StarletteHTTPException):
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-    headers = getattr(exc, "headers", None)
+    headers = dict(getattr(exc, "headers", None) or {})
+    req_id = getattr(request.state, "request_id", None) or get_request_id()
+    headers.setdefault("X-Request-ID", req_id)
     return JSONResponse(
         status_code=exc.status_code,
         content={
             "detail": detail,
             "message": detail,
+            "requestId": req_id,
         },
         headers=headers,
     )
 
 
-# General catch-all exception handler preventing opaque Uvicorn 500 HTML errors
+# General catch-all exception handler preventing opaque stack/secret/PHI leakage
 @app.exception_handler(Exception)
 async def general_exception_handler(request: Request, exc: Exception):
-    error_msg = str(exc) or "Internal server error"
+    req_id = getattr(request.state, "request_id", None) or get_request_id()
+    logger.error(
+        "Unhandled server exception [%s] on %s %s (request_id=%s)",
+        type(exc).__name__,
+        request.method,
+        request.url.path,
+        req_id,
+    )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
-            "detail": error_msg,
-            "message": error_msg,
+            "detail": "An internal server error occurred.",
+            "message": "An internal server error occurred.",
+            "requestId": req_id,
         },
+        headers={"X-Request-ID": req_id},
     )
 
 # CORS configuration allowing Next.js frontend on port 3000, Render, and Vercel domains
@@ -173,6 +221,8 @@ app.include_router(notifications_router)
 app.include_router(inference_router)
 app.include_router(benchmarks_router)
 app.include_router(research_router)
+app.include_router(admin_router)
+app.include_router(security_demo_router)
 
 
 @app.get("/")

@@ -1,24 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
+import { proxyJsonInference, requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function getBackendUrl(): string {
-  if (process.env.BACKEND_INTERNAL_URL) {
-    return process.env.BACKEND_INTERNAL_URL.replace(/\/$/, "");
-  }
-  if (process.env.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "");
-  }
-  return "http://127.0.0.1:8000";
-}
-
 export async function POST(req: NextRequest) {
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
+
   let filename = "ecg_upload.jpg";
   let imageBase64 = "";
   let patientAge: unknown = undefined;
+  let patientId: unknown = undefined;
+  let ecgSamples: unknown = undefined;
+  let samplingRateHz: unknown = undefined;
 
   try {
     const contentType = req.headers.get("content-type") || "";
@@ -28,14 +24,18 @@ export async function POST(req: NextRequest) {
       imageBase64 = body.image_base64 || "";
       filename = body.filename || "ecg_upload.jpg";
       patientAge = body.patient_age;
+      patientId = body.patient_id;
+      ecgSamples = body.ecg_samples;
+      samplingRateHz = body.sampling_rate_hz;
     } else if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const file = formData.get("file");
       patientAge = formData.get("patient_age") ?? undefined;
+      patientId = formData.get("patient_id") ?? undefined;
       if (file && typeof file !== "string" && "arrayBuffer" in file) {
         const arrayBuf = await file.arrayBuffer();
         imageBase64 = Buffer.from(arrayBuf).toString("base64");
-        filename = (file as any).name || "ecg_upload.jpg";
+        filename = (file as File).name || "ecg_upload.jpg";
       } else if (formData.get("image_base64")) {
         imageBase64 = String(formData.get("image_base64"));
         filename = String(formData.get("filename") || "ecg_upload.jpg");
@@ -57,64 +57,47 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (ecgSamples !== undefined || samplingRateHz !== undefined) {
+      return await proxyJsonInference(
+        req,
+        "/inference/cardiac-ecg",
+        {
+          ecg_samples: ecgSamples,
+          sampling_rate_hz: samplingRateHz,
+          ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
+          ...(patientId ? { patient_id: String(patientId) } : {}),
+        },
+        auth
+      );
+    }
+
     if (!imageBase64) {
       return NextResponse.json(
-        { detail: "No ECG image file or base64 data provided in request." },
+        { success: false, detail: "No ECG image file or base64 data provided in request." },
         { status: 400 }
       );
     }
 
-    // Clean base64 header if present for upstream payload
     let cleanB64 = imageBase64;
     if (cleanB64.includes(",")) {
       cleanB64 = cleanB64.split(",")[1];
     }
 
-    const backendUrl = getBackendUrl();
-    const targetEndpoint = `${backendUrl}/inference/cardiac-ecg`;
-
-    try {
-      const upstreamResp = await fetch(targetEndpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image_base64: cleanB64,
-          filename: filename,
-          ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
-        }),
-        signal: AbortSignal.timeout(8000), // 8s timeout to avoid Vercel edge termination
-      });
-
-      if (upstreamResp.ok) {
-        const liveData = await upstreamResp.json();
-        if (liveData && liveData.success !== false) {
-          return NextResponse.json(liveData);
-        }
-      }
-      if (upstreamResp.status === 400 || upstreamResp.status === 422) {
-        const errJson = await upstreamResp.json().catch(() => ({}));
-        const detailMsg = errJson.detail || errJson.message || "Invalid cardiac ECG input.";
-        return NextResponse.json({ success: false, detail: detailMsg, error: detailMsg }, { status: upstreamResp.status });
-      }
-      console.warn(`[Cardiac ECG API] Upstream backend returned HTTP ${upstreamResp.status}. Activating autonomous edge engine.`);
-    } catch (upstreamErr: any) {
-      console.warn(`[Cardiac ECG API] Upstream fetch failed (${upstreamErr?.message}). Activating autonomous edge engine.`);
-    }
-
-    // Autonomous High-Fidelity Edge Diagnostic Pipeline
-    const edgeTelemetry = generateCardiacTelemetry({
-      imageBase64: imageBase64,
-      filename: filename,
-    });
-
-    return NextResponse.json(edgeTelemetry, { status: 200 });
-  } catch (error: any) {
-    console.error("[Cardiac ECG API] Processing error:", error);
-    // Even in case of unexpected processing error, generate resilient clinical telemetry
-    const fallback = generateCardiacTelemetry({
-      imageBase64: imageBase64 || "",
-      filename: filename,
-    });
-    return NextResponse.json(fallback, { status: 200 });
+    return await proxyJsonInference(
+      req,
+      "/inference/cardiac-ecg",
+      {
+        image_base64: cleanB64,
+        filename,
+        ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
+        ...(patientId ? { patient_id: String(patientId) } : {}),
+      },
+      auth
+    );
+  } catch {
+    return NextResponse.json(
+      { success: false, detail: "Invalid cardiac ECG request payload.", error: "Invalid request payload." },
+      { status: 400 }
+    );
   }
 }

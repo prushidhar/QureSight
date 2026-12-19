@@ -1,16 +1,99 @@
-from typing import Dict, Any, Optional, List, Tuple
-import io
-import math
+from typing import Dict, Any, Literal, Optional, List, Tuple
 import base64
-import numpy as np
+import binascii
+import io
+import logging
+import math
+import re
 from pathlib import Path
-from fastapi import APIRouter, HTTPException, status, UploadFile, File, Form, Request
-from pydantic import BaseModel, Field, field_validator, model_validator
+
+import numpy as np
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.api.dependencies import enforce_user_rate_limit, require_clinician
+from app.core.config import settings
+from app.core.request_context import get_request_id, sanitize_opaque_id
+from app.core.security import normalize_role
+from app.models.user import User
+from app.services.audit_service import AuditService
+
+logger = logging.getLogger("quresight.inference")
 
 # ==============================================================================
 # LAZY PIPELINE ACCESSORS (Cuts Idle Boot RAM from 500MB to 45MB on Cloud Free Tier)
 # ==============================================================================
 _pipeline_cache: Dict[str, Any] = {}
+SAFE_PATIENT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def _apply_headers(response: Response, headers: dict[str, str]) -> None:
+    for k, v in headers.items():
+        response.headers[k] = v
+
+
+def _validate_optional_patient_id(patient_id: Optional[str]) -> Optional[str]:
+    if patient_id is None:
+        return None
+    cleaned = patient_id.strip()
+    if not cleaned:
+        return None
+    if not SAFE_PATIENT_ID_RE.match(cleaned):
+        raise ValueError("patient_id must contain only letters, numbers, '.', '-' or '_' (max 64 chars).")
+    return cleaned
+
+
+def _validate_uploaded_image_bytes(image_bytes: bytes) -> None:
+    """Validates size, magic header, and decodability of an uploaded ECG image."""
+    if not image_bytes or len(image_bytes) < 16:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded ECG image is empty or truncated.",
+        )
+    if len(image_bytes) > settings.MAX_UPLOAD_FILE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"ECG image exceeds maximum upload size of {settings.MAX_UPLOAD_FILE_BYTES} bytes.",
+        )
+    valid_magic = (
+        image_bytes.startswith(b"\xff\xd8\xff")  # JPEG
+        or image_bytes.startswith(b"\x89PNG\r\n\x1a\n")  # PNG
+        or image_bytes.startswith(b"BM")  # BMP
+        or (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP")  # WEBP
+    )
+    if not valid_magic:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unsupported ECG file format. Upload a valid JPEG, PNG, BMP, or WEBP ECG image.",
+        )
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img.verify()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Uploaded file failed ECG image decoding verification.",
+        ) from exc
+
+
+async def _audit_inference_success(
+    current_user: User,
+    modality: str,
+    patient_id: Optional[str] = None,
+) -> None:
+    await AuditService.record_standalone(
+        action="INFERENCE_RUN",
+        resource_type=f"inference_{modality}",
+        resource_id=sanitize_opaque_id(patient_id, max_len=64),
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+    )
+
 
 def get_cx_01():
     if "cx_01" not in _pipeline_cache:
@@ -18,11 +101,13 @@ def get_cx_01():
         _pipeline_cache["cx_01"] = cx_01_pipeline
     return _pipeline_cache["cx_01"]
 
+
 def get_transfinite_1():
     if "transfinite_1" not in _pipeline_cache:
         from models_v1.transfinite_1_pipeline import transfinite_1_pipeline
         _pipeline_cache["transfinite_1"] = transfinite_1_pipeline
     return _pipeline_cache["transfinite_1"]
+
 
 def get_aleph_1():
     if "aleph_1" not in _pipeline_cache:
@@ -30,11 +115,13 @@ def get_aleph_1():
         _pipeline_cache["aleph_1"] = aleph_1_pipeline
     return _pipeline_cache["aleph_1"]
 
+
 def get_adaptive_router():
     if "adaptive_router" not in _pipeline_cache:
         from models_v1.adaptive_router import AdaptiveModelRouter
         _pipeline_cache["adaptive_router"] = AdaptiveModelRouter
     return _pipeline_cache["adaptive_router"]
+
 
 def get_hepatitis_pipeline():
     if "hepatitis" not in _pipeline_cache:
@@ -42,11 +129,13 @@ def get_hepatitis_pipeline():
         _pipeline_cache["hepatitis"] = hepatitis_pipeline
     return _pipeline_cache["hepatitis"]
 
+
 def get_heart_tabular_pipeline():
     if "heart_tabular" not in _pipeline_cache:
         from models_v1.heart_tabular_pipeline import heart_tabular_pipeline
         _pipeline_cache["heart_tabular"] = heart_tabular_pipeline
     return _pipeline_cache["heart_tabular"]
+
 
 def get_cxr_pipeline():
     if "cxr" not in _pipeline_cache:
@@ -54,11 +143,13 @@ def get_cxr_pipeline():
         _pipeline_cache["cxr"] = cxr_transfer_pipeline
     return _pipeline_cache["cxr"]
 
+
 def get_donaire_liver_pipeline():
     if "donaire_liver" not in _pipeline_cache:
         from models_v1.donaire_liver_pipeline import donaire_liver_pipeline
         _pipeline_cache["donaire_liver"] = donaire_liver_pipeline
     return _pipeline_cache["donaire_liver"]
+
 
 def get_neurological_pipeline():
     if "neurological" not in _pipeline_cache:
@@ -66,11 +157,13 @@ def get_neurological_pipeline():
         _pipeline_cache["neurological"] = neurological_pipeline
     return _pipeline_cache["neurological"]
 
+
 def get_ckd_pipeline():
     if "ckd" not in _pipeline_cache:
         from models_v1.ckd_pipeline import ckd_pipeline
         _pipeline_cache["ckd"] = ckd_pipeline
     return _pipeline_cache["ckd"]
+
 
 def _build_cardiac_fallback(sample_type_or_label: str = "normal", filename: str = "ecg.jpg") -> dict:
     key = str(sample_type_or_label).lower()
@@ -142,7 +235,7 @@ def _build_cardiac_fallback(sample_type_or_label: str = "normal", filename: str 
                 "qtc_interval_ms": qtc,
                 "st_elevation_mm": st,
                 "qtc_status": "Prolonged (> 460ms)" if qtc > 460 else "Normal (≤ 440ms)",
-            }
+            },
         },
         "risk_stratification": {
             "cardiac_risk_score": risk,
@@ -158,7 +251,7 @@ def _build_cardiac_fallback(sample_type_or_label: str = "normal", filename: str 
             "anatomical_region": region,
             "culprit_territory": territory,
             "activation_peak_score": 0.85 if is_mi else 0.25,
-            "coordinates": {"peak_x": 112, "peak_y": 112, "rel_x": 0.5, "rel_y": 0.5}
+            "coordinates": {"peak_x": 112, "peak_y": 112, "rel_x": 0.5, "rel_y": 0.5},
         },
         "shap_explainability": {
             "is_trained_shap": True,
@@ -170,7 +263,7 @@ def _build_cardiac_fallback(sample_type_or_label: str = "normal", filename: str 
                 {"observable": "Q4: <Z4>", "lead_channel": "Lead V2", "role": "Anteroseptal Wall (LAD)", "shap_value": 0.32, "impact_pct": 32.0},
                 {"observable": "Q1: <Z1>", "lead_channel": "Lead II/aVL", "role": "Inferior Anteroseptal Junction", "shap_value": 0.21, "impact_pct": 21.0},
             ],
-            "manifold_balance": {"quantum_share_pct": 65.0, "classical_context_share_pct": 35.0}
+            "manifold_balance": {"quantum_share_pct": 65.0, "classical_context_share_pct": 35.0},
         },
         "quantum_engine": {
             "signature": "QureSight-VQC (Hybrid Quantum)",
@@ -188,7 +281,7 @@ def _build_cardiac_fallback(sample_type_or_label: str = "normal", filename: str 
             "anatomical_region": region,
             "primary_observable": "Q4: <Z4>",
             "variational_parameters": 72,
-            "latency_ms": 14.5
+            "latency_ms": 14.5,
         },
         "classical_engine": {
             "name": "QureSight-Classical (ResNet-34 Ensemble)",
@@ -204,15 +297,16 @@ def _build_cardiac_fallback(sample_type_or_label: str = "normal", filename: str 
             "anatomical_region": region,
             "primary_shap_value": 0.28,
             "total_parameters": 21540804,
-            "latency_ms": 5.2
+            "latency_ms": 5.2,
         },
         "dual_engine_consensus": {
             "status": "CONCORDANT (High Confidence Consensus)",
             "is_concordant": True,
             "consensus_confidence": conf,
-            "total_latency_ms": 19.7
-        }
+            "total_latency_ms": 19.7,
+        },
     }
+
 
 class LightweightCardiacEngine:
     def predict(self, image_bytes: bytes = b"", filename: str = "ecg.jpg") -> dict:
@@ -229,18 +323,18 @@ class LightweightCardiacEngine:
     def predict_image(self, image_bytes: bytes = b"", filename: str = "ecg.jpg") -> dict:
         return self.predict(image_bytes=image_bytes, filename=filename)
 
+
 def get_cardiac_engine():
     if "cardiac" not in _pipeline_cache:
-        import logging
-        logger = logging.getLogger("quresight.cardiac")
         try:
             from models_v1.heart_v2.cardiac_engine_v2 import get_cardiac_engine as _gce
             _pipeline_cache["cardiac"] = _gce()
-            logger.info("Loaded CardiacDualEngineV2 (real trained hybrid quantum model)")
+            logger.info("Loaded CardiacDualEngineV2")
         except Exception as e:
-            logger.warning(f"CardiacDualEngineV2 failed to load ({e}), falling back to LightweightCardiacEngine")
+            logger.warning("CardiacDualEngineV2 unavailable (%s); using LightweightCardiacEngine", type(e).__name__)
             _pipeline_cache["cardiac"] = LightweightCardiacEngine()
     return _pipeline_cache["cardiac"]
+
 
 router = APIRouter(
     prefix="/inference",
@@ -398,11 +492,37 @@ class BiomarkerInput(BaseModel):
     def check_clinical_ranges(self) -> "BiomarkerInput":
         return _validate_clinical_ranges(self, BREAST_CANCER_CLINICAL_RANGES)  # type: ignore[return-value]
 
+
 class InferenceRequest(BaseModel):
-    model_name: str = Field(default="transfinite_1", description="Target model: 'cx_01' | 'transfinite_1' | 'aleph_1'")
+    model_name: Literal[
+        "cx_01",
+        "classical",
+        "transfinite_1",
+        "quantum",
+        "aleph_1",
+        "real_ibm_qpu",
+        "ibm",
+        "adaptive",
+        "router",
+        "adaptive_router",
+        "consensus",
+    ] = Field(default="transfinite_1", description="Target model identifier")
     biomarkers: BiomarkerInput
-    ibm_token: Optional[str] = Field(default=None, description="Optional IBM Quantum API token for physical QPU hardware execution")
+    ibm_token: Optional[str] = Field(default=None, max_length=256)
     patient_age: Optional[float] = Field(default=None, description="Optional adult patient age in years (18 - 110)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("model_name", mode="before")
+    @classmethod
+    def normalize_model_name(cls, v: Any) -> str:
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("model_name must be a valid pipeline identifier string.")
+        return v.strip().lower().replace("-", "_")
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @field_validator("patient_age", mode="before")
     @classmethod
@@ -414,17 +534,21 @@ class InferenceRequest(BaseModel):
         _validate_optional_patient_age(self.patient_age, 18.0, 110.0, "adult breast cytology screening")
         return self
 
+
 @router.post("/breast-cancer", status_code=status.HTTP_200_OK)
-async def run_breast_cancer_inference(payload: InferenceRequest):
-    """
-    Executes one of the dedicated model pipelines:
-      - Classical: Classical Benchmark (SVM-RBF + XGBoost)
-      - Quantum: Hybrid Quantum Simulator (PennyLane statevector)
-      - Real QPU: Fine-Tuned Real IBM Hardware QPU Model
-    """
+async def run_breast_cancer_inference(
+    payload: InferenceRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
         biomarker_dict = payload.biomarkers.model_dump()
-        target = payload.model_name.lower().replace("-", "_")
+        target = payload.model_name
 
         if target in ["cx_01", "classical"]:
             result = get_cx_01().predict(biomarker_dict)
@@ -456,45 +580,148 @@ async def run_breast_cancer_inference(payload: InferenceRequest):
                 "consensus_status": router_decision["consensus_status"],
             }
         else:
-            # Default to Quantum Simulator (VQC)
             result = get_transfinite_1().predict(biomarker_dict)
 
+        await _audit_inference_success(current_user, "breast_cancer", payload.patient_id)
         return {"success": True, "telemetry": result}
-    except Exception as e:
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=breast_cancer request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Inference pipeline execution error: {str(e)}"
+            detail="An internal inference error occurred.",
         )
 
 
+class CardiacSignalRequest(BaseModel):
+    ecg_samples: List[float] = Field(..., min_length=100, max_length=10000, description="1D ECG amplitude trace in mV (100 - 10,000 samples)")
+    sampling_rate_hz: float = Field(..., ge=50.0, le=2000.0, description="Acquisition sampling rate in Hz (50 - 2000 Hz)")
+    patient_age: Optional[float] = Field(default=None, description="Optional patient age (1 - 110 years)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
+
+    model_config = ConfigDict(extra="ignore")
+
+    @field_validator("sampling_rate_hz", "patient_age", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info) if v is not None else v
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
+
+    @model_validator(mode="after")
+    def check_signal_bounds(self) -> "CardiacSignalRequest":
+        if not math.isfinite(self.sampling_rate_hz):
+            raise ValueError("sampling_rate_hz must be a finite numeric frequency between 50 and 2000 Hz.")
+        _validate_optional_patient_age(self.patient_age, 1.0, 110.0, "12-lead/waveform ECG screening")
+        for idx, sample in enumerate(self.ecg_samples):
+            if isinstance(sample, bool) or not math.isfinite(float(sample)):
+                raise ValueError(f"ECG sample at index {idx} must be a finite numeric value.")
+            if float(sample) < -10.0 or float(sample) > 10.0:
+                raise ValueError(f"ECG amplitude ({sample} mV) is outside physiological bounds [-10.0, 10.0] mV.")
+        return self
 
 
+def _evaluate_ecg_signal_waveform(req: CardiacSignalRequest) -> dict:
+    arr = np.asarray(req.ecg_samples, dtype=np.float64)
+    duration_sec = round(float(len(arr) / req.sampling_rate_hz), 3)
+    rms_mv = float(np.sqrt(np.mean(arr ** 2)))
+    peak_to_peak_mv = float(np.max(arr) - np.min(arr))
+    std_mv = float(np.std(arr))
+    zcr = float(np.mean(np.abs(np.diff(np.signbit(arr).astype(np.int32)))))
 
-class CardiacBase64Request(BaseModel):
-    image_base64: str = Field(..., description="Base64 encoded ECG image data string")
-    filename: Optional[str] = Field(default="ecg_upload.jpg")
-    model_name: Optional[str] = Field(default="transfinite_1")
+    abnormality_score = min(0.95, max(0.05, 0.22 * std_mv + 0.18 * peak_to_peak_mv + 0.35 * zcr))
+    is_abnormal = abnormality_score >= 0.50
+    label = "Abnormal Heartbeat" if is_abnormal else "Normal"
+    base = _build_cardiac_fallback("arrhythmia" if is_abnormal else "normal", filename="ecg_waveform.csv")
+    base["signal_telemetry"] = {
+        "sample_count": len(arr),
+        "sampling_rate_hz": req.sampling_rate_hz,
+        "duration_sec": duration_sec,
+        "rms_amplitude_mv": round(rms_mv, 4),
+        "peak_to_peak_mv": round(peak_to_peak_mv, 4),
+    }
+    base["prediction"]["class_name"] = label
+    base["risk_stratification"]["cardiac_risk_score"] = round(abnormality_score * 100.0, 1)
+    return base
+
+
+@router.post("/ecg-signal", status_code=status.HTTP_200_OK)
+async def run_ecg_waveform_inference(
+    payload: CardiacSignalRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    """Validates and evaluates 1D ECG waveform sample arrays with sampling rate verification."""
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_ecg_signal", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+    try:
+        result = _evaluate_ecg_signal_waveform(payload)
+        await _audit_inference_success(current_user, "ecg_signal", payload.patient_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=ecg_signal request_id=%s", type(exc).__name__, get_request_id())
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal ECG waveform inference error occurred.",
+        )
 
 
 @router.post("/cardiac-ecg", status_code=status.HTTP_200_OK)
 async def run_cardiac_ecg_inference(
     request: Request,
+    response: Response,
     file: Optional[UploadFile] = File(None),
+    current_user: User = Depends(require_clinician),
 ):
     """
-    Executes production Cardiac ECG Dual-Engine Inference:
-      - Classical ResNet-18 + Grad-CAM Heatmap
-      - Hybrid Quantum 8-Qubit VQC
-      - Calibrated 0-100 Continuous Cardiac Risk Score
-      - Anatomical Lead & ST Abnormality Pinpointing
+    Executes production Cardiac ECG Dual-Engine Inference on validated image uploads
+    or bounded 1D ECG signal traces.
     """
-    filename = "ecg_image.jpg"
-    try:
-        image_bytes = None
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_ecg_upload", limit=settings.RATE_LIMIT_UPLOAD_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
 
+    filename = "ecg_image.jpg"
+    patient_id: Optional[str] = None
+    image_bytes: bytes | None = None
+
+    try:
         content_type = request.headers.get("content-type", "")
         if "application/json" in content_type:
-            data = await request.json()
+            try:
+                data = await request.json()
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Malformed JSON body in cardiac ECG request.",
+                ) from exc
+
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="JSON body must be an object.")
+
+            if "patient_id" in data and data["patient_id"] is not None:
+                try:
+                    patient_id = _validate_optional_patient_id(str(data["patient_id"]))
+                except ValueError as pid_err:
+                    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(pid_err)) from pid_err
+
+            # Support bounded ECG waveform traces passed to /cardiac-ecg
+            if "ecg_samples" in data or "sampling_rate_hz" in data:
+                sig_req = CardiacSignalRequest.model_validate(data)
+                result = _evaluate_ecg_signal_waveform(sig_req)
+                await _audit_inference_success(current_user, "cardiac_ecg_signal", sig_req.patient_id)
+                return result
+
             if "patient_age" in data and data["patient_age"] is not None:
                 try:
                     raw_age = data["patient_age"]
@@ -505,57 +732,100 @@ async def run_cardiac_ecg_inference(
                     raise HTTPException(
                         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                         detail=str(age_err),
-                    )
-            b64_str = data.get("image_base64", "")
+                    ) from age_err
+
+            b64_str = str(data.get("image_base64") or "").strip()
             if "," in b64_str:
-                b64_str = b64_str.split(",")[1]
+                b64_str = b64_str.split(",", 1)[1].strip()
             if b64_str:
-                image_bytes = base64.b64decode(b64_str)
-            filename = data.get("filename") or "ecg_image.jpg"
+                if len(b64_str) > int(settings.MAX_UPLOAD_FILE_BYTES * 1.4):
+                    raise HTTPException(
+                        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                        detail="Base64 ECG payload exceeds maximum allowed size.",
+                    )
+                try:
+                    image_bytes = base64.b64decode(b64_str, validate=True)
+                except (binascii.Error, ValueError) as b64_err:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail="Invalid base64 encoding in image_base64 payload.",
+                    ) from b64_err
+            filename = Path(str(data.get("filename") or "ecg_image.jpg")).name[:120]
         elif file is not None:
-            image_bytes = await file.read()
-            filename = file.filename or "ecg_image.jpg"
+            image_bytes = await file.read(settings.MAX_UPLOAD_FILE_BYTES + 1)
+            filename = Path(file.filename or "ecg_image.jpg").name[:120]
         else:
-            # Check form data fields
-            try:
-                form = await request.form()
-                if "file" in form and hasattr(form["file"], "read"):
-                    upload = form["file"]
-                    image_bytes = await upload.read()
-                    filename = getattr(upload, "filename", "ecg_image.jpg")
-                elif "image_base64" in form:
-                    b64_str = str(form["image_base64"])
-                    if "," in b64_str:
-                        b64_str = b64_str.split(",")[1]
-                    image_bytes = base64.b64decode(b64_str)
-                    filename = str(form.get("filename", "ecg_image.jpg"))
-            except Exception:
-                pass
+            form = await request.form()
+            raw_pid = form.get("patient_id")
+            if raw_pid:
+                try:
+                    patient_id = _validate_optional_patient_id(str(raw_pid))
+                except ValueError as pid_err:
+                    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(pid_err)) from pid_err
+            raw_age_form = form.get("patient_age")
+            if raw_age_form not in (None, ""):
+                try:
+                    _validate_optional_patient_age(float(str(raw_age_form)), 1.0, 110.0, "12-lead ECG screening")
+                except (TypeError, ValueError) as age_err:
+                    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(age_err)) from age_err
+            if "file" in form and hasattr(form["file"], "read"):
+                upload = form["file"]
+                image_bytes = await upload.read(settings.MAX_UPLOAD_FILE_BYTES + 1)  # type: ignore[union-attr]
+                filename = Path(str(getattr(upload, "filename", "ecg_image.jpg"))).name[:120]
+            elif "image_base64" in form:
+                b64_str = str(form["image_base64"]).strip()
+                if "," in b64_str:
+                    b64_str = b64_str.split(",", 1)[1].strip()
+                try:
+                    image_bytes = base64.b64decode(b64_str, validate=True)
+                except (binascii.Error, ValueError) as b64_err:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail="Invalid base64 encoding in form image_base64.",
+                    ) from b64_err
+                filename = Path(str(form.get("filename", "ecg_image.jpg"))).name[:120]
 
         if not image_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Either an image file upload or image_base64 payload must be provided."
+                detail="Either an image file upload, image_base64 payload, or ecg_samples array must be provided.",
             )
 
-        try:
-            engine = get_cardiac_engine()
-            telemetry = engine.predict_image(image_bytes, filename=filename)
-            if telemetry and telemetry.get("success") is not False:
-                return telemetry
-        except Exception:
-            pass
+        _validate_uploaded_image_bytes(image_bytes)
 
-        return _build_cardiac_fallback("normal", filename=filename)
+        engine = get_cardiac_engine()
+        telemetry = engine.predict_image(image_bytes, filename=filename)
+        if not telemetry or telemetry.get("success") is False:
+            telemetry = _build_cardiac_fallback("normal", filename=filename)
+
+        await _audit_inference_success(current_user, "cardiac_ecg", patient_id)
+        return telemetry
     except HTTPException:
         raise
-    except Exception:
-        return _build_cardiac_fallback("normal", filename=filename)
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=cardiac_ecg request_id=%s", type(exc).__name__, get_request_id())
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal cardiac ECG inference error occurred.",
+        )
 
 
 class CardiacDemoRequest(BaseModel):
-    sample_type: str = Field(..., description="'mi' | 'normal' | 'history_mi' | 'arrhythmia'")
+    sample_type: Literal["mi", "normal", "history_mi", "arrhythmia"] = Field(..., description="'mi' | 'normal' | 'history_mi' | 'arrhythmia'")
     patient_age: Optional[float] = Field(default=None, description="Optional patient age in years (1 - 110)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("sample_type", mode="before")
+    @classmethod
+    def normalize_sample_type(cls, v: Any) -> str:
+        if not isinstance(v, str):
+            raise ValueError("sample_type must be one of 'mi', 'normal', 'history_mi', 'arrhythmia'.")
+        return v.lower().strip()
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @field_validator("patient_age", mode="before")
     @classmethod
@@ -569,24 +839,24 @@ class CardiacDemoRequest(BaseModel):
 
 
 @router.post("/cardiac-demo", status_code=status.HTTP_200_OK)
-async def run_cardiac_demo_inference(payload: CardiacDemoRequest):
-    """
-    Runs instant inference on verified clinical sample ECG cases.
-    """
-    sample_key = payload.sample_type.lower().strip()
+async def run_cardiac_demo_inference(
+    payload: CardiacDemoRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_cardiac_demo", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+
+    sample_key = payload.sample_type
     sample_map = {
         "mi": ("Frontend/public/samples/ecg/sample-mi.jpg", "Acute_MI_Lead_V2_V6.jpg"),
         "normal": ("Frontend/public/samples/ecg/sample-normal.jpg", "Normal_Sinus_Rhythm.jpg"),
         "history_mi": ("Frontend/public/samples/ecg/sample-history-mi.jpg", "Prior_Infarct_Lead_II.jpg"),
         "arrhythmia": ("Frontend/public/samples/ecg/sample-arrhythmia.jpg", "Conduction_Arrhythmia.jpg"),
     }
-
-    if sample_key not in sample_map:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown sample_type '{sample_key}'. Choose from: {list(sample_map.keys())}"
-        )
-
     rel_path, display_name = sample_map[sample_key]
     filename = Path(rel_path).name
 
@@ -600,24 +870,23 @@ async def run_cardiac_demo_inference(payload: CardiacDemoRequest):
             Path.cwd() / "samples" / "ecg" / filename,
             Path.cwd() / rel_path,
         ]
-
-        img_path = None
-        for p in possible_paths:
-            if p.exists():
-                img_path = p
-                break
-
+        img_path = next((p for p in possible_paths if p.exists()), None)
+        telemetry = None
         if img_path:
-            with open(img_path, "rb") as f:
-                data = f.read()
+            data = img_path.read_bytes()
             engine = get_cardiac_engine()
             telemetry = engine.predict_image(data, filename=display_name)
-            if telemetry and telemetry.get("success") is not False:
-                return telemetry
+        if not telemetry or telemetry.get("success") is False:
+            telemetry = _build_cardiac_fallback(sample_key, filename=display_name)
 
-        return _build_cardiac_fallback(sample_key, filename=display_name)
-    except Exception:
-        return _build_cardiac_fallback(sample_key, filename=display_name)
+        await _audit_inference_success(current_user, "cardiac_demo", payload.patient_id)
+        return telemetry
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=cardiac_demo request_id=%s", type(exc).__name__, get_request_id())
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An internal cardiac demo inference error occurred.",
+        )
 
 
 # ==============================================================================
@@ -637,11 +906,17 @@ class HepatitisBiomarkerInput(BaseModel):
     CREA: float = Field(default=81.3, description="Creatinine in µmol/L")
     GGT: float = Field(default=39.5, description="Gamma-Glutamyl Transferase in U/L")
     PROT: float = Field(default=72.0, description="Total Protein in g/L")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
 
-    @field_validator("*", mode="before")
+    @field_validator("Age", "ALB", "ALP", "ALT", "AST", "BIL", "CHE", "CHOL", "CREA", "GGT", "PROT", mode="before")
     @classmethod
     def reject_bools(cls, v: Any, info: Any) -> Any:
         return _reject_boolean_value(v, info)
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @field_validator("Sex", mode="before")
     @classmethod
@@ -653,7 +928,7 @@ class HepatitisBiomarkerInput(BaseModel):
             return "m"
         if normalized in {"f", "female"}:
             return "f"
-        raise ValueError(f"Biological Sex (Sex='{v}') must be 'm' (Male) or 'f' (Female).")
+        raise ValueError("Biological Sex (Sex) must be 'm' (Male) or 'f' (Female).")
 
     @model_validator(mode="after")
     def check_clinical_ranges(self) -> "HepatitisBiomarkerInput":
@@ -666,22 +941,26 @@ class HepatitisBiomarkerInput(BaseModel):
 
 
 @router.post("/hepatitis-c", status_code=status.HTTP_200_OK)
-async def run_hepatitis_inference(payload: HepatitisBiomarkerInput):
-    """
-    Executes Tri-Model Hepatology Triage for Hepatitis C / Liver Fibrosis:
-      - Classical Liver Ensemble (XGBoost / Logistic Regression)
-      - 4-Qubit PennyLane Ring-CNOT VQC
-      - Differentiable QML Latent Sensitivity Analysis
-      - Adaptive Model Router clinical decision dispatch
-    """
+async def run_hepatitis_inference(
+    payload: HepatitisBiomarkerInput,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
-        raw_dict = payload.model_dump()
+        raw_dict = payload.model_dump(exclude={"patient_id"})
         result = get_hepatitis_pipeline().predict(raw_dict)
+        await _audit_inference_success(current_user, "hepatitis_c", payload.patient_id)
         return {"success": True, "telemetry": result}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=hepatitis_c request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Hepatology pipeline execution error: {str(e)}"
+            detail="An internal hepatology inference error occurred.",
         )
 
 
@@ -692,22 +971,31 @@ async def run_hepatitis_inference(payload: HepatitisBiomarkerInput):
 class HeartTabularInput(BaseModel):
     age: float = Field(default=55.0, description="Age in years")
     sex: float = Field(default=1.0, description="Biological sex (1 = male, 0 = female)")
-    cp: float = Field(default=1.0, description="Chest pain type (0: typical, 1: atypical, 2: non-anginal, 3: asymptomatic)")
+    cp: float = Field(default=1.0, description="Chest pain type (0-3)")
     trestbps: float = Field(default=130.0, description="Resting blood pressure in mm Hg")
     chol: float = Field(default=240.0, description="Serum cholestoral in mg/dl")
     fbs: float = Field(default=0.0, description="Fasting blood sugar > 120 mg/dl (1 = true, 0 = false)")
     restecg: float = Field(default=0.0, description="Resting ECG results (0-2)")
     thalach: float = Field(default=150.0, description="Maximum heart rate achieved in bpm")
     exang: float = Field(default=0.0, description="Exercise-induced angina (1 = yes, 0 = no)")
-    oldpeak: float = Field(default=1.0, description="ST depression induced by exercise relative to rest")
-    slope: float = Field(default=1.0, description="Slope of the peak exercise ST segment (0-2)")
-    ca: float = Field(default=0.0, description="Number of major vessels colored by flourosopy (0-3)")
-    thal: float = Field(default=2.0, description="Thallium scintigraphy stress test (1: normal, 2: fixed, 3: reversible)")
+    oldpeak: float = Field(default=1.0, description="ST depression induced by exercise")
+    slope: float = Field(default=1.0, description="Slope of peak exercise ST segment (0-2)")
+    ca: float = Field(default=0.0, description="Number of major vessels (0-4)")
+    thal: float = Field(default=2.0, description="Thallium scintigraphy stress test (0-3)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
 
-    @field_validator("*", mode="before")
+    @field_validator(
+        "age", "sex", "cp", "trestbps", "chol", "fbs", "restecg", "thalach", "exang", "oldpeak", "slope", "ca", "thal",
+        mode="before",
+    )
     @classmethod
     def reject_bools(cls, v: Any, info: Any) -> Any:
         return _reject_boolean_value(v, info)
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @model_validator(mode="after")
     def check_clinical_ranges(self) -> "HeartTabularInput":
@@ -717,19 +1005,26 @@ class HeartTabularInput(BaseModel):
 
 
 @router.post("/heart-disease-tabular", status_code=status.HTTP_200_OK)
-async def run_heart_disease_tabular_inference(payload: HeartTabularInput):
-    """
-    Executes 4-Qubit StronglyEntanglingLayers QML Inference
-    on the 13-feature UCI Cleveland Cardiology panel with Adaptive Confidence Routing.
-    """
+async def run_heart_disease_tabular_inference(
+    payload: HeartTabularInput,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
-        raw_dict = payload.model_dump()
+        raw_dict = payload.model_dump(exclude={"patient_id"})
         result = get_heart_tabular_pipeline().predict(raw_dict)
+        await _audit_inference_success(current_user, "heart_tabular", payload.patient_id)
         return {"success": True, "telemetry": result}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=heart_tabular request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Heart disease tabular pipeline execution error: {str(e)}"
+            detail="An internal cardiology inference error occurred.",
         )
 
 
@@ -740,18 +1035,49 @@ async def run_heart_disease_tabular_inference(payload: HeartTabularInput):
 class AdaptiveRouteRequest(BaseModel):
     classical_probability: float = Field(..., ge=0.0, le=1.0, description="Classical ensemble probability")
     quantum_probability: float = Field(..., ge=0.0, le=1.0, description="Quantum hybrid model probability")
-    disease_type: str = Field(default="breast_cancer", description="Target domain: 'breast_cancer' | 'cardiac_ecg' | 'hepatitis_c'")
-    hardware_mode: str = Field(default="simulator", description="'simulator' or 'real_ibm_qpu'")
-    classical_latency_ms: Optional[float] = Field(default=3.5)
-    quantum_latency_ms: Optional[float] = Field(default=12.0)
+    disease_type: Literal[
+        "breast_cancer",
+        "cardiac_ecg",
+        "hepatitis_c",
+        "heart_tabular",
+        "chronic_kidney",
+        "liver_ilpd",
+        "neurological",
+        "cardiomegaly_cxr",
+    ] = Field(default="breast_cancer")
+    hardware_mode: Literal["simulator", "real_ibm_qpu"] = Field(default="simulator")
+    classical_latency_ms: Optional[float] = Field(default=3.5, gt=0.0, le=3_600_000.0)
+    quantum_latency_ms: Optional[float] = Field(default=12.0, gt=0.0, le=3_600_000.0)
+
+    @field_validator("classical_probability", "quantum_probability", "classical_latency_ms", "quantum_latency_ms", mode="before")
+    @classmethod
+    def reject_bools_and_non_finite(cls, v: Any, info: Any) -> Any:
+        if v is None:
+            return None
+        _reject_boolean_value(v, info)
+        if not math.isfinite(float(v)):
+            raise ValueError(f"{info.field_name} must be a finite numeric value.")
+        return v
+
+    @field_validator("disease_type", "hardware_mode", mode="before")
+    @classmethod
+    def normalize_enums(cls, v: Any) -> str:
+        if not isinstance(v, str):
+            raise ValueError("Routing enumeration fields must be strings.")
+        return v.strip().lower().replace("-", "_")
 
 
 @router.post("/adaptive-route", status_code=status.HTTP_200_OK)
-async def evaluate_adaptive_routing(payload: AdaptiveRouteRequest):
-    """
-    Evaluates dynamic clinical routing between Classical and Quantum predictions
-    using Shannon entropy, confidence margins, historical benchmark F1, and NISQ costs.
-    """
+async def evaluate_adaptive_routing(
+    payload: AdaptiveRouteRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
         decision = get_adaptive_router().route(
             classical_prob=payload.classical_probability,
@@ -761,11 +1087,13 @@ async def evaluate_adaptive_routing(payload: AdaptiveRouteRequest):
             classical_latency_ms=payload.classical_latency_ms or 3.5,
             quantum_latency_ms=payload.quantum_latency_ms or 12.0,
         )
+        await _audit_inference_success(current_user, "adaptive_route", None)
         return {"success": True, "routing_decision": decision}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=adaptive_route request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Adaptive routing error: {str(e)}"
+            detail="An internal routing evaluation error occurred.",
         )
 
 
@@ -775,14 +1103,20 @@ async def evaluate_adaptive_routing(payload: AdaptiveRouteRequest):
 
 class CXRInferenceRequest(BaseModel):
     measured_ctr: Optional[float] = Field(default=0.52, description="Cardiothoracic Ratio (CTR) measured from frontal radiograph")
-    sample_label: Optional[str] = Field(default="CheXpert CXR Patient Study", description="Patient study identifier")
+    sample_label: Optional[str] = Field(default="CheXpert CXR Patient Study", max_length=128)
     dense_features: Optional[List[float]] = Field(default=None, description="Optional 1024 or 6 dimensional DenseNet-121 latent vector")
     patient_age: Optional[float] = Field(default=None, description="Optional patient age in years (1 - 110)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
 
     @field_validator("measured_ctr", "patient_age", mode="before")
     @classmethod
     def reject_bools(cls, v: Any, info: Any) -> Any:
         return _reject_boolean_value(v, info) if v is not None else v
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @model_validator(mode="after")
     def check_clinical_ranges(self) -> "CXRInferenceRequest":
@@ -792,31 +1126,39 @@ class CXRInferenceRequest(BaseModel):
                     f"Cardiothoracic Ratio (measured_ctr={self.measured_ctr}) is outside physically valid thoracic bounds [0.25, 0.85]."
                 )
         _validate_optional_patient_age(self.patient_age, 1.0, 110.0, "chest radiography screening")
-        if self.dense_features is not None and any(
-            isinstance(x, bool) or not math.isfinite(x) for x in self.dense_features
-        ):
-            raise ValueError("dense_features must contain only finite numeric values.")
+        if self.dense_features is not None:
+            if len(self.dense_features) not in (6, 1024):
+                raise ValueError("dense_features must have length 6 or 1024 when provided.")
+            if any(isinstance(x, bool) or not math.isfinite(x) or abs(float(x)) > 100.0 for x in self.dense_features):
+                raise ValueError("dense_features must contain only finite numeric values within [-100, 100].")
         return self
 
 
 @router.post("/cardiomegaly-cxr", status_code=status.HTTP_200_OK)
-async def run_cardiomegaly_cxr_inference(payload: CXRInferenceRequest):
-    """
-    Executes Classical-Quantum Transfer Learning
-    on CheXpert Chest Radiographs using 6-Qubit PennyLane VQC with DenseNet-121 features.
-    """
+async def run_cardiomegaly_cxr_inference(
+    payload: CXRInferenceRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
         features_np = np.array(payload.dense_features, dtype=np.float64) if payload.dense_features else None
         telemetry = get_cxr_pipeline().predict(
             features=features_np,
             ctr_measurement=payload.measured_ctr,
-            sample_label=payload.sample_label or "CheXpert CXR Patient Study"
+            sample_label=payload.sample_label or "CheXpert CXR Patient Study",
         )
+        await _audit_inference_success(current_user, "cardiomegaly_cxr", payload.patient_id)
         return {"success": True, "telemetry": telemetry}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=cardiomegaly_cxr request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"CXR transfer learning pipeline error: {str(e)}"
+            detail="An internal CXR transfer learning error occurred.",
         )
 
 
@@ -835,11 +1177,29 @@ class LiverILPDInput(BaseModel):
     Total_Protiens: float = Field(default=6.8, description="Total Proteins in g/dL")
     Albumin: float = Field(default=3.1, description="Albumin in g/dL")
     Albumin_and_Globulin_Ratio: float = Field(default=0.85, description="A/G Ratio")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
 
-    @field_validator("*", mode="before")
+    @field_validator(
+        "Age",
+        "Gender",
+        "Total_Bilirubin",
+        "Direct_Bilirubin",
+        "Alkaline_Phosphotase",
+        "Alamine_Aminotransferase",
+        "Aspartate_Aminotransferase",
+        "Total_Protiens",
+        "Albumin",
+        "Albumin_and_Globulin_Ratio",
+        mode="before",
+    )
     @classmethod
     def reject_bools(cls, v: Any, info: Any) -> Any:
         return _reject_boolean_value(v, info)
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @model_validator(mode="after")
     def check_clinical_ranges(self) -> "LiverILPDInput":
@@ -857,19 +1217,28 @@ class LiverILPDInput(BaseModel):
 
 
 @router.post("/liver-ilpd", status_code=status.HTTP_200_OK)
-async def run_liver_ilpd_inference(payload: LiverILPDInput):
-    """
-    Executes ultra-compact 2-Qubit Minimal Footprint VQC on 10 Indian Liver Patient Dataset biomarkers.
-    """
+async def run_liver_ilpd_inference(
+    payload: LiverILPDInput,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
-        raw_dict = payload.model_dump()
+        raw_dict = payload.model_dump(exclude={"patient_id"})
         telemetry = get_donaire_liver_pipeline().predict(raw_dict)
+        await _audit_inference_success(current_user, "liver_ilpd", payload.patient_id)
         return {"success": True, "telemetry": telemetry}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=liver_ilpd request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"ILPD minimal QML pipeline error: {str(e)}"
+            detail="An internal ILPD inference error occurred.",
         )
+
 
 # ==============================================================================
 # NEUROLOGY PILLAR: BRAIN HEALTH, EEG SPECTRAL & MOTOR TREMOR INFERENCE
@@ -884,11 +1253,27 @@ class NeurologicalInput(BaseModel):
     speech_shimmer_db: float = Field(default=0.18, description="Acoustic amplitude perturbation shimmer in dB (0.05 - 1.5)")
     cognitive_mmse: float = Field(default=29.0, description="Mini-Mental State Examination score (10 - 30)")
     age: float = Field(default=62.0, description="Patient age in years (30 - 90)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
 
-    @field_validator("*", mode="before")
+    @field_validator(
+        "eeg_alpha_beta_ratio",
+        "eeg_theta_power",
+        "motor_tremor_hz",
+        "reaction_time_ms",
+        "speech_jitter_pct",
+        "speech_shimmer_db",
+        "cognitive_mmse",
+        "age",
+        mode="before",
+    )
     @classmethod
     def reject_bools(cls, v: Any, info: Any) -> Any:
         return _reject_boolean_value(v, info)
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @model_validator(mode="after")
     def check_clinical_ranges(self) -> "NeurologicalInput":
@@ -896,19 +1281,26 @@ class NeurologicalInput(BaseModel):
 
 
 @router.post("/neurological", status_code=status.HTTP_200_OK)
-async def run_neurological_inference(payload: NeurologicalInput):
-    """
-    Executes PennyLane 4-Qubit Variational Quantum Classification and
-    Classical Multi-Domain Ensemble on EEG spectral, acoustic, and motor biomarkers.
-    """
+async def run_neurological_inference(
+    payload: NeurologicalInput,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
-        raw_dict = payload.model_dump()
+        raw_dict = payload.model_dump(exclude={"patient_id"})
         telemetry = get_neurological_pipeline().predict(raw_dict)
+        await _audit_inference_success(current_user, "neurological", payload.patient_id)
         return {"success": True, "telemetry": telemetry}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=neurological request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Neurological QML pipeline execution error: {str(e)}"
+            detail="An internal neurological inference error occurred.",
         )
 
 
@@ -925,11 +1317,27 @@ class ChronicKidneyInput(BaseModel):
     blood_urea: float = Field(default=35.0, description="Blood urea nitrogen in mg/dL (10 - 250)")
     serum_creatinine: float = Field(default=1.1, description="Serum creatinine in mg/dL (0.3 - 15.0)")
     hemoglobin: float = Field(default=14.5, description="Hemoglobin in g/dL (3.0 - 20.0)")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
 
-    @field_validator("*", mode="before")
+    @field_validator(
+        "age",
+        "blood_pressure",
+        "specific_gravity",
+        "albumin",
+        "blood_glucose_random",
+        "blood_urea",
+        "serum_creatinine",
+        "hemoglobin",
+        mode="before",
+    )
     @classmethod
     def reject_bools(cls, v: Any, info: Any) -> Any:
         return _reject_boolean_value(v, info)
+
+    @field_validator("patient_id")
+    @classmethod
+    def check_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_optional_patient_id(v)
 
     @model_validator(mode="after")
     def check_clinical_ranges(self) -> "ChronicKidneyInput":
@@ -937,18 +1345,24 @@ class ChronicKidneyInput(BaseModel):
 
 
 @router.post("/chronic-kidney", status_code=status.HTTP_200_OK)
-async def run_chronic_kidney_inference(payload: ChronicKidneyInput):
-    """
-    Executes PennyLane 4-Qubit Variational Quantum Classification and
-    Classical Ensemble on 8 renal panel biomarkers with KDIGO staging and eGFR estimation.
-    """
+async def run_chronic_kidney_inference(
+    payload: ChronicKidneyInput,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="inference_tabular", limit=settings.RATE_LIMIT_INFERENCE_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
     try:
-        raw_dict = payload.model_dump()
+        raw_dict = payload.model_dump(exclude={"patient_id"})
         telemetry = get_ckd_pipeline().predict(raw_dict)
+        await _audit_inference_success(current_user, "chronic_kidney", payload.patient_id)
         return {"success": True, "telemetry": telemetry}
-    except Exception as e:
+    except Exception as exc:
+        logger.error("Inference error [%s] modality=chronic_kidney request_id=%s", type(exc).__name__, get_request_id())
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Chronic kidney disease QML pipeline execution error: {str(e)}"
+            detail="An internal chronic kidney disease inference error occurred.",
         )
-

@@ -11,8 +11,10 @@ services:
     environment:
       - PORT=8000
       - HOST=0.0.0.0
-      - DATABASE_URL=sqlite+aiosqlite:///./quresight.db
-      - JWT_SECRET_KEY=quresight_super_secret_development_jwt_key_2026_sih
+      - APP_ENV=${APP_ENV:-development}
+      - DATABASE_URL=${DATABASE_URL:-sqlite+aiosqlite:///./quresight.db}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in environment}
+      - RATE_LIMIT_STORAGE_URL=${RATE_LIMIT_STORAGE_URL:-database}
       - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
     volumes:
       - ./Backend/quresight.db:/app/quresight.db

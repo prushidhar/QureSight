@@ -38,7 +38,7 @@ class User(Base):
 
     role: Mapped[str] = mapped_column(
         String(30),
-        default="USER",
+        default="CLINICIAN",
         nullable=False,
     )
 

@@ -14,6 +14,7 @@
  */
 
 import { CLINICAL_RANGE_MAP } from "./clinicalValidation";
+import { authFetch } from "./authFetch";
 
 // ── Types ───────────────────────────────────────────────────────────────────────
 
@@ -167,7 +168,7 @@ export async function validateImageContent(
   }
 
   try {
-    const response = await fetch("/api/ai/validate-upload", {
+    const response = await authFetch("/api/ai/validate-upload", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Send, ShieldAlert, User as UserIcon } from "lucide-react";
 import ChatMarkdownRenderer from "@/components/chat/ChatMarkdownRenderer";
+import { authFetch } from "@/lib/authFetch";
 
 interface AiDoctorConsultationTabProps {
   patientInfo: {
@@ -158,7 +159,7 @@ ${recommendationText}`;
     setIsLoading(true);
 
     try {
-      const response = await fetch("/api/ai/ask-consultation", {
+      const response = await authFetch("/api/ai/ask-consultation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

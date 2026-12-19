@@ -41,9 +41,9 @@ class EmailService:
                     settings.EMAIL_PASSWORD,
                 )
                 server.send_message(message)
-                logger.info(f"[SMTP DISPATCH] Successfully delivered email to {to_email} | Subject: '{subject}'")
+                logger.info("[SMTP DISPATCH] Verification or recovery email delivered")
         except Exception as exc:
-            logger.error(f"[SMTP FAILURE] Failed to deliver email to {to_email}: {exc}")
+            logger.error("[SMTP FAILURE] Email delivery failed (%s)", type(exc).__name__)
             raise exc
 
     @staticmethod

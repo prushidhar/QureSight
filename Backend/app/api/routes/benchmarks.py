@@ -38,10 +38,10 @@ async def get_small_data_cv_benchmark():
     """
     try:
         return {"status": "success", **load_small_data_cv_report()}
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to load small-data CV telemetry: {str(e)}",
+            detail="Failed to load small-data CV telemetry.",
         )
 
 
@@ -193,8 +193,8 @@ async def get_benchmark_summary():
                 "timestamp": (small_data_cv or {}).get("generated_at_utc", "2026-12-19T06:08:32Z")
             }
         }
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to load authentic benchmark telemetry: {str(e)}"
+            detail="Failed to load benchmark telemetry.",
         )

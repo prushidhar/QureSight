@@ -83,218 +83,20 @@ function isFakeSample(r: any): boolean {
 /**
  * Real historical screening records from the persistent clinical database.
  */
-export const REAL_HISTORICAL_SCREENINGS: StoredPrediction[] = [
-  {
-    id: "QS-BC-5582",
-    patientId: "QS-BC-5582",
-    patientName: "rwerw",
-    patientAge: 34,
-    patientGender: "Female",
-    diseaseType: "Breast Cytology (Fine Needle Aspirate)",
-    disease: "Breast Cancer Screening",
-    cohort: "Fine Needle Aspirate (WDBC)",
-    modelFamily: "aegis_classical_v1",
-    executionMode: "hybrid_quantum_simulator",
-    quantumPrediction: "Malignant",
-    quantumRiskScore: 49.9,
-    quantumConfidence: 61.0,
-    classicalPrediction: "Malignant",
-    classicalRiskScore: 49.9,
-    classicalConfidence: 54.8,
-    riskLevel: "High",
-    topDriver: "Cell Perimeter",
-    topDriverImpact: 8.3,
-    consensusStatus: "Concordant",
-    quantumExecutionTimeMs: 92.95,
-    classicalExecutionTimeMs: 15.97,
-    inputFeatures: {
-      radius_mean: 18,
-      texture_mean: 26.5,
-      perimeter_mean: 78.2,
-      area_mean: 458.7,
-      smoothness_mean: 0.091,
-      compactness_mean: 0.065,
-      concavity_mean: 0.037,
-      concave_points_mean: 0.023,
-    },
-    clinicalNote: "",
-    createdAt: "2026-09-30 20:00:29",
-    timestamp: "Sep 30, 2026, 08:00 PM",
-  },
-  {
-    id: "QS-ECG-9562",
-    patientId: "QS-ECG-9562",
-    patientName: "Devendra Rao",
-    patientAge: 62,
-    patientGender: "Male",
-    diseaseType: "Cardiac 12-Lead Electrocardiogram",
-    disease: "Heart Attack & Cardiac ECG",
-    cohort: "12-Lead Electrocardiogram (PTB-XL)",
-    modelFamily: "cardiac_dual_engine_v1",
-    executionMode: "simulator",
-    quantumPrediction: "Myocardial Infarction",
-    quantumRiskScore: 99.4,
-    quantumConfidence: 93.86,
-    classicalPrediction: "Myocardial Infarction",
-    classicalRiskScore: 95.2,
-    classicalConfidence: 97.01,
-    riskLevel: "High",
-    topDriver: "Lead V6 (Lateral) (Low Lateral Wall (LCx))",
-    topDriverImpact: 24.2,
-    consensusStatus: "Concordant",
-    quantumExecutionTimeMs: 90.34,
-    classicalExecutionTimeMs: 34.27,
-    inputFeatures: {},
-    clinicalNote:
-      "Immediate STAT Percutaneous Coronary Intervention (PCI) / Cath Lab activation, dual antiplatelet therapy (Aspirin + P2Y12 inhibitor), and continuous telemetric ICU monitoring.",
-    createdAt: "2026-09-22 13:43:46",
-    timestamp: "Sep 22, 2026, 01:43 PM",
-  },
-  {
-    id: "QS-ECG-3468",
-    patientId: "QS-ECG-3468",
-    patientName: "Patient",
-    patientAge: 55,
-    patientGender: "Male",
-    diseaseType: "Cardiac 12-Lead Electrocardiogram",
-    disease: "Heart Attack & Cardiac ECG",
-    cohort: "12-Lead Electrocardiogram (PTB-XL)",
-    modelFamily: "cardiac_dual_engine_v1",
-    executionMode: "simulator",
-    quantumPrediction: "Abnormal Heartbeat",
-    quantumRiskScore: 84.0,
-    quantumConfidence: 96.21,
-    classicalPrediction: "Abnormal Heartbeat",
-    classicalRiskScore: 79.0,
-    classicalConfidence: 98.12,
-    riskLevel: "High",
-    topDriver: "Lead V2 (Septal) (Anteroseptal Junction (LAD))",
-    topDriverImpact: 18.5,
-    consensusStatus: "Concordant",
-    quantumExecutionTimeMs: 155.96,
-    classicalExecutionTimeMs: 877.78,
-    inputFeatures: {},
-    clinicalNote:
-      "Urgent continuous 24-hour Holter or telemetry monitoring, serum electrolyte panel (K+, Mg++), troponin serial re-check, and electrophysiology consult.",
-    createdAt: "2026-09-22 13:38:31",
-    timestamp: "Sep 22, 2026, 01:38 PM",
-  },
-  {
-    id: "QS-BC-2628",
-    patientId: "QS-BC-2628",
-    patientName: "Elena",
-    patientAge: 20,
-    patientGender: "Female",
-    diseaseType: "Breast Cytology (Fine Needle Aspirate)",
-    disease: "Breast Cancer Screening",
-    cohort: "Fine Needle Aspirate (WDBC)",
-    modelFamily: "aegis_classical_v1",
-    executionMode: "hybrid_quantum_simulator",
-    quantumPrediction: "Benign",
-    quantumRiskScore: 25.9,
-    quantumConfidence: 72.1,
-    classicalPrediction: "Malignant",
-    classicalRiskScore: 54.7,
-    classicalConfidence: 54.7,
-    riskLevel: "Low",
-    topDriver: "Indentation Count",
-    topDriverImpact: 12.0,
-    consensusStatus: "Discordant",
-    quantumExecutionTimeMs: 272.58,
-    classicalExecutionTimeMs: 95.58,
-    inputFeatures: {
-      radius_mean: 11.1,
-      texture_mean: 17.4,
-      perimeter_mean: 97,
-      area_mean: 458.7,
-      smoothness_mean: 0.091,
-      compactness_mean: 0.065,
-      concavity_mean: 0.037,
-      concave_points_mean: 0.08,
-    },
-    clinicalNote: "",
-    createdAt: "2026-09-22 11:28:26",
-    timestamp: "Sep 22, 2026, 11:28 AM",
-  },
-  {
-    id: "Patient-BC-102",
-    patientId: "Patient-BC-102",
-    patientName: "DEMOGRAPHICS",
-    patientAge: 31,
-    patientGender: "Female",
-    diseaseType: "Breast Cytology (Fine Needle Aspirate)",
-    disease: "Breast Cancer Screening",
-    cohort: "Fine Needle Aspirate (WDBC)",
-    modelFamily: "aegis_classical_v1",
-    executionMode: "hybrid_quantum_simulator",
-    quantumPrediction: "Benign",
-    quantumRiskScore: 9.9,
-    quantumConfidence: 84.7,
-    classicalPrediction: "Benign",
-    classicalRiskScore: 10.7,
-    classicalConfidence: 89.3,
-    riskLevel: "Low",
-    topDriver: "Indentation Depth",
-    topDriverImpact: -14.2,
-    consensusStatus: "Concordant",
-    quantumExecutionTimeMs: 231.49,
-    classicalExecutionTimeMs: 50.65,
-    inputFeatures: {
-      radius_mean: 11.42,
-      texture_mean: 13.25,
-      perimeter_mean: 73.34,
-      area_mean: 399.8,
-      smoothness_mean: 0.0785,
-      compactness_mean: 0.0402,
-      concavity_mean: 0.0135,
-      concave_points_mean: 0.0112,
-    },
-    clinicalNote: "",
-    createdAt: "2026-09-22 10:02:58",
-    timestamp: "Sep 22, 2026, 10:02 AM",
-  },
-  {
-    id: "QS-BC-6810",
-    patientId: "QS-BC-6810",
-    patientName: "Elena",
-    patientAge: 55,
-    patientGender: "Female",
-    diseaseType: "Breast Cytology (Fine Needle Aspirate)",
-    disease: "Breast Cancer Screening",
-    cohort: "Fine Needle Aspirate (WDBC)",
-    modelFamily: "aegis_classical_v1",
-    executionMode: "hybrid_quantum_simulator",
-    quantumPrediction: "Benign",
-    quantumRiskScore: 2.9,
-    quantumConfidence: 95.6,
-    classicalPrediction: "Benign",
-    classicalRiskScore: 4.1,
-    classicalConfidence: 70.6,
-    riskLevel: "Low",
-    topDriver: "Indentation Depth",
-    topDriverImpact: -18.5,
-    consensusStatus: "Concordant",
-    quantumExecutionTimeMs: 354.74,
-    classicalExecutionTimeMs: 48.77,
-    inputFeatures: {
-      radius_mean: 12.2,
-      texture_mean: 17.4,
-      perimeter_mean: 78.2,
-      area_mean: 458.7,
-      smoothness_mean: 0.091,
-      compactness_mean: 0.065,
-      concavity_mean: 0.037,
-      concave_points_mean: 0.023,
-    },
-    clinicalNote: "",
-    createdAt: "2026-09-21 12:29:11",
-    timestamp: "Sep 21, 2026, 12:29 PM",
-  },
-];
+export const REAL_HISTORICAL_SCREENINGS: StoredPrediction[] = [];
 
 function getUserScreeningKey(): string {
   if (typeof window === "undefined") return "quresight_user_screenings";
-  const email = localStorage.getItem("quresight_user_email") || "default";
+  try {
+    const rawUser = localStorage.getItem("quresight_user_data");
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.id) return `quresight_screenings_uid_${parsed.id}`;
+    }
+  } catch {
+    // ignore malformed cached user data
+  }
+  const email = localStorage.getItem("quresight_user_email") || "anonymous";
   return `quresight_screenings_${email}`;
 }
 
@@ -374,127 +176,49 @@ function normalizeScreeningRecord(s: any): StoredPrediction {
 
 export class ScreeningService {
   /**
-   * Synchronously returns real user screening records and authentic historical cases
-   * for instant 0ms initial render. Proactively purges any fake/mock items.
+   * Synchronously returns ONLY the active authenticated clinician's cached screening records.
+   * Never exposes cross-user caches or hardcoded baseline records.
    */
   static getCachedScreenings(): StoredPrediction[] {
-    if (typeof window === "undefined") return REAL_HISTORICAL_SCREENINGS;
+    if (typeof window === "undefined") return [];
 
     try {
-      const allFoundRecords: StoredPrediction[] = [];
-      const seenIds = new Set<string>();
+      const storageKey = getUserScreeningKey();
+      const item = localStorage.getItem(storageKey);
+      if (!item) return [];
+      const parsed = JSON.parse(item);
+      if (!Array.isArray(parsed)) return [];
 
-      // 1. Gather real user records from all relevant localStorage keys
-      const candidateKeys: string[] = [
-        getUserScreeningKey(),
-        "quresight_all_screenings",
-        "quresight_screenings_default",
-        "quresight_user_screenings",
-        "quresight_prediction_history",
-      ];
+      const records = parsed
+        .filter((raw) => raw && raw.id && !isFakeSample(raw))
+        .map((raw) => normalizeScreeningRecord(raw));
 
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && (key.startsWith("quresight_screenings_") || key.startsWith("quresight_user_screenings"))) {
-          if (!candidateKeys.includes(key)) {
-            candidateKeys.push(key);
-          }
-        }
-      }
-
-      for (const key of candidateKeys) {
-        try {
-          const item = localStorage.getItem(key);
-          if (!item) continue;
-          const parsed = JSON.parse(item);
-          if (Array.isArray(parsed)) {
-            for (const raw of parsed) {
-              if (raw && raw.id && !seenIds.has(raw.id) && !isFakeSample(raw)) {
-                allFoundRecords.push(normalizeScreeningRecord(raw));
-                seenIds.add(raw.id);
-              }
-            }
-          }
-        } catch {
-          // ignore corrupted key
-        }
-      }
-
-      // 2. Ensure all verified real historical records from the DB are present
-      for (const realRecord of REAL_HISTORICAL_SCREENINGS) {
-        if (!seenIds.has(realRecord.id)) {
-          allFoundRecords.push(realRecord);
-          seenIds.add(realRecord.id);
-        }
-      }
-
-      // Sort by createdAt descending (newest first)
-      allFoundRecords.sort((a, b) => {
+      records.sort((a, b) => {
         const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
         return timeB - timeA;
       });
-
-      // Persist cleaned list (without any fake data)
-      try {
-        const activeKey = getUserScreeningKey();
-        localStorage.setItem(activeKey, JSON.stringify(allFoundRecords));
-        localStorage.setItem("quresight_all_screenings", JSON.stringify(allFoundRecords));
-      } catch {
-        // ignore storage quota
-      }
-
-      return allFoundRecords;
+      return records;
     } catch {
-      return REAL_HISTORICAL_SCREENINGS;
+      return [];
     }
   }
 
   /**
-   * Fetch persistent screening records from the remote backend database
-   * and merge them with local real records.
+   * Fetch persistent screening records strictly scoped to the authenticated clinician from FastAPI.
    */
   static async getScreenings(): Promise<StoredPrediction[]> {
-    const cached = ScreeningService.getCachedScreenings();
-
     try {
       const response = await apiClient.get<StoredPrediction[]>("/screenings", {
         timeout: 4500,
       });
 
-      if (response.data && Array.isArray(response.data) && response.data.length > 0) {
+      if (response.data && Array.isArray(response.data)) {
         const backendRecords = response.data
           .filter((s) => !isFakeSample(s))
           .map((s: any) => normalizeScreeningRecord(s));
 
-        const merged: StoredPrediction[] = [];
-        const seen = new Set<string>();
-
-        // 1. Remote backend records first
-        for (const r of backendRecords) {
-          if (r.id && !seen.has(r.id)) {
-            merged.push(r);
-            seen.add(r.id);
-          }
-        }
-
-        // 2. Cached local records next
-        for (const r of cached) {
-          if (r.id && !seen.has(r.id) && !isFakeSample(r)) {
-            merged.push(r);
-            seen.add(r.id);
-          }
-        }
-
-        // 3. Ensure all real historical DB records are present
-        for (const realRecord of REAL_HISTORICAL_SCREENINGS) {
-          if (!seen.has(realRecord.id)) {
-            merged.push(realRecord);
-            seen.add(realRecord.id);
-          }
-        }
-
-        merged.sort((a, b) => {
+        backendRecords.sort((a, b) => {
           const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
           const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
           return timeB - timeA;
@@ -502,18 +226,19 @@ export class ScreeningService {
 
         if (typeof window !== "undefined") {
           const activeKey = getUserScreeningKey();
-          localStorage.setItem(activeKey, JSON.stringify(merged));
-          localStorage.setItem("quresight_all_screenings", JSON.stringify(merged));
+          localStorage.setItem(activeKey, JSON.stringify(backendRecords));
         }
 
-        return merged;
+        return backendRecords;
       }
-    } catch (err) {
+      return [];
+    } catch (err: any) {
+      if (err?.response?.status === 403 || err?.response?.status === 401) {
+        return [];
+      }
       console.warn("Could not fetch screenings from remote server:", err);
-      return cached;
+      return ScreeningService.getCachedScreenings();
     }
-
-    return cached;
   }
 
   /**
@@ -580,17 +305,14 @@ export class ScreeningService {
       timestamp: nowStr,
     });
 
-    // Save to user-scoped and universal localStorage for instantaneous UI updates
+    // Save to strictly user-scoped localStorage for responsive UI updates
     if (typeof window !== "undefined") {
       try {
         const storageKey = getUserScreeningKey();
         const currentList = ScreeningService.getCachedScreenings();
         const filtered = currentList.filter((r) => r.id !== newRecord.id);
         const updatedList = [newRecord, ...filtered];
-
         localStorage.setItem(storageKey, JSON.stringify(updatedList));
-        localStorage.setItem("quresight_all_screenings", JSON.stringify(updatedList));
-        localStorage.setItem("quresight_screenings_default", JSON.stringify(updatedList));
       } catch (e) {
         console.warn("Could not save screening to localStorage:", e);
       }
@@ -643,14 +365,14 @@ export class ScreeningService {
   }
 
   /**
-   * Resets custom user screenings back to authentic historical screening records.
+   * Clears user's screening history locally and on the authenticated backend.
    */
   static async clearAllScreenings(): Promise<void> {
     if (typeof window !== "undefined") {
       const storageKey = getUserScreeningKey();
-      localStorage.setItem(storageKey, JSON.stringify(REAL_HISTORICAL_SCREENINGS));
-      localStorage.setItem("quresight_all_screenings", JSON.stringify(REAL_HISTORICAL_SCREENINGS));
-      localStorage.setItem("quresight_screenings_default", JSON.stringify(REAL_HISTORICAL_SCREENINGS));
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem("quresight_all_screenings");
+      localStorage.removeItem("quresight_screenings_default");
       localStorage.removeItem("quresight_prediction_history");
     }
     try {

@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
+import { authFetch } from "@/lib/authFetch";
 import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 import {
   downloadOnePageClinicianReport,
@@ -184,7 +185,7 @@ export default function StudioDiagnosticInsights({
       setIsLoadingAi(true);
       setSelectedLang("en");
       try {
-        const res = await fetch("/api/ai/synthesize-analysis", {
+        const res = await authFetch("/api/ai/synthesize-analysis", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -245,7 +246,7 @@ export default function StudioDiagnosticInsights({
     setIsTranslating(true);
     try {
       const langObj = AI_SUMMARY_LANGUAGES.find((l) => l.code === langCode);
-      const res = await fetch("/api/ai/translate", {
+      const res = await authFetch("/api/ai/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

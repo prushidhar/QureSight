@@ -103,8 +103,6 @@ export function getUserData(): Record<string, unknown> | null {
 
 export function clearAuth(): void {
   if (typeof window === 'undefined') return;
-  // Note: Patient screening records are immutable medical audit logs and are intentionally
-  // preserved across sessions unless explicitly cleared by the user in Settings.
   localStorage.removeItem(TOKEN_KEYS.ACCESS_TOKEN);
   localStorage.removeItem(TOKEN_KEYS.REFRESH_TOKEN);
   localStorage.removeItem(TOKEN_KEYS.USER_DATA);
@@ -112,6 +110,21 @@ export function clearAuth(): void {
   localStorage.removeItem(TOKEN_KEYS.USER_NAME);
   localStorage.removeItem(TOKEN_KEYS.USER_AVATAR);
   localStorage.removeItem('quresight_is_new_registration');
+  // Purge local screening caches on logout/session clear to prevent cross-user leakage
+  const keysToDelete: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (
+      k &&
+      (k.startsWith('quresight_screenings_') ||
+        k === 'quresight_all_screenings' ||
+        k === 'quresight_user_screenings' ||
+        k === 'quresight_prediction_history')
+    ) {
+      keysToDelete.push(k);
+    }
+  }
+  keysToDelete.forEach((k) => localStorage.removeItem(k));
 }
 
 export function isAuthenticated(): boolean {

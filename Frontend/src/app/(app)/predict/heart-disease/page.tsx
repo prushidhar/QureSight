@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
@@ -275,7 +276,7 @@ export default function HeartDiseaseStudioPage() {
     setIsTranslating(true);
     try {
       const selectedLangObj = LANGUAGES.find((l) => l.code === langCode);
-      const res = await fetch("/api/ai/translate", {
+      const res = await authFetch("/api/ai/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -653,7 +654,7 @@ export default function HeartDiseaseStudioPage() {
 
         if (selectedReferenceKey) {
           // Direct reference sample route through Next.js API
-          res = await fetch("/api/inference/cardiac-demo", {
+          res = await authFetch("/api/inference/cardiac-demo", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -666,13 +667,13 @@ export default function HeartDiseaseStudioPage() {
           const formData = new FormData();
           formData.append("file", imageFile);
           formData.append("patient_age", String(Number(patientAge)));
-          res = await fetch("/api/inference/cardiac-ecg", {
+          res = await authFetch("/api/inference/cardiac-ecg", {
             method: "POST",
             body: formData,
           });
         } else {
           // Real base64 upload through Next.js API
-          res = await fetch("/api/inference/cardiac-ecg", {
+          res = await authFetch("/api/inference/cardiac-ecg", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -683,12 +684,12 @@ export default function HeartDiseaseStudioPage() {
           });
         }
 
-        if (res && (res.status === 400 || res.status === 422)) {
+        if (res && !res.ok) {
           const errJson = await res.json().catch(() => ({}));
-          const errMsg = errJson.detail || errJson.error || "Invalid patient demographics or ECG parameters.";
+          const errMsg = errJson.detail || errJson.error || `Request rejected with HTTP ${res.status}.`;
           setValidationError(errMsg);
           showToast({
-            title: "Clinical Validation Error",
+            title: res.status === 403 ? "Role Access Restricted" : res.status === 429 ? "Rate Limit Exceeded" : "Clinical Validation Error",
             message: errMsg,
             type: "warning",
           });
@@ -700,7 +701,13 @@ export default function HeartDiseaseStudioPage() {
           data = await res.json();
         }
       } catch (fetchErr) {
-        console.warn("Screening network note, utilizing autonomous clinical fallback:", fetchErr);
+        showToast({
+          title: "Inference Unavailable",
+          message: "Could not reach the authenticated cardiac inference service.",
+          type: "warning",
+        });
+        setIsProcessing(false);
+        return;
       }
 
       // High-Fidelity Autonomous Engine fallback guarantees 100% zero downtime
@@ -761,7 +768,7 @@ export default function HeartDiseaseStudioPage() {
       }
 
       // Trigger Gemini AI multimodal clinical synthesis for Cardiac ECG
-      fetch("/api/ai/synthesize-analysis", {
+      authFetch("/api/ai/synthesize-analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

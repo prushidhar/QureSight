@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireClinicianSession(req);
+    if (!auth.ok) return auth.response;
+
     const body = await req.json();
     const {
       question,

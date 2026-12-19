@@ -19,6 +19,7 @@ import {
   Gauge,
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
+import { authFetch } from "@/lib/authFetch";
 
 export interface KeyRiskFactorsTabProps {
   telemetry: any;
@@ -159,7 +160,7 @@ export default function KeyRiskFactorsTab({
     }
 
     try {
-      const res = await fetch("/api/ai/clinical-advice", {
+      const res = await authFetch("/api/ai/clinical-advice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

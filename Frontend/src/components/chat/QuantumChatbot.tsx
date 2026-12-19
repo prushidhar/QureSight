@@ -16,6 +16,7 @@ import { AuthService } from "@/services/auth.service";
 import { ScreeningService, type StoredPrediction } from "@/services/screening.service";
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import ChatMarkdownRenderer from "./ChatMarkdownRenderer";
+import { authFetch } from "@/lib/authFetch";
 
 interface ChatMessage {
   id: string;
@@ -171,7 +172,7 @@ export default function QuantumChatbot() {
         },
       };
 
-      const res = await fetch("/api/chat", {
+      const res = await authFetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),

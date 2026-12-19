@@ -11,9 +11,10 @@ class UserProfile(BaseModel):
     username: str
     email: EmailStr
     fullName: str | None = Field(default=None, serialization_alias="fullName")
-    role: str = Field(default="USER", serialization_alias="role")
+    role: str = Field(default="CLINICIAN", serialization_alias="role")
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified")
+    isActive: bool = Field(default=True, serialization_alias="isActive")
     profileImageUrl: str | None = Field(default=None, serialization_alias="profileImageUrl")
     createdAt: str | None = Field(default=None, serialization_alias="createdAt")
 
@@ -70,8 +71,8 @@ class MessageResponse(BaseModel):
 # =========================================================
 
 class RegisterRequest(BaseModel):
-    username: str | None = None
-    fullName: str | None = Field(default=None, alias="full_name")
+    username: str | None = Field(default=None, max_length=100)
+    fullName: str | None = Field(default=None, alias="full_name", max_length=100)
     email: EmailStr
     password: str = Field(
         min_length=8,
@@ -81,6 +82,7 @@ class RegisterRequest(BaseModel):
 
     model_config = ConfigDict(
         populate_by_name=True,
+        extra="allow",
     )
 
 

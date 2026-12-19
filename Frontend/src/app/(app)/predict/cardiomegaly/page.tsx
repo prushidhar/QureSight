@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -148,7 +149,7 @@ export default function CardiomegalyStudioPage() {
     setIsEvaluating(true);
     setTelemetry(null);
     try {
-      const res = await fetch("/api/inference/cardiomegaly-cxr", {
+      const res = await authFetch("/api/inference/cardiomegaly-cxr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

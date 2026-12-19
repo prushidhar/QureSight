@@ -9,9 +9,15 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import get_current_user
+from app.api.dependencies import (
+    assert_no_privilege_escalation,
+    get_current_user,
+)
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limiter import enforce_rate_limit, extract_client_ip
+from app.core.request_context import get_request_id
+from app.core.security import decode_refresh_token, normalize_role
 from app.models.user import User
 from app.schemas.auth import (
     AuthResponse,
@@ -28,6 +34,7 @@ from app.schemas.auth import (
     UserProfile,
     VerifyEmailRequest,
 )
+from app.services.audit_service import AuditService
 from app.services.auth_service import AuthService
 
 router = APIRouter(
@@ -50,7 +57,6 @@ def set_auth_cookies(response: Response, auth_data: AuthResponse, request: Reque
             is_secure = True
             samesite = "none"
 
-    # 7-day sliding refresh token cookie (HTTPOnly for XSS security)
     response.set_cookie(
         key=REFRESH_TOKEN_COOKIE,
         value=auth_data.refreshToken,
@@ -60,7 +66,6 @@ def set_auth_cookies(response: Response, auth_data: AuthResponse, request: Reque
         max_age=settings.SESSION_INACTIVITY_DAYS * 24 * 60 * 60,
         path="/",
     )
-    # Access token cookie
     response.set_cookie(
         key=ACCESS_TOKEN_COOKIE,
         value=auth_data.accessToken,
@@ -70,6 +75,11 @@ def set_auth_cookies(response: Response, auth_data: AuthResponse, request: Reque
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
     )
+
+
+def _attach_headers(response: Response, headers: dict[str, str]) -> None:
+    for k, v in headers.items():
+        response.headers[k] = v
 
 
 # =========================================================
@@ -87,9 +97,30 @@ async def register(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_register",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
+
+    try:
+        assert_no_privilege_escalation(data.model_extra)
+    except HTTPException:
+        await AuditService.record_standalone(
+            action="ROLE_ESCALATION_ATTEMPT",
+            resource_type="user_role",
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="register_privilege_field",
+        )
+        raise
+
     try:
         user_agent = request.headers.get("user-agent")
-        ip_address = request.client.host if request.client else None
+        ip_address = extract_client_ip(request)
         auth_data = await AuthService.register_and_authenticate(
             db=db,
             data=data,
@@ -97,16 +128,44 @@ async def register(
             ip_address=ip_address,
         )
     except ValueError as exc:
+        await AuditService.record_standalone(
+            action="USER_REGISTER",
+            resource_type="auth_account",
+            outcome="FAILED",
+            http_status=status.HTTP_400_BAD_REQUEST,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="registration_rejected",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
     except Exception as exc:
+        await AuditService.record_standalone(
+            action="USER_REGISTER",
+            resource_type="auth_account",
+            outcome="FAILED",
+            http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="registration_internal_error",
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Registration error: {str(exc)}",
+            detail="An unexpected error occurred during registration.",
         ) from exc
 
+    await AuditService.record_standalone(
+        action="USER_REGISTER",
+        resource_type="auth_account",
+        resource_id=str(auth_data.user.id),
+        outcome="SUCCESS",
+        http_status=status.HTTP_201_CREATED,
+        actor_user_id=auth_data.user.id,
+        actor_role=normalize_role(auth_data.user.role),
+        request_id=get_request_id(),
+    )
     set_auth_cookies(response, auth_data, request)
     return auth_data
 
@@ -121,8 +180,16 @@ async def register(
 )
 async def resend_otp(
     data: ResendVerificationRequest,
+    request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_resend_otp",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     try:
         res = await AuthService.resend_verification_otp(db, data.email)
         return MessageResponse(
@@ -131,9 +198,11 @@ async def resend_otp(
             cooldownSeconds=res.get("cooldownSeconds"),
         )
     except ValueError as exc:
+        is_limited = "wait" in str(exc).lower()
         raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS if "wait" in str(exc).lower() else status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS if is_limited else status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
+            headers={"Retry-After": str(settings.OTP_RESEND_COOLDOWN_SECONDS)} if is_limited else None,
         ) from exc
 
 
@@ -151,8 +220,14 @@ async def verify_email(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_verify_email",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = extract_client_ip(request)
 
     try:
         auth_data = await AuthService.verify_email(
@@ -161,9 +236,28 @@ async def verify_email(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await AuditService.record_standalone(
+            action="EMAIL_VERIFIED",
+            resource_type="auth_account",
+            resource_id=str(auth_data.user.id),
+            outcome="SUCCESS",
+            http_status=status.HTTP_200_OK,
+            actor_user_id=auth_data.user.id,
+            actor_role=normalize_role(auth_data.user.role),
+            request_id=get_request_id(),
+        )
         set_auth_cookies(response, auth_data, request)
         return auth_data
     except ValueError as exc:
+        await AuditService.record_standalone(
+            action="EMAIL_VERIFICATION_FAILED",
+            resource_type="auth_account",
+            outcome="DENIED",
+            http_status=status.HTTP_400_BAD_REQUEST,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="invalid_or_expired_otp",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -184,8 +278,14 @@ async def login(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_login",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = extract_client_ip(request)
 
     try:
         auth_data = await AuthService.login(
@@ -194,22 +294,60 @@ async def login(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await AuditService.record_standalone(
+            action="LOGIN_SUCCESS",
+            resource_type="auth_session",
+            resource_id=str(auth_data.user.id),
+            outcome="SUCCESS",
+            http_status=status.HTTP_200_OK,
+            actor_user_id=auth_data.user.id,
+            actor_role=normalize_role(auth_data.user.role),
+            request_id=get_request_id(),
+            detail_code="local_password",
+        )
         set_auth_cookies(response, auth_data, request)
         return auth_data
     except ValueError as exc:
         if str(exc) == "EMAIL_NOT_VERIFIED":
+            await AuditService.record_standalone(
+                action="LOGIN_FAILED",
+                resource_type="auth_session",
+                outcome="DENIED",
+                http_status=status.HTTP_403_FORBIDDEN,
+                actor_role="ANONYMOUS",
+                request_id=get_request_id(),
+                detail_code="email_not_verified",
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="EMAIL_NOT_VERIFIED",
             ) from exc
+        await AuditService.record_standalone(
+            action="LOGIN_FAILED",
+            resource_type="auth_session",
+            outcome="DENIED",
+            http_status=status.HTTP_401_UNAUTHORIZED,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="invalid_credentials",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
         ) from exc
     except Exception as exc:
+        await AuditService.record_standalone(
+            action="LOGIN_FAILED",
+            resource_type="auth_session",
+            outcome="FAILED",
+            http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="login_internal_error",
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Login error: {str(exc)}",
+            detail="An unexpected error occurred during sign in.",
         ) from exc
 
 
@@ -227,8 +365,14 @@ async def google_auth(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_google",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = extract_client_ip(request)
 
     try:
         auth_data = await AuthService.google_login(
@@ -237,17 +381,46 @@ async def google_auth(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await AuditService.record_standalone(
+            action="LOGIN_SUCCESS",
+            resource_type="auth_session",
+            resource_id=str(auth_data.user.id),
+            outcome="SUCCESS",
+            http_status=status.HTTP_200_OK,
+            actor_user_id=auth_data.user.id,
+            actor_role=normalize_role(auth_data.user.role),
+            request_id=get_request_id(),
+            detail_code="google_oauth",
+        )
         set_auth_cookies(response, auth_data, request)
         return auth_data
     except ValueError as exc:
+        await AuditService.record_standalone(
+            action="LOGIN_FAILED",
+            resource_type="auth_session",
+            outcome="DENIED",
+            http_status=status.HTTP_401_UNAUTHORIZED,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="invalid_google_token",
+        )
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
         ) from exc
     except Exception as exc:
+        await AuditService.record_standalone(
+            action="LOGIN_FAILED",
+            resource_type="auth_session",
+            outcome="FAILED",
+            http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="google_login_error",
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Google login error: {str(exc)}",
+            detail="Authentication provider error.",
         ) from exc
 
 
@@ -265,8 +438,14 @@ async def firebase_auth(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_firebase",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = extract_client_ip(request)
 
     try:
         auth_data = await AuthService.firebase_login(
@@ -276,17 +455,46 @@ async def firebase_auth(
             user_agent=user_agent,
             ip_address=ip_address,
         )
+        await AuditService.record_standalone(
+            action="LOGIN_SUCCESS",
+            resource_type="auth_session",
+            resource_id=str(auth_data.user.id),
+            outcome="SUCCESS",
+            http_status=status.HTTP_200_OK,
+            actor_user_id=auth_data.user.id,
+            actor_role=normalize_role(auth_data.user.role),
+            request_id=get_request_id(),
+            detail_code="firebase_id_token",
+        )
         set_auth_cookies(response, auth_data, request)
         return auth_data
     except ValueError as exc:
+        await AuditService.record_standalone(
+            action="LOGIN_FAILED",
+            resource_type="auth_session",
+            outcome="DENIED",
+            http_status=status.HTTP_401_UNAUTHORIZED,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="invalid_firebase_token",
+        )
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
         ) from exc
     except Exception as exc:
+        await AuditService.record_standalone(
+            action="LOGIN_FAILED",
+            resource_type="auth_session",
+            outcome="FAILED",
+            http_status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="firebase_login_error",
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Firebase login error: {str(exc)}",
+            detail="Authentication provider error.",
         ) from exc
 
 
@@ -300,7 +508,6 @@ async def firebase_auth(
 )
 async def get_me(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
 ):
     return AuthService.user_to_profile(current_user)
 
@@ -315,9 +522,25 @@ async def get_me(
 )
 async def forgot_password(
     data: ForgotPasswordRequest,
+    request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_forgot_password",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     await AuthService.forgot_password(db, data.email)
+    await AuditService.record_standalone(
+        action="PASSWORD_RESET_REQUESTED",
+        resource_type="auth_account",
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_role="ANONYMOUS",
+        request_id=get_request_id(),
+    )
     return MessageResponse(
         message="If that institutional email is registered, recovery instructions have been dispatched.",
         success=True,
@@ -334,8 +557,16 @@ async def forgot_password(
 )
 async def reset_password(
     data: ResetPasswordRequest,
+    request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ):
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_reset_password",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN,
+    )
+    _attach_headers(response, rl_headers)
     new_password = data.newPassword
     if not new_password:
         raise HTTPException(
@@ -346,11 +577,28 @@ async def reset_password(
     try:
         await AuthService.reset_password(db, data.token, new_password)
     except ValueError as exc:
+        await AuditService.record_standalone(
+            action="PASSWORD_RESET_COMPLETE",
+            resource_type="auth_account",
+            outcome="DENIED",
+            http_status=status.HTTP_400_BAD_REQUEST,
+            actor_role="ANONYMOUS",
+            request_id=get_request_id(),
+            detail_code="invalid_reset_token",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
 
+    await AuditService.record_standalone(
+        action="PASSWORD_RESET_COMPLETE",
+        resource_type="auth_account",
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_role="SYSTEM",
+        request_id=get_request_id(),
+    )
     return MessageResponse(
         message="Password has been reset successfully. All previous sessions have been revoked.",
         success=True,
@@ -375,7 +623,13 @@ async def refresh_token(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    # Support dual transport: body payload or HTTPOnly cookie or auth header
+    rl_headers = await enforce_rate_limit(
+        request,
+        bucket_name="auth_refresh",
+        limit=settings.RATE_LIMIT_AUTH_PER_MIN * 2,
+    )
+    _attach_headers(response, rl_headers)
+
     token = None
     if body and body.refreshToken:
         token = body.refreshToken
@@ -393,7 +647,7 @@ async def refresh_token(
         )
 
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = extract_client_ip(request)
 
     try:
         auth_data = await AuthService.refresh_session(
@@ -405,7 +659,6 @@ async def refresh_token(
         set_auth_cookies(response, auth_data, request)
         return auth_data
     except ValueError as exc:
-        # Clear invalid cookies
         response.delete_cookie(key=REFRESH_TOKEN_COOKIE, path="/")
         response.delete_cookie(key=ACCESS_TOKEN_COOKIE, path="/")
         raise HTTPException(
@@ -438,8 +691,29 @@ async def logout(
     elif cookie_refresh_token:
         token = cookie_refresh_token
 
+    actor_id: int | None = None
+    actor_role: str = "ANONYMOUS"
     if token:
+        try:
+            payload = decode_refresh_token(token)
+            actor_id = int(payload.get("sub")) if payload.get("sub") else None
+            if actor_id is not None:
+                actor_user = await AuthService.get_user_by_id(db, actor_id)
+                actor_role = normalize_role(actor_user.role) if actor_user else "CLINICIAN"
+        except Exception:
+            actor_id = None
         await AuthService.logout_session(db, refresh_token_str=token)
+
+    await AuditService.record_standalone(
+        action="LOGOUT",
+        resource_type="auth_session",
+        resource_id=str(actor_id) if actor_id else None,
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=actor_id,
+        actor_role=actor_role,
+        request_id=get_request_id(),
+    )
 
     response.delete_cookie(key=REFRESH_TOKEN_COOKIE, path="/")
     response.delete_cookie(key=ACCESS_TOKEN_COOKIE, path="/")
@@ -463,7 +737,19 @@ async def delete_account(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await AuthService.delete_account(db, current_user.id)
+    actor_id = current_user.id
+    actor_role = normalize_role(current_user.role)
+    await AuthService.delete_account(db, actor_id)
+    await AuditService.record_standalone(
+        action="ACCOUNT_DELETE",
+        resource_type="auth_account",
+        resource_id=str(actor_id),
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=actor_id,
+        actor_role=actor_role,
+        request_id=get_request_id(),
+    )
     response.delete_cookie(key=REFRESH_TOKEN_COOKIE, path="/")
     response.delete_cookie(key=ACCESS_TOKEN_COOKIE, path="/")
 

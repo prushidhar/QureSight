@@ -4,6 +4,9 @@ from app.models.verification_token import VerificationToken
 from app.models.session import UserSession
 from app.models.screening import Screening
 from app.models.notification import Notification
+from app.models.audit_log import AuditLog
+from app.models.patient_assignment import PatientAssignment
+from app.models.rate_limit import RateLimitEntry
 
 __all__ = [
     "User",
@@ -12,4 +15,7 @@ __all__ = [
     "UserSession",
     "Screening",
     "Notification",
+    "AuditLog",
+    "PatientAssignment",
+    "RateLimitEntry",
 ]

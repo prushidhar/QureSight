@@ -18,6 +18,7 @@
 
 import { type ParsedRecord, type BatchChunk } from "@/lib/batchFileProcessor";
 import { ScreeningService, type StoredPrediction } from "@/services/screening.service";
+import { authFetch } from "@/lib/authFetch";
 import { generateReportBlob, generateBatchSummaryPdf, type ReportPayload, type BatchSummaryEntry, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
@@ -91,7 +92,7 @@ function generateBatchId(): string {
 // ── Breast Cancer Inference ─────────────────────────────────────────────────────
 
 async function inferBreastCancer(record: ParsedRecord): Promise<any> {
-  const response = await fetch("/api/inference/breast-cancer", {
+  const response = await authFetch("/api/inference/breast-cancer", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -129,7 +130,7 @@ async function inferCardiacEcg(record: ParsedRecord, retries = 2): Promise<any> 
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const response = await fetch("/api/inference/cardiac-ecg", {
+      const response = await authFetch("/api/inference/cardiac-ecg", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

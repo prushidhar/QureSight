@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { ScreeningService, type StoredPrediction } from "@/services/screening.service";
+import { AuthService } from "@/services/auth.service";
 import { downloadCombinedReport, type ReportPayload, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
 import { getBatchSessions, type BatchSession, exportBatchAsCSV, exportBatchAsJSON, exportBatchAsPdfZip } from "@/services/batch.service";
 import { showToast } from "@/components/common/ToastNotification";
@@ -45,8 +46,14 @@ export default function HistoryPage() {
   const [batchSessions, setBatchSessions] = useState<BatchSession[]>([]);
   const [exportingBatchId, setExportingBatchId] = useState<string | null>(null);
   const [batchPdfProgress, setBatchPdfProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
+  const [isRoleBlocked, setIsRoleBlocked] = useState(false);
 
   useEffect(() => {
+    const cachedUser = AuthService.getCachedUser();
+    if (String(cachedUser?.role || "").toUpperCase() === "ADMIN") {
+      setIsRoleBlocked(true);
+      return;
+    }
     // 1. Instant 0ms cached load
     const cached = ScreeningService.getCachedScreenings();
     if (cached && cached.length > 0) {
@@ -58,6 +65,29 @@ export default function HistoryPage() {
     });
     setBatchSessions(getBatchSessions());
   }, []);
+
+  if (isRoleBlocked) {
+    return (
+      <div className="max-w-2xl mx-auto mt-12 p-8 bg-white rounded-3xl border border-amber-200 shadow-sm space-y-4">
+        <div className="flex items-center gap-3 text-amber-700">
+          <Lock size={22} />
+          <div>
+            <h1 className="text-xl font-bold text-[#082827]">403 Forbidden — Patient History Restricted</h1>
+            <p className="text-xs text-[#5A7470] font-mono">Admin Raw Patient Data Isolation (R4)</p>
+          </div>
+        </div>
+        <p className="text-sm text-[#5A7470]">
+          Administrator accounts manage roles, clinician assignments, and audit metadata only, and are denied access to raw patient lab, ECG, and screening histories by default.
+        </p>
+        <Link
+          href="/admin"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#006766] text-white text-xs font-semibold"
+        >
+          Open Admin &amp; Audit Console
+        </Link>
+      </div>
+    );
+  }
 
   const highRiskCount = predictions.filter((p) => p.riskLevel === "High").length;
   const lowRiskCount = predictions.filter((p) => p.riskLevel === "Low").length;

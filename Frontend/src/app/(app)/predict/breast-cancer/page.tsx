@@ -66,6 +66,7 @@ import {
 import {
   downloadBreastCancerOnePageReport,
 } from "@/lib/pdfReportGenerator";
+import { authFetch } from "@/lib/authFetch";
 import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 
 const LANGUAGES = AI_SUMMARY_LANGUAGES;
@@ -361,7 +362,7 @@ export default function BreastCancerDetailPage() {
     setIsTranslating(true);
     try {
       const selectedLangObj = LANGUAGES.find((l) => l.code === langCode);
-      const res = await fetch("/api/ai/translate", {
+      const res = await authFetch("/api/ai/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -447,7 +448,7 @@ export default function BreastCancerDetailPage() {
 
     try {
       // 1. Call the Dedicated Inference Engine API
-      const response = await fetch("/api/inference/breast-cancer", {
+      const response = await authFetch("/api/inference/breast-cancer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -517,7 +518,7 @@ export default function BreastCancerDetailPage() {
         }).catch((err) => console.warn("Failed to persist screening record:", err));
 
         // 3. Trigger Gemini AI Multimodal Cytopathology Synthesis
-        fetch("/api/ai/synthesize-analysis", {
+        authFetch("/api/ai/synthesize-analysis", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

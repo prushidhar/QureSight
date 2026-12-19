@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { BREAST_CANCER_CANONICAL_SCHEMA, parseCsvReport, parseUnstructuredMedicalText, getSchemaByType } from "@/lib/medicalReportParser";
+import { requireClinicianSession } from "@/lib/serverAuthGuard";
 import zlib from "zlib";
 
 function extractTextMatches(segment: string): string {
@@ -43,6 +44,9 @@ function extractTextFromPdfBuffer(buffer: Buffer): string {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireClinicianSession(req);
+    if (!auth.ok) return auth.response;
+
     const body = await req.json();
     let { rawText, base64Data, fileName = "medical_report.pdf", schemaType = "breast-cancer" } = body;
 

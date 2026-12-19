@@ -29,6 +29,7 @@ import {
   Database,
   Gauge,
   Archive,
+  ShieldCheck,
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { AuthService } from "@/services/auth.service";
@@ -45,35 +46,54 @@ interface AppLayoutProps {
 
 interface NavSection {
   title: string;
+  roles?: Array<"CLINICIAN" | "ADMIN">;
   items: {
     label: string;
     href: string;
     icon: any;
     description: string;
+    roles?: Array<"CLINICIAN" | "ADMIN">;
   }[];
 }
 
 const NAV_SECTIONS: NavSection[] = [
   {
+    title: "Governance & Audit",
+    roles: ["ADMIN"],
+    items: [
+      {
+        label: "Admin & Audit Console",
+        href: "/admin",
+        icon: ShieldCheck,
+        description: "Server-enforced role management, assignments & append-only audit log",
+        roles: ["ADMIN"],
+      },
+    ],
+  },
+  {
     title: "Clinical Core",
+    roles: ["CLINICIAN"],
     items: [
       {
         label: "Clinical Workstation",
         href: "/home",
         icon: LayoutDashboard,
         description: "Specialty terminal launcher & triage overview",
+        roles: ["CLINICIAN"],
       },
       {
         label: "Patient Intake Hub",
         href: "/predict",
         icon: Stethoscope,
         description: "Point-of-care patient intake & diagnostic screening",
+        roles: ["CLINICIAN"],
       },
       {
         label: "Patient Case History",
         href: "/history",
         icon: History,
         description: "Certified patient records & diagnostic reports",
+        roles: ["CLINICIAN"],
       },
     ],
   },
@@ -107,6 +127,11 @@ const NAV_SECTIONS: NavSection[] = [
     ],
   },
 ];
+
+function normalizeDisplayRole(rawRole?: string | null): "CLINICIAN" | "ADMIN" {
+  const upper = String(rawRole || "").trim().toUpperCase();
+  return upper === "ADMIN" ? "ADMIN" : "CLINICIAN";
+}
 
 export default function AppLayout({ children }: AppLayoutProps) {
   const pathname = usePathname();
@@ -143,6 +168,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   // User state & session verification (100% Real Live Auth)
   const [userName, setUserName] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
+  const [userRole, setUserRole] = useState<"CLINICIAN" | "ADMIN">("CLINICIAN");
   const [userAvatar, setUserAvatar] = useState<string | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
 
@@ -167,6 +193,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
     if (cachedUser) {
       setUserName(cachedUser.fullName || cachedUser.username || "");
       setUserEmail(cachedUser.email || "");
+      setUserRole(normalizeDisplayRole(cachedUser.role));
       if (cachedUser.profileImageUrl) {
         setUserAvatar(cachedUser.profileImageUrl);
       }
@@ -181,6 +208,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
         if (user) {
           setUserName(user.fullName || user.username || "");
           setUserEmail(user.email || "");
+          setUserRole(normalizeDisplayRole(user.role));
           if (user.profileImageUrl) {
             setUserAvatar(user.profileImageUrl);
           }
@@ -707,7 +735,14 @@ export default function AppLayout({ children }: AppLayoutProps) {
           <div className="space-y-4 overflow-y-auto no-scrollbar">
             {(() => {
               let itemCounter = 0;
-              return NAV_SECTIONS.map((section, sIdx) => (
+              const visibleSections = NAV_SECTIONS
+                .filter((sec) => !sec.roles || sec.roles.includes(userRole))
+                .map((sec) => ({
+                  ...sec,
+                  items: sec.items.filter((it) => !it.roles || it.roles.includes(userRole)),
+                }))
+                .filter((sec) => sec.items.length > 0);
+              return visibleSections.map((section, sIdx) => (
                 <div key={sIdx} className="space-y-1">
                   <AnimatePresence>
                     {sidebarOpen && (
@@ -820,7 +855,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                         className={`text-[10px] truncate ${pathname === "/account" ? "text-white/80 font-light" : "text-[#5A7470]"
                           }`}
                       >
-                        {userEmail}
+                        {userEmail} · <strong className="font-mono uppercase">{userRole}</strong>
                       </span>
                     </motion.div>
                   )}
@@ -919,7 +954,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 className="fixed top-14 bottom-0 left-0 w-64 bg-white border-r border-[#DFEBE8] z-50 p-4 flex flex-col justify-between md:hidden shadow-2xl"
               >
                 <div className="space-y-4 overflow-y-auto">
-                  {NAV_SECTIONS.map((section, sIdx) => (
+                  {NAV_SECTIONS.filter((sec) => !sec.roles || sec.roles.includes(userRole)).map((section, sIdx) => (
                     <div key={sIdx} className="space-y-1">
                       <div className="px-3 py-1">
                         <span className="text-[9px] font-mono uppercase tracking-wider text-[#5A7470] font-bold">
@@ -1131,8 +1166,12 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
+                    <span className="text-[#5A7470]">Server Role:</span>
+                    <span className="text-[#006766] font-bold font-mono">{userRole}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
                     <span className="text-[#5A7470]">Access Status:</span>
-                    <span className="text-emerald-700 font-bold">Ready for Screening</span>
+                    <span className="text-emerald-700 font-bold">Ready for {userRole === "ADMIN" ? "Governance" : "Screening"}</span>
                   </div>
                 </div>
               </div>

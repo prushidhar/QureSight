@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuthenticatedSession } from "@/lib/serverAuthGuard";
 
 const SYSTEM_PROMPT = `
 You are the QureSight Clinical AI Specialist — the dedicated artificial intelligence for the QureSight Hybrid Quantum-Classical Medical Platform.
@@ -46,7 +47,15 @@ RESPONSE GUIDELINES & MATHEMATICAL FORMATTING:
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireAuthenticatedSession(req);
+    if (!auth.ok) return auth.response;
+
     const { message, conversationHistory = [], userContext = {} } = await req.json();
+
+    // Strip patient-specific history context unless server role is CLINICIAN
+    const scopedContext = auth.user.role === "CLINICIAN"
+      ? userContext
+      : { ...userContext, recentScreenings: [], totalScreeningsCount: 0 };
 
     if (!message || typeof message !== "string") {
       return NextResponse.json(
@@ -63,16 +72,17 @@ export async function POST(req: NextRequest) {
     // Build context string from user's live session data
     const contextSummary = `
 CURRENT USER SESSION CONTEXT:
-- Researcher Name: ${userContext.userName || "Investigator"}
-- Email: ${userContext.userEmail || "investigator@quresight.health"}
-- Active Quantum Backend: ${userContext.activeBackend || "IBM Quantum (Eagle 127Q)"}
-- Current Page: ${userContext.currentPath || "/home"}
-- Total Screenings Recorded in Supabase DB: ${userContext.totalScreeningsCount ?? (userContext.recentScreenings?.length || 0)}
+- Researcher Name: ${auth.user.fullName || auth.user.username || "Investigator"}
+- Email: ${auth.user.email}
+- Server Role: ${auth.user.role}
+- Active Quantum Backend: ${scopedContext.activeBackend || "IBM Quantum (Eagle 127Q)"}
+- Current Page: ${scopedContext.currentPath || "/home"}
+- Total Screenings Recorded: ${scopedContext.totalScreeningsCount ?? (scopedContext.recentScreenings?.length || 0)}
 - Recent Patient Screening Records:
 ${
-  userContext.recentScreenings && userContext.recentScreenings.length > 0
-    ? JSON.stringify(userContext.recentScreenings.slice(0, 10), null, 2)
-    : "No screening records stored yet for this account (Count = 0)."
+  scopedContext.recentScreenings && scopedContext.recentScreenings.length > 0
+    ? JSON.stringify(scopedContext.recentScreenings.slice(0, 10), null, 2)
+    : "No screening records available for this role/session."
 }
 `;
 
@@ -133,7 +143,7 @@ ${
     }
 
     // Fallback Expert Neural Intelligence Engine (Zero external API failure)
-    const reply = generateExpertResponse(message, userContext);
+    const reply = generateExpertResponse(message, scopedContext);
     return NextResponse.json({ reply });
   } catch (error) {
     console.error("Chat route error:", error);
