@@ -125,6 +125,7 @@ export default function HeartDiseaseStudioPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<"validation" | "unavailable">("validation");
 
   // Results State
   const [telemetry, setTelemetry] = useState<CardiacTelemetry | null>(null);
@@ -509,6 +510,7 @@ export default function HeartDiseaseStudioPage() {
     });
     if (!demoCheck.valid) {
       const msg = demoCheck.errorList[0] || "Please enter a valid patient age (18-110 years).";
+      setErrorKind("validation");
       setValidationError(msg);
       showToast({
         title: "Valid Patient Age Required",
@@ -553,6 +555,7 @@ export default function HeartDiseaseStudioPage() {
         if (res && (res.status === 400 || res.status === 422)) {
           const errJson = await res.json().catch(() => ({}));
           const errMsg = errJson.detail || errJson.error || "Invalid patient demographics or ECG parameters.";
+          setErrorKind("validation");
           setValidationError(errMsg);
           showToast({
             title: "Clinical Validation Error",
@@ -571,6 +574,7 @@ export default function HeartDiseaseStudioPage() {
         }
       } catch (fetchErr: any) {
         const msg = fetchErr?.message || "Backend cardiac model is unavailable. No simulated predictions are returned.";
+        setErrorKind("unavailable");
         setValidationError(msg);
         showToast({
           title: "Cardiac Engine Unavailable",
@@ -1017,26 +1021,42 @@ export default function HeartDiseaseStudioPage() {
             </div>
           </div>
 
-          {/* CLINICAL REJECTION GUARDRAIL BANNER */}
+          {/* ERROR / VALIDATION BANNER */}
           {validationError && (
             <motion.div
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
-              className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-[#082827] space-y-2 relative overflow-hidden shadow-xs"
+              className={`p-4 rounded-2xl border-2 text-[#082827] space-y-2 relative overflow-hidden shadow-xs ${
+                errorKind === "unavailable"
+                  ? "bg-rose-50 border-rose-300"
+                  : "bg-amber-50 border-amber-300"
+              }`}
             >
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  errorKind === "unavailable"
+                    ? "bg-rose-500/15 text-rose-700"
+                    : "bg-amber-500/20 text-amber-800"
+                }`}>
                   <AlertTriangle size={18} />
                 </div>
                 <div className="space-y-1 text-xs">
-                  <h4 className="font-bold text-amber-950 text-sm flex items-center gap-2">
-                    Non-ECG Image Rejected by Clinical Guardrail
+                  <h4 className={`font-bold text-sm flex items-center gap-2 ${
+                    errorKind === "unavailable" ? "text-rose-950" : "text-amber-950"
+                  }`}>
+                    {errorKind === "unavailable"
+                      ? "Cardiac Inference Server Unavailable"
+                      : "ECG Validation Error"}
                   </h4>
-                  <p className="text-amber-900 leading-relaxed font-sans">
+                  <p className={`leading-relaxed font-sans ${
+                    errorKind === "unavailable" ? "text-rose-900" : "text-amber-900"
+                  }`}>
                     {validationError}
                   </p>
                   <p className="text-[#5A7470] text-[11px] pt-1">
-                    To maintain strict medical safety and regulatory standards, the QureSight dual-engine pipeline only executes diagnostic inference on verified 12-lead electrocardiograms matching our trained clinical distribution. Please select a verified test case from the <strong className="text-[#082827] font-mono text-[10px]">Test Cases/Heart_Disease_ECG</strong> folder or upload a standard horizontal 12-lead ECG printout.
+                    {errorKind === "unavailable"
+                      ? "No mock or simulated prediction is returned. Wait a few seconds and click Run Quantum-Classical Dual Screening again."
+                      : "Upload a clear, upright 12-lead ECG image or hospital ECG PDF report with visible waveforms."}
                   </p>
                 </div>
               </div>

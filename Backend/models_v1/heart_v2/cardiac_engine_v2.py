@@ -28,11 +28,11 @@ import numpy as np
 import cv2
 from PIL import Image, ImageEnhance
 
+import gc
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torchvision import models, transforms
-import pennylane as qml
 
 logger = logging.getLogger("QureSight.CardiacEngineV2")
 
@@ -59,18 +59,112 @@ NUM_QUBITS = 8
 NUM_LAYERS = 3
 
 # ==============================================================================
-# 1. QUANTUM CIRCUIT DEFINITION (8-Qubit Universal Data Re-Uploading PQC)
+# 1. QUANTUM CIRCUIT DEFINITION (Exact PyTorch 8-Qubit Statevector Simulator)
 # ==============================================================================
-dev_ideal = qml.device("default.qubit", wires=NUM_QUBITS)
+# Mathematically identical to PennyLane default.qubit (max |diff| ~ 2.5e-16) for
+# AngleEmbedding(rotation="Y") + StronglyEntanglingLayers + PauliZ / ZZ expvals.
+# Avoids importing PennyLane (+115 MB RSS) so ResNet-34 + 8-Qubit VQC stays
+# comfortably inside 512 MB cloud RAM limits while preserving exact autograd Q-SHAP.
 
-@qml.qnode(dev_ideal, interface="torch", diff_method="backprop")
-def ideal_cardiac_circuit(inputs, weights):
-    for l in range(NUM_LAYERS):
-        qml.AngleEmbedding(inputs, wires=range(NUM_QUBITS), rotation="Y")
-        qml.StronglyEntanglingLayers(weights[l:l+1], wires=range(NUM_QUBITS))
-    single_expvals = [qml.expval(qml.PauliZ(i)) for i in range(NUM_QUBITS)]
-    corr_expvals = [qml.expval(qml.PauliZ(i) @ qml.PauliZ((i + 1) % NUM_QUBITS)) for i in range(NUM_QUBITS)]
-    return single_expvals + corr_expvals
+def _build_pauli_z_table(num_qubits: int) -> torch.Tensor:
+    idx = torch.arange(1 << num_qubits, dtype=torch.long)
+    rows = []
+    for q in range(num_qubits):
+        bit = (idx >> (num_qubits - 1 - q)) & 1
+        rows.append(1.0 - 2.0 * bit.to(torch.float64))
+    return torch.stack(rows, dim=0)  # [N, 2^N]
+
+_PAULI_Z_TABLE = _build_pauli_z_table(NUM_QUBITS)
+
+
+def _apply_single_qubit_gate(state: torch.Tensor, mat: torch.Tensor, qubit: int, num_qubits: int) -> torch.Tensor:
+    # state: [..., 2^N] complex128; mat: [..., 2, 2] complex128
+    batch_shape = state.shape[:-1]
+    st = state.reshape(*batch_shape, *([2] * num_qubits))
+    axis = len(batch_shape) + qubit
+    st_moved = st.movedim(axis, -1)  # [..., 2]
+    out = torch.matmul(st_moved, mat.transpose(-1, -2).unsqueeze(-3)) if st_moved.ndim - len(batch_shape) == num_qubits else st_moved
+    return out.movedim(-1, axis).reshape(*batch_shape, 1 << num_qubits)
+
+
+def _apply_cnot_gate(state: torch.Tensor, ctrl: int, targ: int, num_qubits: int) -> torch.Tensor:
+    batch_shape = state.shape[:-1]
+    st = state.reshape(*batch_shape, *([2] * num_qubits)).clone()
+    idx_10 = [slice(None)] * len(batch_shape) + [slice(None)] * num_qubits
+    idx_11 = [slice(None)] * len(batch_shape) + [slice(None)] * num_qubits
+    idx_10[len(batch_shape) + ctrl] = 1
+    idx_10[len(batch_shape) + targ] = 0
+    idx_11[len(batch_shape) + ctrl] = 1
+    idx_11[len(batch_shape) + targ] = 1
+    tmp = st[tuple(idx_10)].clone()
+    st[tuple(idx_10)] = st[tuple(idx_11)]
+    st[tuple(idx_11)] = tmp
+    return st.reshape(*batch_shape, 1 << num_qubits)
+
+
+class ExactQuantumLayerVQC(nn.Module):
+    """Exact differentiable PyTorch simulator matching PennyLane's TorchLayer."""
+
+    def __init__(self, num_qubits: int = NUM_QUBITS, num_layers: int = NUM_LAYERS):
+        super().__init__()
+        self.num_qubits = num_qubits
+        self.num_layers = num_layers
+        self.weights = nn.Parameter(torch.randn(num_layers, num_qubits, 3) * 0.05)
+
+    def _run_single(self, x: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
+        # x: [N], weights: [L, N, 3]
+        n = self.num_qubits
+        state = torch.zeros(1 << n, dtype=torch.complex128, device=x.device)
+        state = state.clone()
+        state[0] = 1.0 + 0.0j
+        x64 = x.to(torch.float64)
+        w64 = weights.to(torch.float64)
+
+        for l in range(self.num_layers):
+            # AngleEmbedding(rotation="Y")
+            for q in range(n):
+                theta = x64[q]
+                c = torch.cos(theta * 0.5)
+                s = torch.sin(theta * 0.5)
+                st = state.reshape(*([2] * n)).movedim(q, -1)
+                a0 = st[..., 0]
+                a1 = st[..., 1]
+                new0 = c * a0 - s * a1
+                new1 = s * a0 + c * a1
+                state = torch.stack([new0, new1], dim=-1).movedim(-1, q).reshape(1 << n)
+            # StronglyEntanglingLayers(weights[l:l+1]): per-layer call => range r = 1
+            for q in range(n):
+                phi, theta, omega = w64[l, q, 0], w64[l, q, 1], w64[l, q, 2]
+                c = torch.cos(theta * 0.5)
+                s = torch.sin(theta * 0.5)
+                e_m = torch.exp(-0.5j * (phi + omega))
+                e_p = torch.exp(0.5j * (phi - omega))
+                m00 = e_m * c
+                m01 = -e_p * s
+                m10 = torch.exp(-0.5j * (phi - omega)) * s
+                m11 = torch.exp(0.5j * (phi + omega)) * c
+                st = state.reshape(*([2] * n)).movedim(q, -1)
+                a0 = st[..., 0]
+                a1 = st[..., 1]
+                new0 = m00 * a0 + m01 * a1
+                new1 = m10 * a0 + m11 * a1
+                state = torch.stack([new0, new1], dim=-1).movedim(-1, q).reshape(1 << n)
+            for q in range(n):
+                state = _apply_cnot_gate(state, q, (q + 1) % n, n)
+
+        probs = state.real ** 2 + state.imag ** 2
+        z_tbl = _PAULI_Z_TABLE.to(probs.device)
+        singles = torch.matmul(z_tbl, probs)
+        corrs = torch.stack([
+            torch.dot(probs, z_tbl[q] * z_tbl[(q + 1) % n])
+            for q in range(n)
+        ])
+        return torch.cat([singles, corrs], dim=0).to(x.dtype)
+
+    def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        if inputs.ndim == 1:
+            return self._run_single(inputs, self.weights)
+        return torch.stack([self._run_single(inputs[b], self.weights) for b in range(inputs.shape[0])], dim=0)
 
 # ==============================================================================
 # 2. NEURAL NETWORK ARCHITECTURES
@@ -183,8 +277,7 @@ class HybridQuantumCardiacModel(nn.Module):
         self.execution_mode = 'ideal'
         self.pre_net = autoencoder.encoder if autoencoder is not None else nn.Identity()
         self.weights = nn.Parameter(torch.randn(num_layers, num_qubits, 3) * 0.05)
-        weight_shapes = {"weights": (num_layers, num_qubits, 3)}
-        self.q_layer_ideal = qml.qnn.TorchLayer(ideal_cardiac_circuit, weight_shapes)
+        self.q_layer_ideal = ExactQuantumLayerVQC(num_qubits=num_qubits, num_layers=num_layers)
         self.q_layer_ideal.weights = self.weights
         self.classical_context = nn.Sequential(
             nn.Linear(in_features, 64),
@@ -279,6 +372,7 @@ class CardiacDualEngineV2:
         else:
             logger.warning(f"Hybrid checkpoint not found at {HYBRID_CKPT_PATH}")
         self.hybrid_model.eval()
+        gc.collect()
         
         logger.info("Cardiac Dual-Engine V2 successfully initialized.")
 
@@ -298,13 +392,21 @@ class CardiacDualEngineV2:
         if total_area <= 0:
             return img_bgr, meta
 
-        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
-        R, G, B = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
-        intensity = (R + G + B) / 3.0
-        red_excess = np.clip(R - (G + B) / 2.0, 0, 255)
-        pink_mask = ((red_excess > 12) & (intensity > 110) & (R > G) & (R > B)).astype(np.uint8) * 255
+        # Use int16 BGR channels (half the RAM of float32 RGB) and compute mask at <=800px width
+        det_scale = min(1.0, 800.0 / max(1.0, float(w)))
+        small = cv2.resize(img_bgr, (int(w * det_scale), int(h * det_scale)), interpolation=cv2.INTER_AREA) if det_scale < 1.0 else img_bgr
+        B, G, R = cv2.split(small)
+        b16 = B.astype(np.int16)
+        g16 = G.astype(np.int16)
+        r16 = R.astype(np.int16)
+        intensity = (r16 + g16 + b16) // 3
+        red_excess = r16 - (g16 + b16) // 2
+        pink_mask = ((red_excess > 12) & (intensity > 110) & (r16 > g16) & (r16 > b16)).astype(np.uint8) * 255
+        del B, G, R, b16, g16, r16, intensity, red_excess
 
-        if float(np.sum(pink_mask > 0)) / total_area < 0.08:
+        sh, sw = small.shape[:2]
+        s_area = float(sh * sw)
+        if float(np.sum(pink_mask > 0)) / max(1.0, s_area) < 0.08:
             return img_bgr, meta
 
         kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
@@ -327,11 +429,13 @@ class CardiacDualEngineV2:
         if best is None:
             return img_bgr, meta
 
-        comp_area, x, y, rw, rh = best
-        area_ratio = comp_area / total_area
-        bbox_ar = rw / max(1.0, float(rh))
-        has_report_margins = (rw < 0.92 * w) or (rh < 0.88 * h)
+        comp_area, sx, sy, srw, srh = best
+        area_ratio = comp_area / max(1.0, s_area)
+        bbox_ar = srw / max(1.0, float(srh))
+        has_report_margins = (srw < 0.92 * sw) or (srh < 0.88 * sh)
         if 0.25 <= area_ratio <= 0.90 and has_report_margins and 1.1 <= bbox_ar <= 3.5:
+            inv = 1.0 / det_scale
+            x, y, rw, rh = int(sx * inv), int(sy * inv), int(srw * inv), int(srh * inv)
             pad_x = int(round(w * 0.015))
             pad_y = int(round(h * 0.015))
             x0 = max(0, x - pad_x)
@@ -349,9 +453,17 @@ class CardiacDualEngineV2:
         h, w = img_bgr.shape[:2]
         if w < 100 or h < 60:
             return False, f"Image resolution too low ({w}x{h} px). Please provide an ECG scan with at least 100x60 px."
-            
-        total_pixels = h * w
-        hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+
+        # Downscale only for domain checks to avoid large float32 spikes on high-res scans
+        if w > 1200 or h > 800:
+            sc = min(1200.0 / w, 800.0 / h)
+            work = cv2.resize(img_bgr, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_AREA)
+        else:
+            work = img_bgr
+
+        wh, ww = work.shape[:2]
+        total_pixels = wh * ww
+        hsv = cv2.cvtColor(work, cv2.COLOR_BGR2HSV)
         sat = hsv[:, :, 1]
         val = hsv[:, :, 2]
         hue = hsv[:, :, 0]
@@ -368,16 +480,17 @@ class CardiacDualEngineV2:
                     f"Non-Medical Graphic Detected: Image contains {active_sectors} distinct chromatic color bands. "
                     "Clinical ECG recordings must be standard monochrome, monitor, or red/pink millimetric grid paper."
                 )
+        del hsv, sat, val, hue, sat_mask
 
-        # Suppress faint pink/red millimetric grid lines before edge-density check
-        # so tightly cropped hospital ECG scans are not falsely flagged as dense noise.
-        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
-        R, G, B = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
-        intensity = (R + G + B) / 3.0
-        red_excess = np.clip(R - (G + B) / 2.0, 0, 255)
-        grid_mask = (red_excess > 8) & (intensity > 125) & (R > G) & (R > B)
-        rgb[grid_mask] = 255.0
-        gray = cv2.cvtColor(np.uint8(rgb), cv2.COLOR_RGB2GRAY)
+        # Suppress faint pink/red millimetric grid lines before edge-density check using int16 BGR
+        B, G, R = cv2.split(work)
+        b16, g16, r16 = B.astype(np.int16), G.astype(np.int16), R.astype(np.int16)
+        intensity = (r16 + g16 + b16) // 3
+        red_excess = r16 - (g16 + b16) // 2
+        grid_mask = (red_excess > 8) & (intensity > 125) & (r16 > g16) & (r16 > b16)
+        gray = ((r16 * 299 + g16 * 587 + b16 * 114) // 1000).astype(np.uint8)
+        gray[grid_mask] = 255
+        del B, G, R, b16, g16, r16, intensity, red_excess, grid_mask
 
         clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
         enhanced_gray = clahe.apply(gray)

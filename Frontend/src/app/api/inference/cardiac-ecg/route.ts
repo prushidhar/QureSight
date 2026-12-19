@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
         filename,
         ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(55000),
     });
 
     if (upstreamResp.ok) {
@@ -93,7 +93,19 @@ export async function POST(req: NextRequest) {
       return await relayUpstreamError(upstreamResp, "Invalid cardiac ECG input.");
     }
     return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
-  } catch {
+  } catch (err) {
+    const isTimeout =
+      err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    if (isTimeout) {
+      return NextResponse.json(
+        {
+          success: false,
+          detail: "The cardiac ECG server took too long to wake up. Please retry in a few seconds.",
+          error: "The cardiac ECG server took too long to wake up. Please retry in a few seconds.",
+        },
+        { status: 504 }
+      );
+    }
     return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
   }
 }
