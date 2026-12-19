@@ -24,7 +24,7 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
-import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -153,14 +153,10 @@ export default function LiverILPDStudioPage() {
 
         // Save screening to local & remote history so it displays in Screening History & Chatbot
         try {
-          const cConfRaw =
-            data.telemetry.classical_confidence_pct ??
-            (data.telemetry.classical_results?.confidence != null
-              ? data.telemetry.classical_results.confidence * (data.telemetry.classical_results.confidence <= 1 ? 100 : 1)
-              : data.telemetry.classical_probability != null
-                ? Math.abs(data.telemetry.classical_probability - 0.5) * 200
-                : data.telemetry.confidence_percentage ?? 74.2);
-          const classicalConfidence = Number(Number(cConfRaw).toFixed(1));
+          const cProb = Number(data.telemetry.classical_probability ?? data.telemetry.liver_disease_probability ?? 0.45);
+          const qProb = Number(data.telemetry.quantum_probability ?? data.telemetry.liver_disease_probability ?? 0.45);
+          const classicalConfidence = toConfidencePct(cProb);
+          const quantumConfidence = toConfidencePct(qProb);
 
           const topGradient = data.telemetry.latent_gradients?.[0];
           const topDriver =
@@ -184,15 +180,15 @@ export default function LiverILPDStudioPage() {
             disease: "Liver Function Panel (ILPD)",
             cohort: "Indian Liver Patient Dataset (ILPD)",
             quantumPrediction: isElevated ? "Hepatic Dysfunction" : "Normal Liver Biomarkers",
-            quantumRiskScore: Number(((data.telemetry.liver_disease_probability ?? 0.44) * 100).toFixed(1)),
-            quantumConfidence: Number(((data.telemetry.quantum_probability ?? 0.73) * 100).toFixed(1)),
+            quantumRiskScore: Number((qProb * 100).toFixed(1)),
+            quantumConfidence,
             classicalPrediction: isElevated ? "Hepatic Dysfunction" : "Normal Liver Biomarkers",
-            classicalRiskScore: Number(((data.telemetry.classical_probability ?? 0.48) * 100).toFixed(1)),
+            classicalRiskScore: Number((cProb * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isElevated ? "High" : "Low",
             topDriver,
             topDriverImpact,
-            consensusStatus: "Concordant",
+            consensusStatus: data.telemetry.router_telemetry?.consensus_status || "Concordant",
             inputFeatures: values,
             telemetryJson: data.telemetry,
           });
@@ -616,19 +612,19 @@ export default function LiverILPDStudioPage() {
                   <div className="p-2.5 rounded-xl bg-muted/40 border border-border/30">
                     <span className="text-[10px] text-muted-foreground block">⟨Z₀⟩</span>
                     <span className="text-xs font-bold text-foreground">
-                      {telemetry.quantum_observables?.Z0 ?? telemetry.quantum_observables?.qubit_0_pauli_z ?? 0.3}
+                      {Number(telemetry.quantum_observables?.Z0 ?? telemetry.quantum_observables?.qubit_0_pauli_z ?? 0.3).toFixed(3)}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-muted/40 border border-border/30">
                     <span className="text-[10px] text-muted-foreground block">⟨Z₁⟩</span>
                     <span className="text-xs font-bold text-foreground">
-                      {telemetry.quantum_observables?.Z1 ?? telemetry.quantum_observables?.qubit_1_pauli_z ?? -0.75}
+                      {Number(telemetry.quantum_observables?.Z1 ?? telemetry.quantum_observables?.qubit_1_pauli_z ?? -0.75).toFixed(3)}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-muted/40 border border-border/30">
                     <span className="text-[10px] text-muted-foreground block">⟨Z₀Z₁⟩</span>
                     <span className="text-xs font-bold text-foreground">
-                      {telemetry.quantum_observables?.Z0_Z1_parity ?? telemetry.quantum_observables?.parity_z0_z1 ?? -0.16}
+                      {Number(telemetry.quantum_observables?.Z0_Z1_parity ?? telemetry.quantum_observables?.parity_z0_z1 ?? -0.16).toFixed(3)}
                     </span>
                   </div>
                 </div>

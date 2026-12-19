@@ -191,7 +191,7 @@ export async function POST(req: NextRequest) {
     if (!livePythonData) {
       const isMalignant = morphometricIndex >= 50;
       const prob = Math.min(0.985, Math.max(0.015, morphometricIndex / 100));
-      const confPct = Math.round(Math.abs(prob - 0.5) * 2000) / 10;
+      const confPct = Number(Math.max(50.0, Math.min(99.9, Math.max(prob, 1 - prob) * 100)).toFixed(1));
       const riskTier = isMalignant ? "Critical Risk" : "Low Risk";
       const riskTag = isMalignant ? "CRITICAL_RISK" : "LOW_RISK";
 

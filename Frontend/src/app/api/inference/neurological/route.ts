@@ -50,7 +50,7 @@ function computeNeurologicalInference(body: any) {
     risk_score: Number((neuroProb * 100).toFixed(1)),
     risk_tier: isHighRisk ? "Mild Cognitive / Extrapyramidal Risk" : "Normal Cognitive & Motor Profile",
     urgency: isHighRisk ? "priority" : "routine",
-    confidence_percentage: Number((Math.abs(neuroProb - 0.5) * 200).toFixed(1)),
+    confidence_percentage: Number(Math.max(50.0, Math.min(99.9, Math.max(neuroProb, 1 - neuroProb) * 100)).toFixed(1)),
     classical_probability: Number((neuroProb * 0.98).toFixed(4)),
     quantum_probability: Number((neuroProb * 1.02).toFixed(4)),
     consensus_probability: Number(neuroProb.toFixed(4)),

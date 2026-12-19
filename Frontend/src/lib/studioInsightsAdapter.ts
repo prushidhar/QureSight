@@ -100,8 +100,9 @@ function formatMeasured(value: number, rule: ClinicalRangeRule): string {
     : formatted;
 }
 
-function toConfidencePct(prob: number): number {
-  const calibratedClassProb = Math.max(prob, 1 - prob) * 100;
+export function toConfidencePct(prob: number): number {
+  const safeProb = Math.max(0, Math.min(1, safeNum(prob, 0.5)));
+  const calibratedClassProb = Math.max(safeProb, 1 - safeProb) * 100;
   return Number(Math.max(50.0, Math.min(99.9, calibratedClassProb)).toFixed(1));
 }
 
@@ -690,7 +691,7 @@ export function buildStudioInsightsProps(
       prediction: cRes.prediction || (cProb >= 0.5 ? "CKD" : "Non-CKD"),
       riskScore: Number((cProb * 100).toFixed(1)),
       confidencePct: toConfidencePct(cProb),
-      latencyMs: Number(safeNum(cRes.latency_ms, 1.2).toFixed(1)),
+      latencyMs: Number(Math.max(0.5, safeNum(cRes.latency_ms, 1.2)).toFixed(1)),
       keyFactors: driversToFactors(ckdDrivers, 3),
     },
     quantumEngine: {

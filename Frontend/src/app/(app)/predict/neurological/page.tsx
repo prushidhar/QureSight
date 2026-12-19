@@ -23,7 +23,7 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
-import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import { UploadCloud, User } from "lucide-react";
 import {
@@ -146,19 +146,10 @@ export default function NeurologicalStudioPage() {
 
         // Persist screening to patient database
         try {
-          const qConfRaw =
-            data.telemetry.quantum_confidence_pct ??
-            (data.telemetry.quantum_probability != null
-              ? Math.abs(data.telemetry.quantum_probability - 0.5) * 200
-              : data.telemetry.confidence_percentage ?? 92.4);
-          const quantumConfidence = Number(Number(qConfRaw).toFixed(1));
-
-          const cConfRaw =
-            data.telemetry.classical_confidence_pct ??
-            (data.telemetry.classical_probability != null
-              ? Math.abs(data.telemetry.classical_probability - 0.5) * 200
-              : data.telemetry.confidence_percentage ?? 89.6);
-          const classicalConfidence = Number(Number(cConfRaw).toFixed(1));
+          const qProb = Number(data.telemetry.quantum_probability ?? prob);
+          const cProb = Number(data.telemetry.classical_probability ?? prob);
+          const quantumConfidence = toConfidencePct(qProb);
+          const classicalConfidence = toConfidencePct(cProb);
 
           const topFeature = data.telemetry.feature_attributions?.[0];
           const topSensitivity = data.telemetry.sensitivities?.[0];
@@ -185,10 +176,10 @@ export default function NeurologicalStudioPage() {
             disease: "Neurological Disorders (MCI / Tremor)",
             cohort: "EEG Spectral & Psychomotor Cohort",
             quantumPrediction: isHigh ? "High Neurological Risk" : "Physiological Baseline",
-            quantumRiskScore: Number((prob * 100).toFixed(1)),
+            quantumRiskScore: Number((qProb * 100).toFixed(1)),
             quantumConfidence,
             classicalPrediction: isHigh ? "High Neurological Risk" : "Physiological Baseline",
-            classicalRiskScore: Number((prob * 100).toFixed(1)),
+            classicalRiskScore: Number((cProb * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isHigh ? "High" : "Low",
             topDriver,
@@ -669,7 +660,15 @@ export default function NeurologicalStudioPage() {
                   />
                 </div>
                 <div className="flex justify-between text-[10px] font-mono text-[#5A7470] pt-0.5">
-                  <span>Confidence: {telemetry.confidence_percentage}%</span>
+                  <span>
+                    Confidence:{" "}
+                    {toConfidencePct(
+                      telemetry.consensus_probability ??
+                        telemetry.neurological_risk_probability ??
+                        Number(telemetry.risk_score ?? 25) / 100
+                    )}
+                    %
+                  </span>
                   <span>Uncertainty: {telemetry.shannon_entropy_bits} bits</span>
                 </div>
               </div>

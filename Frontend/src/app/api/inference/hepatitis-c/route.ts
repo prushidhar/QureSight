@@ -66,7 +66,7 @@ function computeHepatitisCInference(body: any) {
       model: "Classical Liver Ensemble (XGBoost/LR)",
       probability: pClassical,
       prediction: hasHepatitis ? "Liver Disease / Fibrosis" : "Normal Liver Panel",
-      confidence: Number((Math.abs(pClassical - 0.5) * 2.0).toFixed(4)),
+      confidence: Number(Math.max(0.5, Math.min(0.999, Math.max(pClassical, 1 - pClassical))).toFixed(4)),
       top_driver: alt > 45 ? "ALT" : (ast > 45 ? "AST" : "ALB"),
       top_driver_impact: 0.32,
       latency_ms: 4.8,
@@ -77,7 +77,7 @@ function computeHepatitisCInference(body: any) {
       ansatz: "Ring-CNOT Entangled Dual-Angle VQC",
       probability: pQuantum,
       prediction: hasHepatitis ? "Liver Disease / Fibrosis" : "Normal Liver Panel",
-      confidence: Number((Math.abs(pQuantum - 0.5) * 2.0).toFixed(4)),
+      confidence: Number(Math.max(0.5, Math.min(0.999, Math.max(pQuantum, 1 - pQuantum))).toFixed(4)),
       pauli_z_expvals: [-0.42, 0.38, -0.61, 0.55],
       qml_sensitivity_analysis: [
         { component: "PC1 (Enzymatic - AST/ALT/GGT)", sensitivity_gradient: 0.42 },

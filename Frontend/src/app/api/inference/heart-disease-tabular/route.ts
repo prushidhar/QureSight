@@ -64,7 +64,7 @@ function computeHeartTabularInference(body: any) {
     prediction_label: hasCAD ? "Coronary Artery Disease Present" : "Negative for Obstructive CAD",
     cad_presence: hasCAD,
     calibrated_cad_probability: Number(cadProb.toFixed(4)),
-    confidence_percentage: Number((Math.abs(cadProb - 0.5) * 200).toFixed(1)),
+    confidence_percentage: Number(Math.max(50.0, Math.min(99.9, Math.max(cadProb, 1 - cadProb) * 100)).toFixed(1)),
     risk_stratification: {
       risk_score: Number((cadProb * 100).toFixed(1)),
       score_scale: "0 - 100 Continuous CAD Risk Index",
@@ -78,7 +78,7 @@ function computeHeartTabularInference(body: any) {
       model: "Ensemble (Random Forest + L2 Logistic Regression)",
       probability: Number((cadProb * 0.99).toFixed(3)),
       prediction: hasCAD ? "Coronary Artery Disease Present" : "Negative for Obstructive CAD",
-      confidence: Number((Math.abs(cadProb - 0.5) * 2).toFixed(3)),
+      confidence: Number(Math.max(0.5, Math.min(0.999, Math.max(cadProb * 0.99, 1 - cadProb * 0.99))).toFixed(3)),
       feature_importances: { cp: 0.16, thalach: 0.13, thal: 0.13, ca: 0.12, oldpeak: 0.11, age: 0.07 },
       latency_ms: 12.4,
     },
@@ -88,7 +88,7 @@ function computeHeartTabularInference(body: any) {
       ansatz: "AngleEmbedding(RX) + StronglyEntanglingLayers(3 Layers)",
       probability: Number(cadProb.toFixed(4)),
       prediction: hasCAD ? "Coronary Artery Disease Present" : "Negative for Obstructive CAD",
-      confidence: Number((Math.abs(cadProb - 0.5) * 2).toFixed(4)),
+      confidence: Number(Math.max(0.5, Math.min(0.999, Math.max(cadProb, 1 - cadProb))).toFixed(4)),
       pauli_z_expvals: [Number(z0.toFixed(4)), Number(z1.toFixed(4)), Number(z2.toFixed(4)), Number(z3.toFixed(4))],
       qml_sensitivity_analysis: [
         { component: "PC1: Exercise Hemodynamic Stress", clinical_description: "Max Heart Rate, ST depression, exercise angina", qubit_wire: "q[0]", sensitivity_gradient: 0.652, quantum_angle_rad: Number(angle0.toFixed(3)) },

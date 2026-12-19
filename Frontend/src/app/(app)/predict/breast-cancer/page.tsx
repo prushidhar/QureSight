@@ -1466,12 +1466,12 @@ export default function BreastCancerDetailPage() {
                     </div>
 
                     <div className="pt-2 border-t border-[#DFEBE8] space-y-1">
-                      <div className="flex justify-between items-center text-[10px] font-mono text-[#5A7470]">
+                      <div className="flex justify-between items-center gap-2 text-[10px] font-mono text-[#5A7470]">
                         <span>Engine: 8-Qubit ZZ VQC</span>
                         <span className={
                           screeningResult.execution_mode === "real_ibm_qpu"
-                            ? "text-amber-700 font-bold"
-                            : "text-emerald-700 font-bold"
+                            ? "text-amber-700 font-bold shrink-0"
+                            : "text-emerald-700 font-bold shrink-0"
                         }>
                           {screeningResult.execution_mode === "real_ibm_qpu" ? "IBM QPU Live" : "Simulator Active"}
                         </span>
@@ -1626,9 +1626,9 @@ export default function BreastCancerDetailPage() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-[#DFEBE8] flex justify-between items-center text-[10px] font-mono text-[#5A7470]">
+                    <div className="pt-2 border-t border-[#DFEBE8] flex justify-between items-center gap-2 text-[10px] font-mono text-[#5A7470]">
                       <span>Engine: SVM-RBF + XGBoost</span>
-                      <span className="text-blue-700 font-bold">Classical Baseline</span>
+                      <span className="text-blue-700 font-bold shrink-0">Classical Baseline</span>
                     </div>
                   </div>
                 </div>

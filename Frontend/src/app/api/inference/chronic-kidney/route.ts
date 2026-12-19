@@ -61,7 +61,7 @@ function computeChronicKidneyInference(body: any) {
     prediction_label: isCKD ? "Chronic Kidney Disease Detected" : "Normal Kidney Function",
     risk_score: Number((ckdProb * 100).toFixed(1)),
     risk_category: isCKD ? "ELEVATED RISK" : "LOW RISK",
-    confidence_percentage: Number((Math.abs(ckdProb - 0.5) * 200).toFixed(1)),
+    confidence_percentage: Number(Math.max(50.0, Math.min(99.9, Math.max(ckdProb, 1 - ckdProb) * 100)).toFixed(1)),
     egfr_value: egfr,
     egfr_unit: "mL/min/1.73m²",
     kdigo_stage: kdigoStage,

@@ -24,7 +24,7 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
-import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -148,28 +148,15 @@ export default function HeartTabularStudioPage() {
       if (data.success && data.telemetry) {
         setTelemetry(data.telemetry);
 
-        const isCAD = (data.telemetry.heart_disease_probability ?? 0.3) >= 0.50;
+        const overallProb = Number(data.telemetry.calibrated_cad_probability ?? data.telemetry.heart_disease_probability ?? 0.3);
+        const qProb = Number(data.telemetry.quantum_results?.probability ?? overallProb);
+        const cProb = Number(data.telemetry.classical_results?.probability ?? data.telemetry.classical_probability ?? overallProb);
+        const isCAD = overallProb >= 0.50;
 
         // Persist screening to patient database
         try {
-          const qConfRaw =
-            data.telemetry.quantum_confidence_pct ??
-            (data.telemetry.quantum_results?.confidence != null
-              ? data.telemetry.quantum_results.confidence * (data.telemetry.quantum_results.confidence <= 1 ? 100 : 1)
-              : data.telemetry.confidence_percentage ??
-                (data.telemetry.heart_disease_probability != null
-                  ? Math.abs(data.telemetry.heart_disease_probability - 0.5) * 200
-                  : 91.8));
-          const quantumConfidence = Number(Number(qConfRaw).toFixed(1));
-
-          const cConfRaw =
-            data.telemetry.classical_confidence_pct ??
-            (data.telemetry.classical_results?.confidence != null
-              ? data.telemetry.classical_results.confidence * (data.telemetry.classical_results.confidence <= 1 ? 100 : 1)
-              : data.telemetry.classical_probability != null
-                ? Math.abs(data.telemetry.classical_probability - 0.5) * 200
-                : data.telemetry.confidence_percentage ?? 88.5);
-          const classicalConfidence = Number(Number(cConfRaw).toFixed(1));
+          const quantumConfidence = toConfidencePct(qProb);
+          const classicalConfidence = toConfidencePct(cProb);
 
           const topFeatEntry = data.telemetry.classical_results?.feature_importances
             ? Object.entries(data.telemetry.classical_results.feature_importances).sort((a: any, b: any) => b[1] - a[1])[0]
@@ -193,15 +180,15 @@ export default function HeartTabularStudioPage() {
             disease: "Cardiovascular Vitals (CAD)",
             cohort: "UCI Cleveland Clinic Cohort (303 Cases)",
             quantumPrediction: isCAD ? "Coronary Artery Disease Risk" : "Normal Hemodynamic Baseline",
-            quantumRiskScore: Number(((data.telemetry.calibrated_cad_probability ?? data.telemetry.heart_disease_probability ?? 0.3) * 100).toFixed(1)),
+            quantumRiskScore: Number((qProb * 100).toFixed(1)),
             quantumConfidence,
             classicalPrediction: isCAD ? "Coronary Artery Disease Risk" : "Normal Hemodynamic Baseline",
-            classicalRiskScore: Number(((data.telemetry.classical_results?.probability ?? data.telemetry.classical_probability ?? 0.28) * 100).toFixed(1)),
+            classicalRiskScore: Number((cProb * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isCAD ? "High" : "Low",
             topDriver: topDriverName,
             topDriverImpact,
-            consensusStatus: "Concordant",
+            consensusStatus: data.telemetry.router_decision?.consensus_status || "Concordant",
             inputFeatures: values,
             telemetryJson: data.telemetry,
           });

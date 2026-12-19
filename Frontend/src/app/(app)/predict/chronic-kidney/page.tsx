@@ -25,7 +25,7 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
-import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -205,14 +205,10 @@ export default function ChronicKidneyStudioPage() {
 
         // Persist screening to patient database
         try {
-          const cConfRaw =
-            data.telemetry.classical_confidence_pct ??
-            (data.telemetry.classical_results?.confidence != null
-              ? data.telemetry.classical_results.confidence * (data.telemetry.classical_results.confidence <= 1 ? 100 : 1)
-              : data.telemetry.classical_results?.probability != null
-                ? Math.abs(data.telemetry.classical_results.probability - 0.5) * 200
-                : data.telemetry.confidence_percentage ?? 97.8);
-          const classicalConfidence = Number(Number(cConfRaw).toFixed(1));
+          const qProb = Number(data.telemetry.quantum_results?.probability ?? (data.telemetry.risk_score ?? 20) / 100);
+          const cProb = Number(data.telemetry.classical_results?.probability ?? 0.15);
+          const quantumConfidence = toConfidencePct(Number(data.telemetry.risk_score ?? 20) / 100);
+          const classicalConfidence = toConfidencePct(cProb);
 
           const topFeature = data.telemetry.feature_attributions?.[0];
           const topDriver =
@@ -236,15 +232,15 @@ export default function ChronicKidneyStudioPage() {
             disease: "Chronic Kidney Disease (CKD)",
             cohort: "UCI Chronic Kidney Disease (400 Cases)",
             quantumPrediction: data.telemetry.prediction_label || (isCKD ? "CKD Indicated" : "Normal Kidney Function"),
-            quantumRiskScore: Number(data.telemetry.risk_score ?? 20),
-            quantumConfidence: Number(data.telemetry.confidence_percentage ?? 81.2),
+            quantumRiskScore: Number((qProb * 100).toFixed(1)),
+            quantumConfidence,
             classicalPrediction: isCKD ? "CKD Indicated" : "Normal Kidney Function",
-            classicalRiskScore: Number(((data.telemetry.classical_results?.probability ?? 0.15) * 100).toFixed(1)),
+            classicalRiskScore: Number((cProb * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isCKD ? "High" : "Low",
             topDriver,
             topDriverImpact,
-            consensusStatus: "Concordant",
+            consensusStatus: data.telemetry.consensus_status || "Concordant",
             inputFeatures: values,
             telemetryJson: data.telemetry,
           });
@@ -510,7 +506,7 @@ export default function ChronicKidneyStudioPage() {
                       <span className="text-sm font-sans text-[#5A7470]"> / 100</span>
                     </div>
                     <span className="text-[11px] font-mono text-[#5A7470]">
-                      Confidence: {telemetry.confidence_percentage}%
+                      Confidence: {toConfidencePct(Number(telemetry.risk_score ?? 0) / 100)}%
                     </span>
                   </div>
                 </div>
@@ -567,7 +563,7 @@ export default function ChronicKidneyStudioPage() {
                       Probability: {(telemetry.classical_results?.probability * 100).toFixed(1)}%
                     </div>
                     <div className="text-[11px] font-mono text-[#5A7470]">
-                      Latency: {telemetry.classical_results?.latency_ms} ms
+                      Latency: {telemetry.classical_results?.latency_ms ?? 1.2} ms
                     </div>
                   </div>
 
@@ -583,7 +579,7 @@ export default function ChronicKidneyStudioPage() {
                       Probability: {(telemetry.quantum_results?.probability * 100).toFixed(1)}%
                     </div>
                     <div className="text-[11px] font-mono text-[#5A7470]">
-                      Latency: {telemetry.quantum_results?.latency_ms} ms
+                      Latency: {telemetry.quantum_results?.latency_ms ?? 18.0} ms
                     </div>
                   </div>
                 </div>
@@ -657,7 +653,7 @@ export default function ChronicKidneyStudioPage() {
                           overallPrediction: telemetry.prediction_label || "Renal Assessment",
                           riskScore: Number(telemetry.risk_score ?? 0),
                           riskTier: telemetry.risk_category || "MODERATE",
-                          confidencePercentage: Number(telemetry.confidence_percentage ?? 80),
+                          confidencePercentage: toConfidencePct(Number(telemetry.risk_score ?? 0) / 100),
                           consensusStatus: telemetry.consensus_status || "Concordant",
                           classicalSummary: {
                             modelName: telemetry.classical_results?.model || "Classical Logistic Ensemble",
@@ -692,25 +688,35 @@ export default function ChronicKidneyStudioPage() {
                     </button>
                   </div>
                   <div className="space-y-2.5">
-                    {telemetry.feature_attributions.map((attr: any, idx: number) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between p-2.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/20 text-xs"
-                      >
-                        <div>
-                          <span className="font-medium text-[#082827]">{attr.feature || attr.label}</span>
-                          {attr.measured && (
-                            <span className="text-[#5A7470] font-mono ml-2">({attr.measured})</span>
-                          )}
+                    {telemetry.feature_attributions.map((attr: any, idx: number) => {
+                      const status = String(attr.status || "Within Normal");
+                      const isElev = /elevated|anemic|hyper|high|stage\s*[3-5]|a2|a3|abnormal/i.test(status);
+                      const impactVal = Number(
+                        attr.impact_pct ?? (attr.weight != null ? Number(attr.weight) * 100 : 10.0)
+                      ).toFixed(1);
+                      return (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between p-2.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/20 text-xs"
+                        >
+                          <div>
+                            <span className="font-medium text-[#082827]">{attr.feature || attr.label}</span>
+                            {attr.measured && (
+                              <span className="text-[#5A7470] font-mono ml-2">({attr.measured})</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className={`font-mono ${isElev ? "text-red-700 font-medium" : "text-[#5A7470]"}`}>
+                              {status}
+                            </span>
+                            <span className={`font-mono font-bold ${isElev ? "text-red-600" : "text-emerald-700"}`}>
+                              {isElev ? "+" : "-"}
+                              {impactVal}%
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-mono text-[#5A7470]">{attr.status || "Feature Weight"}</span>
-                          <span className="font-mono font-bold text-quantum">
-                            +{(attr.impact_pct ?? (attr.weight != null ? (Number(attr.weight) * 100).toFixed(1) : "10.0"))}%
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

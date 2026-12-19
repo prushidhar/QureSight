@@ -27,7 +27,7 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
-import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import type { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -170,23 +170,10 @@ export default function CardiomegalyStudioPage() {
 
         // Persist screening to patient database
         try {
-          const qConfRaw =
-            data.telemetry.quantum_confidence_pct ??
-            (data.telemetry.quantum_probability != null
-              ? Math.abs(data.telemetry.quantum_probability - 0.5) * 200
-              : data.telemetry.transfer_learning_telemetry?.quantum_auroc != null
-                ? data.telemetry.transfer_learning_telemetry.quantum_auroc * 100
-                : data.telemetry.confidence_percentage ?? 93.0);
-          const quantumConfidence = Number(Number(qConfRaw).toFixed(1));
-
-          const cConfRaw =
-            data.telemetry.classical_confidence_pct ??
-            (data.telemetry.classical_probability != null
-              ? Math.abs(data.telemetry.classical_probability - 0.5) * 200
-              : data.telemetry.transfer_learning_telemetry?.classical_auroc != null
-                ? data.telemetry.transfer_learning_telemetry.classical_auroc * 100
-                : data.telemetry.confidence_percentage ?? 89.2);
-          const classicalConfidence = Number(Number(cConfRaw).toFixed(1));
+          const qProb = Number(data.telemetry.quantum_probability ?? data.telemetry.cardiomegaly_probability ?? 0.3);
+          const cProb = Number(data.telemetry.classical_probability ?? data.telemetry.cardiomegaly_probability ?? 0.28);
+          const quantumConfidence = toConfidencePct(qProb);
+          const classicalConfidence = toConfidencePct(cProb);
 
           const topGrad = data.telemetry.parameter_shift_gradients?.[0] || data.telemetry.quantum_gradients?.[0];
           const rawImpact =
@@ -206,15 +193,15 @@ export default function CardiomegalyStudioPage() {
             disease: "Cardiomegaly Chest Radiography",
             cohort: "CheXpert CXR Benchmark (1,200 Radiographs)",
             quantumPrediction: isCardiomegaly ? "Cardiomegaly Detected" : "Normal Cardiac Silhouette",
-            quantumRiskScore: Number(((data.telemetry.cardiomegaly_probability ?? 0.3) * 100).toFixed(1)),
+            quantumRiskScore: Number((qProb * 100).toFixed(1)),
             quantumConfidence,
             classicalPrediction: isCardiomegaly ? "Cardiomegaly Detected" : "Normal Cardiac Silhouette",
-            classicalRiskScore: Number(((data.telemetry.classical_probability ?? 0.28) * 100).toFixed(1)),
+            classicalRiskScore: Number((cProb * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isCardiomegaly ? "High" : "Low",
             topDriver: `Cardiothoracic Ratio (CTR: ${ctr})`,
             topDriverImpact,
-            consensusStatus: "Concordant",
+            consensusStatus: data.telemetry.router_telemetry?.consensus_status || "Concordant",
             inputFeatures: { measured_ctr: ctr },
             telemetryJson: data.telemetry,
           });

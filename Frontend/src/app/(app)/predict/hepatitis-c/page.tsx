@@ -27,7 +27,7 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
-import { buildStudioInsightsProps } from "@/lib/studioInsightsAdapter";
+import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
   validateClinicalInputs,
@@ -268,14 +268,10 @@ export default function HepatitisStudioPage() {
 
         // Persist screening to patient database
         try {
-          const cConfRaw =
-            data.telemetry.classical_confidence_pct ??
-            (data.telemetry.classical_results?.confidence != null
-              ? data.telemetry.classical_results.confidence * (data.telemetry.classical_results.confidence <= 1 ? 100 : 1)
-              : data.telemetry.classical_probability != null
-                ? Math.abs(data.telemetry.classical_probability - 0.5) * 200
-                : 96.6);
-          const classicalConfidence = Number(Number(cConfRaw).toFixed(1));
+          const qProb = Number(data.telemetry.quantum_results?.probability ?? data.telemetry.quantum_probability ?? 0.1);
+          const cProb = Number(data.telemetry.classical_results?.probability ?? data.telemetry.classical_probability ?? 0.1);
+          const classicalConfidence = toConfidencePct(cProb);
+          const quantumConfidence = toConfidencePct(qProb);
 
           const rawDriverImpact =
             data.telemetry.classical_results?.top_driver_impact ??
@@ -294,10 +290,10 @@ export default function HepatitisStudioPage() {
             disease: "Hepatitis C & Fibrosis",
             cohort: "UCI Hepatitis C Serum Chemistry (615 Cases)",
             quantumPrediction: data.telemetry.quantum_results?.prediction || (isDisease ? "Fibrosis Indicated" : "Normal Liver Panel"),
-            quantumRiskScore: Number(((data.telemetry.quantum_results?.probability ?? 0.1) * 100).toFixed(1)),
-            quantumConfidence: Number(((data.telemetry.quantum_results?.confidence ?? 0.8) * 100).toFixed(1)),
+            quantumRiskScore: Number((qProb * 100).toFixed(1)),
+            quantumConfidence,
             classicalPrediction: data.telemetry.classical_results?.prediction || (isDisease ? "Fibrosis Indicated" : "Normal Liver Panel"),
-            classicalRiskScore: Number(((data.telemetry.classical_results?.probability ?? 0.1) * 100).toFixed(1)),
+            classicalRiskScore: Number((cProb * 100).toFixed(1)),
             classicalConfidence,
             riskLevel: isDisease ? "High" : "Low",
             topDriver: data.telemetry.classical_results?.top_driver || data.telemetry.clinical_summary?.top_classical_driver || "AST / ALT Ratio",
@@ -609,7 +605,10 @@ export default function HepatitisStudioPage() {
                       </p>
                     </div>
                     <div className="text-[10px] font-mono text-muted-foreground pt-1 border-t border-border/40">
-                      Top Driver: {telemetry.classical_results.top_driver}
+                      Top Driver:{" "}
+                      {telemetry.classical_results.top_driver === "Sex_m"
+                        ? "Biological Sex"
+                        : telemetry.classical_results.top_driver}
                     </div>
                   </div>
 
@@ -643,7 +642,7 @@ export default function HepatitisStudioPage() {
                           QML Latent-Space Sensitivity
                         </h4>
                       </div>
-                      <span className="text-[10px] font-mono text-muted-foreground">Finite-Difference</span>
+                      <span className="text-[10px] font-mono text-muted-foreground">Parameter-Shift (±π/2)</span>
                     </div>
                     <div className="space-y-2">
                       {telemetry.quantum_results.qml_sensitivity_analysis.map((s: any, idx: number) => (
