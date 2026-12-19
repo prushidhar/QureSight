@@ -361,7 +361,8 @@ cd Backend
 - **Key-Parity Check:** `cd Frontend && npm run check:i18n` verifies zero missing/empty keys, placeholder-token parity, and Telugu/Devanagari script coverage.
 - **Accessible Alerts & Privacy-Safe Voice (`Frontend/src/lib/voiceAndAudio.ts`, `AccessibleAlertBanner.tsx`, `VoiceStatusControls.tsx`):**
   - Alert severity never relies on color alone — every banner and toast includes an icon, explicit text severity label, and `role="alert"` / `role="status"` with `aria-live`.
-  - Uses Web Speech API with `te-IN`, `hi-IN`, and `en-IN` locales and displays a clear text fallback if the OS/browser lacks that voice (on Windows without Telugu/Hindi speech packs installed, install the Windows Telugu/Hindi Language & Speech Packs or open in Edge/Chrome on Android for native `te-IN`/`hi-IN` speech).
+  - Uses Web Speech API with `te-IN`, `hi-IN`, and `en-IN` locales and displays a clear text fallback if the OS/browser lacks that voice. On the reference Windows host, `System.Speech` has `[en-US]` (`Microsoft David Desktop`, `Microsoft Zira Desktop`) and `Speech_OneCore` has `[en-IN, en-US]` (`Microsoft Heera`, `Microsoft Ravi`, `Microsoft David`, `Microsoft Mark`, `Microsoft Zira`) — **no `te-IN` or `hi-IN` voices are installed**, so the UI honestly displays the localized fallback banner rather than claiming Telugu/Hindi audio played.
+  - **How to enable `te-IN`/`hi-IN` voices:** On Windows, go to **Settings → Time & language → Language & region → Add a language**, add **Telugu (`te-IN`)** and/or **Hindi (`hi-IN`)** with the **Text-to-speech** optional feature enabled, then restart your browser; or open the app in Edge/Chrome on Android where native `te-IN`/`hi-IN` voices are commonly available.
   - **Privacy by default:** Clicking **Speak Status** speaks only a non-sensitive priority cue (no patient names, MRNs, lab values, or ECG readings). Detailed readouts require clicking the separate **Read Result Details** button.
   - Optional high-priority audio cue never autoplays before user interaction; mute and volume controls persist in `localStorage` and are available on result cards and `/settings`.
 - **Mobile 360px & Accessibility:** Clean 360px header/drawers/toasts, `prefers-reduced-motion: reduce` support (`MotionConfig reducedMotion="user"` + CSS media query), visible `:focus-visible` outlines, and keyboard **Skip to main content** link.
@@ -378,6 +379,28 @@ cd Backend
 
 ## NFR — One-Command Setup, Testing, Coverage & Performance
 
+### One-Command Startup — Windows-Native (No Docker Required)
+For hosts where Docker Desktop cannot start (for example, hardware virtualization disabled in firmware), use the Docker-free native launcher:
+```powershell
+# 1. Pre-flight check only (runtimes, lockfiles, env key names without secrets, ports, DB, TTS cultures)
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -CheckOnly
+
+# 2. Start FastAPI (:8000) + Next.js (:3000) with health checks (reuses already-healthy QureSight ports)
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
+
+# 3. Clean clone helper (creates missing .env/.env.local from templates without overwriting & installs from lockfiles)
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -InitEnv -Install
+
+# 4. Isolated parallel instance (uses production build to avoid .next/dev/lock and temp SQLite DB)
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -BackendPort 8011 -FrontendPort 3011 -ProductionFrontend -DatabaseUrl "sqlite+aiosqlite:///$env:TEMP/qs_local_demo.db"
+
+# 5. Stop strictly the processes launched by start-local.ps1 (matches PID, CreationDate, and CommandLine)
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -Stop
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\start-local.ps1 -BackendPort 8011 -FrontendPort 3011 -Stop
+```
+- **Lockfiles & safety:** Uses `Backend/requirements.txt` + `Backend/requirements-dev.txt` and `Frontend/package-lock.json` (`npm.cmd ci`). Checks `.env.example` / `Backend/.env.example` / `Frontend/.env.example` and prints **key names only** (never secret values). Existing `.env`, `.env.local`, and `Backend/quresight.db` are never overwritten.
+- **Port & process safety:** Reuses healthy QureSight instances already listening on the target ports without adopting/killing them; exits non-zero if an unrelated process occupies a requested port. PID state and logs live under `%TEMP%\quresight-local\`, leaving the repo clean.
+
 ### One-Command Startup (Docker Compose)
 ```bash
 cp .env.example .env
@@ -387,6 +410,7 @@ docker compose up --build
 - **Backend:** `http://localhost:8000` (health check: `GET /health`)
 - **Frontend:** `http://localhost:3000` (health check: `GET /api/health`, waits for healthy backend)
 - Data is stored in the named Docker volume `quresight_storage` (`/app/storage/quresight.db`), leaving local dev databases untouched. Production auth, RBAC, and ownership checks remain fully enforced.
+- **Host Docker status:** `docker compose config --quiet` **PASS** (`0`, Docker CLI `29.8.0`, Compose `v5.5.1`). Live `docker compose up --build` is **FAIL / BLOCKED on the reference Windows host** because Docker Desktop fails to start with the exact error: `Virtualization support not detected` (no BIOS/firmware/Hyper-V changes attempted).
 
 ### Single Test & Coverage Command
 ```powershell
@@ -425,5 +449,27 @@ Enabled by default via `ENABLE_STARTUP_WARMUP=true` and `WARMUP_CARDIAC_ONNX=tru
 | Chronic Kidney Disease (Classical + 4-Qubit VQC, `n=20`) | `145.71 ms` | `168.57 ms` | `6.72 req/s` | `< 2,000 ms` | **Yes** |
 | 12-Lead ECG (`CardiacDualEngineONNX` INT8 + 8-Qubit VQC, `n=10`) | `209.72 ms` | `251.54 ms` | `4.60 req/s` | `< 2,000 ms` | **Yes** |
 | **Batch of 100 Mixed Patients** (`50` BC + `50` CKD, concurrency=`4`) | `611.22 ms` | `653.66 ms` | **`15.41 s`** (`6.49 req/s`) | **`< 30.0 s`** | **Yes** |
+
+---
+
+## Acceptance Audit Matrix (R3 / R4 / R5 / NFR)
+
+| Area | Criterion | Status | Verified Evidence | Blockers / Caveats |
+| --- | --- | --- | --- | --- |
+| **R3 ECG** | Real PhysioNet MIT-BIH loading (no synthetic fallback) | **PASS** | 24 cached `mitdb v1.0.0` (`360 Hz`, `MLII`, ODC-By 1.0) records in `Backend/data/physionet/mitdb/`; Record `233` (`4320` samples / `12.0s`, `held_out_test`) loaded live via API (`503` when offline). | Paced records (`102,104,107,217`) excluded per AAMI EC57; research/demo only. |
+| **R3 ECG** | Beat detection, record-disjoint split & accuracy ≥ 85% | **PASS** | `mitdb-rf-v1.0.0` (`hist_gb_k30`, seed `42`, NeuroKit2 signal-only `nk.ecg_peaks`, 36 features); 16 train (`37,272` beats) vs 8 test (`19,826` beats); **held-out accuracy `97.09%`**, Macro-F1 `0.9223`, Weighted-F1 `0.9698`, ROC-AUC `0.9708`, CM `[[17470, 107], [469, 1780]]`. | Single-lead (`MLII`) only; arrhythmia recall `0.7915`. |
+| **R3 ECG** | Highlighted abnormal beats & report integration | **PASS** | Record `233`: `19` detected beats (`14` Normal, `5` Arrhythmia, `26.3%`, `100.7 bpm`), `20` `.atr` ref annotations, `ECG-7D355FCA` embedded in `GET /screenings/{id}/report` and PDF generator. | `wfdb.rdrecord`/`rdann` emit deprecation warnings. |
+| **R4 Security** | 4-role server RBAC & `403` wrong-role guards | **PASS** | All 73 routes audited; `demo_r4_security.py` verified wrong-portal `403`, clinician allowed `200`/`201`, clinician→`/admin/users` `403`, admin→`/screenings` `403`. | Public auth entrypoints and de-identified benchmarks/research routes exempt by design. |
+| **R4 Security** | Validation, safe errors & main-endpoint `429` | **PASS** | `test_mc2_validation.py` (`42` tests) + `test_main_endpoint_rate_limiting_429_and_audit` + `demo_r4_security.py` (`GET /screenings` → `[200, 200, 429]`, `Retry-After: 60`, `RATE_LIMIT_EXCEEDED` logged). | None. |
+| **R4 Security** | `bcrypt`, env-only secrets & append-only audit | **PASS** | `bcrypt`, `validate_production_safety()`, `0` secret matches on audited files, `10` append-only `AuditLog` entries (`phi_leaked_in_audit: false`), ORM + SQLite triggers block updates/deletes. | Public (non-secret) Google OAuth client ID string in `config.py`. |
+| **R5 i18n** | EN / TE / HI parity, screen update & persistence | **PASS** | `check:i18n`: `212` keys across `en`/`te`/`hi` (`0` missing, `0` empty, `0` placeholder mismatches); E2E verified Telugu persists across reload and Hindi renders Devanagari. | Secondary sub-pages not manually proofread by a native speaker. |
+| **R5 Voice / Alerts** | Non-color alerts, `te-IN`/`hi-IN` fallback, user-gated audio | **PASS (fallback verified; Indic audio host-limited)** | `5/5` R5 unit tests pass (no PHI in default cue, gesture-gated audio, mute/volume). E2E rendered honest Telugu fallback banner. | Host TTS has `System.Speech [en-US]` and `OneCore [en-IN, en-US]` only — zero `te-IN`/`hi-IN` voices. **No Telugu/Hindi audio was heard**; enable Windows Speech Packs or use Edge/Chrome Android. |
+| **R5 Mobile / A11y** | `360px` zero overflow, landmarks & scanner | **PASS (scanner caveat)** | `results/e2e_a11y_report.json`: `14/14` routes at `360×800`, `0px` overflow, `axe=100%`, `0` critical/serious/total violations, `hasMain=true`, `hasH1=true`. | Lighthouse CLI not installed (`axe-core` ran instead); `/lab`, `/patient`, `/admin` scanned under `CLINICIAN` role-denied view. |
+| **R5 Onboarding** | ≤ 5 localized replayable steps | **PASS** | E2E verified `onboardingAutoShown: true`, `"Step 1 of 5"`, `onboardingReplayed: true`. | None. |
+| **NFR Perf** | Cold vs warm-up vs first request (`<2s`) & batch-100 (`<30s`) | **PASS** | `results/performance_benchmark.json`: warm-up `3.88s`, first request worst `239.05 ms` (BC `cx_01` `164.33 ms`, CKD `167.98 ms`, ECG ONNX `208.28 ms`), batch-100 `15.41 s` (`0` failures, RSS `92.2 → 348.8 MB`). | Isolated benchmark overrides `RATE_LIMIT_INFERENCE_PER_MIN` `60 → 500` to measure engine throughput without `429`. |
+| **NFR Tests** | Unified command, ≥ 60% coverage & build | **PASS** | `run-tests.ps1`: `83 passed, 0 skipped, 0 failed` (`71.45%` coverage, `2` un-triggered conditional `pytest.skip` guards in `test_r3_ecg_signal.py:78,134`), `5 passed, 0 skipped` unit tests, `tsc` `0` errors, `next build` `63/63` routes. | `60` non-failing deprecation/pickle warnings. |
+| **NFR Docker** | `docker compose config --quiet` | **PASS** | Exit `0` (Docker CLI `29.8.0`, Compose `v5.5.1`). | Static config validation only. |
+| **NFR Docker** | Live `docker compose up --build` | **FAIL (host blocker)** | Cannot start daemon on reference Windows host. | Exact Docker Desktop error: `Virtualization support not detected`. No BIOS/firmware/Hyper-V changes attempted. |
+| **NFR Native Setup** | Windows-native `scripts/start-local.ps1` | **PASS** | `-CheckOnly` (`0`), healthy port reuse on `:8000`/`:3000` (`0`), unmanaged `-Stop` leaves pre-existing servers running (`0`), isolated launch+health+`-Stop` on `:8011`/`:3011` (`START_EXIT=0`, `STOP_EXIT=0`, `DB_UNCHANGED=True`, ports closed cleanly), occupied non-QureSight port `8022` refused safely (`exit 1`). | Use `-ProductionFrontend` when running a parallel instance alongside an active `next dev` (`.next/dev/lock`). |
 
 
