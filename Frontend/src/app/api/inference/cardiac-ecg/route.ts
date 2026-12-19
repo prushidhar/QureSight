@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
         filename,
         ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(45000),
     });
 
     if (upstreamResp.ok) {

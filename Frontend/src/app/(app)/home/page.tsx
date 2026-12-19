@@ -57,13 +57,13 @@ interface DiseaseModuleItem {
 const DISEASE_MODULES: DiseaseModuleItem[] = [
   {
     key: "heart_disease",
-    title: "PhysioNet ECG Signal & Arrhythmia Studio",
+    title: "Cardiac ECG Studio (Dual-Engine & MIT-BIH)",
     specialty: "Cardiac Electrophysiology",
-    modality: "MIT-BIH 360 Hz Waveform & Beats",
-    modalityBadge: "Active • PhysioNet MIT-BIH (360 Hz)",
+    modality: "12-Lead Image/PDF + PhysioNet 360 Hz",
+    modalityBadge: "Active • Classical + 8-Qubit VQC",
     icon: Activity,
-    targetCondition: "Normal vs. Arrhythmia Beat Classification (97.09% Held-Out Acc)",
-    clinicalScope: "Loads real PhysioNet MIT-BIH records, detects beats via NeuroKit2, classifies Normal vs. Arrhythmia beats, highlights abnormal beats on plot, and exports 1-page research reports.",
+    targetCondition: "Arrhythmia, MI & Prior Infarct Screening + AI Summary",
+    clinicalScope: "Upload any 12-lead ECG image/PDF for Classical ResNet-34 + 8-Qubit PennyLane VQC probabilities, Grad-CAM heatmap, AI summary & PDF report, or run PhysioNet MIT-BIH waveforms.",
     route: "/predict/heart-disease",
     accentBg: "bg-[#E6F7F4]",
     accentText: "text-[#006766]",

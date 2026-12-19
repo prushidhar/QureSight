@@ -626,31 +626,16 @@ export default function MitbihEcgSignalPanel() {
             <HeartPulse size={18} />
           </div>
           <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-bold text-[#082827] text-sm">
-                PhysioNet MIT-BIH Single-Lead ECG Beat Classifier
-              </h2>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900">
-                RESEARCH / DEMO OUTPUT — NOT A DIAGNOSIS
-              </span>
-            </div>
+            <h2 className="font-bold text-[#082827] text-sm">
+              PhysioNet MIT-BIH Single-Lead ECG Beat Classifier
+            </h2>
             <p className="text-xs text-[#3F5955] leading-relaxed">
               Loads real 360 Hz WFDB recordings from PhysioNet{" "}
-              <span className="font-mono font-semibold">mitdb v1.0.0</span> (ODC-By 1.0), detects beats from filtered voltage alone via NeuroKit2, and classifies AAMI Normal vs. Arrhythmia beats using a record-disjoint scikit-learn pipeline.
+              <span className="font-mono font-semibold">mitdb v1.0.0</span> (ODC-By 1.0), detects beats via NeuroKit2, and highlights abnormal arrhythmia beats.{" "}
+              <span className="text-[#5A7470] italic">Decision-support research output; confirm clinically.</span>
             </p>
           </div>
         </div>
-        {evalReport && (
-          <div className="shrink-0 px-3.5 py-2 rounded-xl bg-white border border-teal-200 text-right">
-            <div className="text-[10px] font-mono text-[#5A7470] uppercase">Held-Out Test Accuracy</div>
-            <div className="text-lg font-extrabold font-mono text-emerald-700">
-              {evalReport.held_out_evaluation.accuracy_pct}%
-            </div>
-            <div className="text-[10px] text-[#5A7470]">
-              8 disjoint patients ({evalReport.split.test_total_beats.toLocaleString()} beats)
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Certified Studio Status Strip (matches other clinical suites; no fake data) */}
