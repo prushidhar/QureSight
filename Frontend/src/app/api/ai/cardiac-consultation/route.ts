@@ -21,16 +21,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const geminiApiKey =
-      process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
-      "";
-
     const pName = patient.name || "Patient";
     const pAge = patient.age || 62;
     const pGender = patient.gender || "Male";
-    const pId = patient.id || "QS-CARD-8812";
+    const pId = patient.id || "";
 
     const diagTitle = finding.diagnosis || "Acute Myocardial Infarction";
     const riskScore = finding.riskScore ?? 87.4;
@@ -38,81 +32,6 @@ export async function POST(req: NextRequest) {
     const lead = finding.lead || "Lead aVL (High Lateral)";
     const region = finding.region || "High Lateral Wall (LCx / Diagonal)";
     const recommendation = finding.recommendation || "Immediate Cath Lab Activation & Dual Antiplatelet Therapy";
-
-    const conversationContext = (history || [])
-      .slice(-6)
-      .map((m: any) => `${m.role === "user" ? "Clinician/Patient" : "Cardiologist"}: ${m.content.substring(0, 300)}`)
-      .join("\n");
-
-    const prompt = `You are a world-class board-certified cardiologist providing a real-time clinical consultation on a 12-lead ECG analysis.
-
-PATIENT FILE:
-• Patient: ${pName}, ${pAge}y ${pGender} (${pId})
-• AI Diagnostic Finding: ${diagTitle}
-• Continuous Risk Score: ${riskScore} / 100 (${tier})
-• Dominant Neural Lead Attribution: ${lead}
-• Anatomical Wall & Vascular Territory: ${region}
-• Guideline Clinical Recommendation: ${recommendation}
-
-RECENT CHAT HISTORY:
-${conversationContext || "None"}
-
-USER INQUIRY:
-"${question}"
-
-CLINICAL CONSULTATION DIRECTIVES:
-1. Answer EXACTLY and SPECIFICALLY what was asked. Do not repeat unrelated boilerplate.
-2. Keep your answer focused, concise, and structured (2 to 3 punchy paragraphs or 3 to 4 clear bullet points).
-3. If asked about a lead (e.g. Lead aVL, V1, II, III), explain its exact anatomical vantage, the specific coronary artery branch involved (e.g., circumflex or diagonal branch of LAD), reciprocal patterns to check, and clinical significance.
-4. If asked about medications or emergency protocols, provide specific guideline-directed regimens (e.g. Aspirin 325 mg chewed, P2Y12 loading, Door-to-Balloon <90 min per ACC/AHA).
-5. If asked about prognosis or what this means, explain simply without unnecessary medical jargon.
-6. Do NOT use markdown # or ## headings. Use bold (**text**) and bullet points (•).
-7. End with one distinct, actionable next step for the clinical team or patient.`;
-
-    // Cascade through available high-performance models
-    const candidateModels = [
-      "gemini-3.8-flash",
-      "gemini-3.1-flash-lite",
-      "gemini-flash-lite-latest",
-      "gemini-2.5-flash",
-    ];
-
-    if (geminiApiKey) {
-      for (const model of candidateModels) {
-        try {
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: {
-                  temperature: 0.2,
-                  maxOutputTokens: 800,
-                },
-              }),
-              signal: AbortSignal.timeout(8000),
-            }
-          );
-
-          if (res.ok) {
-            const data = await res.json();
-            const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-            if (text) {
-              return NextResponse.json({
-                success: true,
-                answer: text,
-                modelUsed: model,
-              });
-            }
-          }
-        } catch (modelErr) {
-          // Fall through to next model in candidateModels
-          console.warn(`[Cardiac Consultation] Model ${model} failed, trying next:`, modelErr);
-        }
-      }
-    }
 
     // Dynamic, lead-tailored clinical fallback engine if all cloud models are unreachable
     const qLower = question.toLowerCase();
@@ -145,10 +64,9 @@ CLINICAL CONSULTATION DIRECTIVES:
       answer: dynamicAnswer,
       modelUsed: "clinical-knowledge-engine",
     });
-  } catch (error: any) {
-    console.error("Cardiac consultation route error:", error);
+  } catch {
     return NextResponse.json(
-      { error: error.message || "Failed to process cardiac consultation", success: false },
+      { error: "Failed to process cardiac consultation", success: false },
       { status: 500 }
     );
   }

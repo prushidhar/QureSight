@@ -21,9 +21,9 @@ export async function POST(req: NextRequest) {
     } = body;
 
     const patientName = patient_info.name || "Patient";
-    const patientId = patient_info.patient_id || "QS-001";
-    const age = patient_info.age || 45;
-    const gender = patient_info.gender || "Female";
+    const patientId = patient_info.patient_id || "";
+    const numericRisk = Number.isFinite(Number(risk_score)) ? Number(risk_score) : 0;
+    const numericConf = Number.isFinite(Number(confidence)) ? Number(confidence) : 0;
 
     const topRiskDrivers = shap_attributions
       .filter((a: any) => a.direction === "risk_elevating")
@@ -53,133 +53,8 @@ export async function POST(req: NextRequest) {
           .join(", ")
       : "";
 
-    const geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-
+    // Generate summaries locally so patient data is never sent to an external AI provider.
     let aiSynthesis: any = null;
-
-    if (geminiApiKey) {
-      try {
-        const prompt = isCardiac
-          ? `You are an expert cardiologist explaining 12-lead ECG cardiac screening results to a patient in clear, compassionate, everyday language.
-
-INPUT PATIENT CONTEXT:
-- Patient Name: ${patientName}
-- Age & Gender: ${age} years old, ${gender}
-- Primary Diagnostic Finding: ${prediction} (${confidence}% Certainty)
-- Continuous Cardiac Risk Score: ${risk_score} out of 100
-- Standardized Risk Tier: ${risk_tier} (${risk_tag})
-- Anatomical Lead Trigger: ${leadDetected || "Lead V2"} (${anatomicalRegion || "Septal / LAD Territory"})
-- Clinical Recommendation: ${clinicalRec || "Routine health checkup"}
-
-CRITICAL GENERATION RULES:
-1. Write exactly ONE cohesive, compassionate, and clear summary paragraph (3 to 4 sentences).
-2. Clearly mention the Cardiac Risk Score (${risk_score} out of 100) and the primary finding in plain words.
-3. Explain what the ECG rhythm and lead localization mean in simple language without frightening the patient unnecessarily.
-4. Give reassuring and clear next medical steps based on the clinical recommendation.
-5. DO NOT mention AI, Gemini, models, algorithms, or computer prompts. Write as a caring clinical cardiologist.
-
-OUTPUT FORMAT INSTRUCTION:
-Respond ONLY with valid JSON in this schema:
-\`\`\`json
-{
-  "risk_score": ${risk_score},
-  "risk_tag": "${risk_tag}",
-  "risk_tier": "${risk_tier}",
-  "clinical_impression": "Concise 1-sentence doctor impression.",
-  "summary_paragraph": "Compassionate summary paragraph for the patient."
-}
-\`\`\``
-          : isBreastBiopsy
-            ? `You are a healthcare specialist explaining breast biopsy cytopathology screening results to a patient in clear, compassionate, everyday language.
-
-INPUT PATIENT CONTEXT:
-- Patient Name: ${patientName}
-- Age & Gender: ${age} years old, ${gender}
-- Primary Diagnostic Assessment: ${prediction} (${confidence}% Certainty)
-- Continuous Clinical Risk Score: ${risk_score} out of 100
-- Standardized Risk Tag: ${risk_tag} (${risk_tier})
-- Key Cell Measurements:
-  * Average Cell Size (Radius): ${biomarkers.radius_mean ?? 12.2} micrometers
-  * Cell Boundary Indentations (Concavity): ${biomarkers.concavity_mean ?? 0.037}
-  * Nuclear Surface Area: ${biomarkers.area_mean ?? 458.7} square micrometers
-  * Border Smoothness: ${biomarkers.smoothness_mean ?? 0.091}
-  * Indentation Count: ${biomarkers.concave_points_mean ?? 0.023}
-
-CRITICAL GENERATION RULES:
-1. Write exactly ONE cohesive, compassionate, and clear summary paragraph (3 to 4 sentences).
-2. Clearly mention the Risk Score (${risk_score} out of 100) and the Risk Tag (${risk_tag.replace(/_/g, ' ')}) in the paragraph.
-3. Use simple, everyday words that any normal person can easily understand.
-4. Explain what the cell size and cell border indentations mean in plain words.
-5. Give a reassuring and clear next step (e.g., routine annual checkups for low risk; ultrasound checkup for borderline; or consultation with their doctor for high risk).
-6. DO NOT mention AI, Gemini, models, algorithms, or computer prompts. Write as an empathetic health specialist.
-
-OUTPUT FORMAT INSTRUCTION:
-Respond ONLY with valid JSON in this schema:
-\`\`\`json
-{
-  "risk_score": ${risk_score},
-  "risk_tag": "${risk_tag}",
-  "risk_tier": "${risk_tier}",
-  "clinical_impression": "Concise 1-sentence impression.",
-  "summary_paragraph": "Compassionate summary paragraph for the patient."
-}
-\`\`\``
-            : `You are a compassionate physician explaining ${modalityTitle} results to a patient in clear, everyday language.
-
-INPUT PATIENT CONTEXT:
-- Patient Name: ${patientName}
-- Age & Gender: ${age} years old, ${gender}
-- Primary Finding: ${prediction} (${confidence}% Certainty)
-- Continuous Clinical Risk Score: ${risk_score} out of 100
-- Risk Classification: ${risk_tier} (${risk_tag})
-- Key Contributing Clinical Markers: ${driverText || "Standard panel values"}
-- Top Risk-Elevating Markers: ${topRiskDrivers || "None significantly elevated"}
-- Normal / Protective Markers: ${protectiveFactors || "Baseline physiology"}
-- Clinical Guidance: ${clinicalRec || "Routine preventive follow-up"}
-
-CRITICAL GENERATION RULES:
-1. Write ONE clear, cohesive paragraph (3 to 4 sentences).
-2. Mention the Risk Score (${risk_score} out of 100) and primary finding (${prediction}) clearly in everyday words.
-3. Explain what the key clinical markers mean for the patient without jargon.
-4. End with actionable follow-up advice aligned with: ${clinicalRec || "routine clinician consultation"}.
-5. DO NOT mention AI, Gemini, qubits, or software prompts.
-
-OUTPUT FORMAT INSTRUCTION:
-Respond ONLY with valid JSON:
-\`\`\`json
-{
-  "risk_score": ${risk_score},
-  "risk_tag": "${risk_tag}",
-  "risk_tier": "${risk_tier}",
-  "clinical_impression": "Concise 1-sentence clinical impression.",
-  "summary_paragraph": "Compassionate plain-language paragraph."
-}
-\`\`\``;
-
-        const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
-            })
-          }
-        );
-
-        if (response.ok) {
-          const geminiData = await response.json();
-          const rawText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (rawText) {
-            const parsed = JSON.parse(rawText);
-            aiSynthesis = parsed;
-          }
-        }
-      } catch (geminiErr) {
-        console.warn("Gemini API call warning (using fallback synthesis):", geminiErr);
-      }
-    }
 
     // High-Signal Fallback Synthesis aligned with Researched Risk Tiers
     if (!aiSynthesis || !aiSynthesis.summary_paragraph) {
@@ -187,72 +62,54 @@ Respond ONLY with valid JSON:
       let impression = "";
 
       if (isCardiac) {
-        if (prediction === "Myocardial Infarction" || risk_score >= 85) {
-          impression = "Acute myocardial injury pattern requiring immediate emergency catheterization.";
-          fallbackText = `The 12-lead ECG evaluation for ${patientName} demonstrates acute ischemic changes with a critical cardiac risk score of ${risk_score.toFixed(1)} out of 100 (${confidence.toFixed(1)}% certainty). The primary changes were identified in ${leadDetected || "Lead V2 / Anterior leads"} (${anatomicalRegion || "coronary territory"}). Immediate evaluation at an emergency cardiology facility or catheterization lab is strongly advised.`;
-        } else if (prediction === "Abnormal Heartbeat" || (risk_score >= 60 && risk_score < 85)) {
-          impression = "Cardiac conduction disturbance / rhythm irregularity requiring electrophysiology review.";
-          fallbackText = `The 12-lead ECG evaluation for ${patientName} shows an irregular rhythm pattern with an elevated cardiac risk score of ${risk_score.toFixed(1)} out of 100 (${confidence.toFixed(1)}% certainty). The conduction variations were mapped predominantly to ${leadDetected || "Lead II / Rhythm strip"}. Continuous 24-hour telemetric monitoring and consultation with a cardiologist are recommended to ensure electrical rhythm stability.`;
-        } else if (prediction === "History of MI" || (risk_score >= 35 && risk_score < 60)) {
-          impression = "Prior localized myocardial scarring with preserved baseline stability.";
-          fallbackText = `The 12-lead ECG evaluation for ${patientName} demonstrates localized electrical changes characteristic of prior ischemic scarring, reflecting a moderate cardiac risk score of ${risk_score.toFixed(1)} out of 100. The findings correspond to ${leadDetected || "inferior/septal leads"}. A follow-up echocardiogram to quantify ventricular function and guideline-directed medical checkup is advised.`;
-        } else if (!isBreastBiopsy) {
-        const isElevated = risk_score >= 50 || /high|elevated|critical|positive|detected|indicated/i.test(`${risk_tag} ${risk_tier} ${prediction}`);
-        impression = isElevated
-          ? `${modalityTitle} indicates elevated clinical risk requiring follow-up.`
-          : `${modalityTitle} markers are within expected reference limits.`;
-        const driverNote = driverText
-          ? `Key evaluated biomarkers in this screening include ${driverText}.`
-          : `All panel biomarkers were evaluated simultaneously across dual diagnostic pipelines.`;
-        fallbackText = `${isElevated ? "Notice" : "Good news"}: the ${modalityTitle} evaluation for ${patientName} indicates "${prediction}" with a risk index of ${risk_score.toFixed(1)} out of 100 (${confidence.toFixed(1)}% certainty). ${driverNote} ${clinicalRec || (isElevated ? "We recommend scheduling a physician follow-up and confirmatory testing promptly." : "Routine preventive checkups and baseline health monitoring are advised.")}`;
-      } else {
-          impression = "Normal physiological sinus rhythm with healthy electrical conduction.";
-          fallbackText = `Good news: the 12-lead ECG screening for ${patientName} reveals normal physiological sinus rhythm (${confidence.toFixed(1)}% certainty) with a low cardiac risk score of ${risk_score.toFixed(1)} out of 100. All wave intervals across ${leadDetected || "all 12 leads"} reflect healthy, balanced electrical conduction. Routine preventative checkups and standard heart-healthy habits are recommended.`;
+        if (prediction === "Myocardial Infarction" || numericRisk >= 85) {
+          impression = "High-priority ischemic pattern flagged (screening output — not a diagnosis).";
+          fallbackText = `The 12-lead ECG screening for ${patientName} flags acute-pattern changes with a cardiac risk score of ${numericRisk.toFixed(1)} out of 100 (${numericConf.toFixed(1)}% model score). Primary attribution was localized to ${leadDetected || "Lead V2 / Anterior leads"} (${anatomicalRegion || "coronary territory"}). Urgent emergency cardiology evaluation is strongly advised; confirm clinically with a qualified physician.`;
+        } else if (prediction === "Abnormal Heartbeat" || (numericRisk >= 60 && numericRisk < 85)) {
+          impression = "Rhythm irregularity flagged requiring electrophysiology review (not a diagnosis).";
+          fallbackText = `The 12-lead ECG screening for ${patientName} flags an irregular rhythm pattern with an elevated cardiac risk score of ${numericRisk.toFixed(1)} out of 100 (${numericConf.toFixed(1)}% model score). Conduction variations mapped predominantly to ${leadDetected || "Lead II / Rhythm strip"}. Telemetric monitoring and cardiology consultation are recommended to confirm.`;
+        } else if (prediction === "History of MI" || (numericRisk >= 35 && numericRisk < 60)) {
+          impression = "Prior-scar-like pattern flagged; correlate clinically (not a diagnosis).";
+          fallbackText = `The 12-lead ECG screening for ${patientName} shows localized changes consistent with prior ischemic scarring, with a moderate cardiac risk score of ${numericRisk.toFixed(1)} out of 100. Findings correspond to ${leadDetected || "inferior/septal leads"}. Follow-up clinical correlation and echocardiography are advised.`;
+        } else {
+          impression = "Normal sinus rhythm pattern detected on screening (confirm clinically).";
+          fallbackText = `The 12-lead ECG screening for ${patientName} shows a normal physiological sinus rhythm pattern (${numericConf.toFixed(1)}% model score) with a low cardiac risk score of ${numericRisk.toFixed(1)} out of 100 across ${leadDetected || "all 12 leads"}. Continue routine checkups and confirm clinically with a physician.`;
         }
       } else if (!isBreastBiopsy) {
-        const isElevated = risk_score >= 50 || /high|elevated|critical|positive|detected|indicated/i.test(`${risk_tag} ${risk_tier} ${prediction}`);
+        const isElevated = numericRisk >= 50 || /high|elevated|critical|positive|detected|indicated/i.test(`${risk_tag} ${risk_tier} ${prediction}`);
         impression = isElevated
-          ? `${modalityTitle} indicates elevated clinical risk requiring follow-up.`
-          : `${modalityTitle} markers are within expected reference limits.`;
+          ? `${modalityTitle} flags elevated clinical risk requiring follow-up (not a diagnosis).`
+          : `${modalityTitle} markers appear within reference limits (confirm clinically).`;
         const driverNote = driverText
           ? `Key evaluated biomarkers in this screening include ${driverText}.`
-          : `All panel biomarkers were evaluated simultaneously across dual diagnostic pipelines.`;
-        fallbackText = `${isElevated ? "Notice" : "Good news"}: the ${modalityTitle} evaluation for ${patientName} indicates "${prediction}" with a risk index of ${risk_score.toFixed(1)} out of 100 (${confidence.toFixed(1)}% certainty). ${driverNote} ${clinicalRec || (isElevated ? "We recommend scheduling a physician follow-up and confirmatory testing promptly." : "Routine preventive checkups and baseline health monitoring are advised.")}`;
+          : `All panel biomarkers were evaluated simultaneously across dual screening pipelines.`;
+        fallbackText = `${isElevated ? "Notice" : "Summary"}: the ${modalityTitle} screening for ${patientName} indicates "${prediction}" with a risk index of ${numericRisk.toFixed(1)} out of 100 (${numericConf.toFixed(1)}% model score). ${driverNote} ${clinicalRec || (isElevated ? "We recommend scheduling a physician follow-up and confirmatory testing promptly." : "Routine preventive checkups and baseline health monitoring are advised.")}`;
       } else {
-        const isCritical = risk_tag === "CRITICAL_RISK" || risk_score >= 85;
-        const isHigh = risk_tag === "HIGH_RISK" || (risk_score >= 65 && risk_score < 85);
-        const isBorderline = risk_tag === "BORDERLINE" || (risk_score >= 45 && risk_score < 65);
-        const isMild = risk_tag === "MILD_SUSPICION" || (risk_score >= 25 && risk_score < 45);
+        const isCritical = risk_tag === "CRITICAL_RISK" || numericRisk >= 85;
+        const isHigh = risk_tag === "HIGH_RISK" || (numericRisk >= 65 && numericRisk < 85);
+        const isBorderline = risk_tag === "BORDERLINE" || (numericRisk >= 45 && numericRisk < 65);
+        const isMild = risk_tag === "MILD_SUSPICION" || (numericRisk >= 25 && numericRisk < 45);
 
         if (isCritical) {
-          impression = "High-grade cellular abnormalities requiring urgent clinical workup.";
-          fallbackText = `The biopsy screening for ${patientName} shows an elevated risk score of ${risk_score.toFixed(1)} out of 100 with a Critical Risk tag (${confidence.toFixed(1)}% certainty). The examined cells exhibit significant enlargement and irregular, deeply indented borders, indicating noticeable cellular changes. We strongly recommend immediate follow-up with your doctor and surgical oncology team for comprehensive evaluation and guidance.`;
+          impression = "High-grade cellular atypia flagged requiring urgent clinical workup (not a diagnosis).";
+          fallbackText = `The biopsy screening for ${patientName} shows an elevated risk score of ${numericRisk.toFixed(1)} out of 100 with a Critical Risk tag (${numericConf.toFixed(1)}% model score). The examined measurements exhibit significant enlargement and irregular, deeply indented borders. Immediate follow-up with a physician and oncology specialist is strongly recommended.`;
         } else if (isHigh) {
-          impression = "Elevated cellular irregularity suspicious for neoplasia.";
-          fallbackText = `The biopsy screening for ${patientName} indicates an elevated risk score of ${risk_score.toFixed(1)} out of 100 under the High Risk tag (${confidence.toFixed(1)}% certainty). The cell measurements show noticeable nuclear enlargement and irregular contour patterns. We recommend prompt consultation with your healthcare provider for a core needle biopsy and diagnostic ultrasound review.`;
+          impression = "Elevated cellular irregularity flagged for confirmatory review (not a diagnosis).";
+          fallbackText = `The biopsy screening for ${patientName} indicates an elevated risk score of ${numericRisk.toFixed(1)} out of 100 under the High Risk tag (${numericConf.toFixed(1)}% model score). Measurements show noticeable nuclear enlargement and irregular contour patterns. Prompt physician consultation and confirmatory imaging/pathology are recommended.`;
         } else if (isBorderline) {
-          impression = "Intermediate cellular atypia occupying the borderline transition zone.";
-          fallbackText = `The biopsy screening for ${patientName} shows borderline measurements with a moderate risk score of ${risk_score.toFixed(1)} out of 100 under the Borderline Atypia tag (${confidence.toFixed(1)}% certainty). The cells show slight variations in size and mild contour irregularities, which often represent benign changes but warrant closer inspection. We advise scheduling a follow-up ultrasound or checkup with your doctor to monitor tissue stability.`;
+          impression = "Intermediate cellular atypia in the borderline zone (not a diagnosis).";
+          fallbackText = `The biopsy screening for ${patientName} shows borderline measurements with a moderate risk score of ${numericRisk.toFixed(1)} out of 100 under the Borderline Atypia tag (${numericConf.toFixed(1)}% model score). Mild size and contour variations warrant closer clinical review and follow-up testing.`;
         } else if (isMild) {
-          impression = "Mild reactive cellular variation favoring benign tissue.";
-          fallbackText = `The biopsy screening for ${patientName} shows favorable results with a low-to-moderate risk score of ${risk_score.toFixed(1)} out of 100 under the Mild Suspicion tag (${confidence.toFixed(1)}% certainty). The examined cells are predominantly uniform with only slight reactive variations consistent with non-cancerous breast tissue. A routine follow-up checkup in 6 months is recommended to confirm ongoing stability.`;
-        } else if (!isBreastBiopsy) {
-        const isElevated = risk_score >= 50 || /high|elevated|critical|positive|detected|indicated/i.test(`${risk_tag} ${risk_tier} ${prediction}`);
-        impression = isElevated
-          ? `${modalityTitle} indicates elevated clinical risk requiring follow-up.`
-          : `${modalityTitle} markers are within expected reference limits.`;
-        const driverNote = driverText
-          ? `Key evaluated biomarkers in this screening include ${driverText}.`
-          : `All panel biomarkers were evaluated simultaneously across dual diagnostic pipelines.`;
-        fallbackText = `${isElevated ? "Notice" : "Good news"}: the ${modalityTitle} evaluation for ${patientName} indicates "${prediction}" with a risk index of ${risk_score.toFixed(1)} out of 100 (${confidence.toFixed(1)}% certainty). ${driverNote} ${clinicalRec || (isElevated ? "We recommend scheduling a physician follow-up and confirmatory testing promptly." : "Routine preventive checkups and baseline health monitoring are advised.")}`;
-      } else {
-          impression = "Reassuring healthy cell architecture well within normal benign limits.";
-          fallbackText = `Good news: the biopsy test for ${patientName} shows reassuring and healthy results (${confidence.toFixed(1)}% certainty) with a low risk score of ${risk_score.toFixed(1)} out of 100 under the Low Risk tag. The examined cells are of standard, healthy size with smooth, even borders characteristic of typical, non-cancerous breast tissue. Continuing with your routine periodic checkups is recommended.`;
+          impression = "Mild cellular variation favoring benign tissue (confirm clinically).";
+          fallbackText = `The biopsy screening for ${patientName} shows a low-to-moderate risk score of ${numericRisk.toFixed(1)} out of 100 under the Mild Suspicion tag (${numericConf.toFixed(1)}% model score). Measurements are predominantly uniform with slight variations. Routine physician follow-up is recommended to confirm stability.`;
+        } else {
+          impression = "Low-risk benign-appearing cell measurements (confirm clinically).";
+          fallbackText = `The biopsy screening for ${patientName} shows a low risk score of ${numericRisk.toFixed(1)} out of 100 (${numericConf.toFixed(1)}% model score) under the Low Risk tag. Measured cells fall near typical benign reference ranges. Continue routine checkups and confirm clinically.`;
         }
       }
 
       aiSynthesis = {
-        risk_score: Number(risk_score.toFixed(1)),
+        risk_score: Number(numericRisk.toFixed(1)),
         risk_tag: risk_tag,
         risk_tier: risk_tier,
         clinical_impression: impression,
@@ -266,10 +123,11 @@ Respond ONLY with valid JSON:
 
     return NextResponse.json({
       success: true,
+      source: "local-deterministic-engine",
       patient_id: patientId,
       patient_name: patientName,
       model_engine,
-      risk_score: aiSynthesis.risk_score ?? Number(risk_score.toFixed(1)),
+      risk_score: aiSynthesis.risk_score ?? Number(numericRisk.toFixed(1)),
       risk_tag: aiSynthesis.risk_tag ?? risk_tag,
       risk_tier: aiSynthesis.risk_tier ?? risk_tier,
       clinical_impression: aiSynthesis.clinical_impression ?? "Clinical evaluation complete.",
@@ -279,16 +137,15 @@ Respond ONLY with valid JSON:
         executive_summary: summaryParagraph,
         morphological_breakdown: summaryParagraph,
         clinical_impression: aiSynthesis.clinical_impression,
-        risk_score: aiSynthesis.risk_score ?? risk_score,
+        risk_score: aiSynthesis.risk_score ?? numericRisk,
         risk_tag: aiSynthesis.risk_tag ?? risk_tag,
         risk_tier: aiSynthesis.risk_tier ?? risk_tier
       },
       generated_at: new Date().toISOString()
     });
-  } catch (error: any) {
-    console.error("AI Synthesis Route Error:", error);
+  } catch {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to generate AI synthesis" },
+      { success: false, error: "Failed to generate clinical summary." },
       { status: 500 }
     );
   }

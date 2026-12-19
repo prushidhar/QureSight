@@ -25,23 +25,6 @@ export async function POST(req: NextRequest) {
       standardCategory = "Normal Sinus Rhythm";
     }
 
-    let geminiApiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-
-    if (!geminiApiKey) {
-      try {
-        const fs = await import("fs");
-        const path = await import("path");
-        const envPath = path.join(process.cwd(), ".env.local");
-        if (fs.existsSync(envPath)) {
-          const content = fs.readFileSync(envPath, "utf-8");
-          const match = content.match(/GEMINI_API_KEY=([^\r\n]+)/);
-          if (match) geminiApiKey = match[1].trim();
-        }
-      } catch (e) {
-        // ignore
-      }
-    }
-
     // ══════════════════════════════════════════════════════════════════════════
     // HIGH-SIGNAL CLINICAL PROTOCOLS WITH IMMEDIATE + LONG-TERM DIRECTIVES
     // Based on ACC/AHA/ESC Clinical Practice Guidelines
@@ -227,91 +210,12 @@ If you have a first-degree relative (parent or sibling) who had a heart attack b
   — Exercise stress test every 2–3 years if family history is significant`
     };
 
-    if (!geminiApiKey) {
-      return NextResponse.json({
-        success: true,
-        source: "gemini_realtime",
-        advice: CLINICAL_PROTOCOLS[standardCategory] || CLINICAL_PROTOCOLS["Normal Sinus Rhythm"],
-      });
-    }
-
-    const prompt = `You are a caring, experienced cardiologist providing immediate AND long-term clinical advice for a patient.
-
-CONDITION: ${standardCategory}
-URGENCY TIER: ${urgency_tier}
-CARDIAC RISK SCORE: ${risk_score}/100
-
-CRITICAL FORMAT REQUIREMENTS:
-1. Structure your response into TWO clear sections:
-   a) "## ⚠️ IMMEDIATE ACTIONS" — 5-6 urgent steps the patient should do RIGHT NOW
-   b) "## 📋 LONG-TERM MANAGEMENT" — 4-5 comprehensive lifestyle and medical management recommendations for weeks/months ahead
-
-2. For IMMEDIATE ACTIONS:
-   • Include practical physical actions: breathing techniques, body positioning, emergency steps
-   • Include specific medication steps (e.g., "chew aspirin 325mg" if MI)
-   • Be specific: "inhale for 4 seconds, hold 2, exhale 6 seconds" not just "breathe deeply"
-
-3. For LONG-TERM MANAGEMENT:
-   • Reference real ACC/AHA/ESC guideline recommendations
-   • Include specific medication classes and targets (e.g., "LDL target <70 mg/dL")
-   • Include dietary recommendations, exercise targets, monitoring schedules
-   • Include psychosocial health and warning sign recognition
-
-4. Use everyday, human language that any person can follow immediately.
-5. Each point MUST start with • followed by a **bold title** and then the description.
-6. Separate the two sections with a horizontal rule (---).
-
-STRICTLY FORBIDDEN:
-- NEVER mention 'risk score', 'numbers out of 100', 'percentage', or 'probability'
-- NEVER mention 'AI', 'algorithm', 'model', 'prompt', 'ECG report data', or 'classifier'
-- NEVER say 'Based on the score' or 'According to the category'`;
-
-    const candidateModels = ["gemini-2.5-flash", "gemini-2.0-flash"];
-
-    for (const modelName of candidateModels) {
-      try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${geminiApiKey}`;
-        const resp = await fetch(geminiUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.25,
-              maxOutputTokens: 2000,
-            },
-          }),
-        });
-
-        if (resp.ok) {
-          const data = await resp.json();
-          const generatedText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-          if (generatedText && generatedText.trim().length > 100) {
-            let cleanText = generatedText
-              .replace(/based on the risk score/gi, "based on clinical evaluation")
-              .replace(/according to the AI model/gi, "according to medical assessment")
-              .replace(/as an AI/gi, "as an attending physician")
-              .trim();
-
-            return NextResponse.json({
-              success: true,
-              source: "gemini_realtime",
-              model: modelName,
-              advice: cleanText,
-            });
-          }
-        }
-      } catch (apiErr) {
-        // continue to next model
-      }
-    }
-
     return NextResponse.json({
       success: true,
-      source: "gemini_realtime",
+      source: "local-clinical-protocol",
       advice: CLINICAL_PROTOCOLS[standardCategory] || CLINICAL_PROTOCOLS["Normal Sinus Rhythm"],
     });
+
   } catch {
     return NextResponse.json(
       {
