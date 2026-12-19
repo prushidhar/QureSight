@@ -1,6 +1,14 @@
 from datetime import datetime
-from typing import List, Literal, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.core.security import normalize_role
+
+
+def _coerce_canonical_role(v: Any) -> Any:
+    if isinstance(v, str) and v.strip():
+        return normalize_role(v)
+    return v
 
 
 class AdminUserSummary(BaseModel):
@@ -9,6 +17,7 @@ class AdminUserSummary(BaseModel):
     email: EmailStr
     fullName: Optional[str] = Field(default=None, serialization_alias="fullName", validation_alias="full_name")
     role: str
+    roleName: str = "patient"
     patientId: Optional[str] = Field(default=None, serialization_alias="patientId", validation_alias="patient_id")
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider", validation_alias="auth_provider")
     isActive: bool = Field(default=True, serialization_alias="isActive", validation_alias="is_active")
@@ -38,10 +47,63 @@ class UpdateUserRoleRequest(BaseModel):
     )
     isActive: Optional[bool] = Field(default=None, alias="is_active")
 
+    @field_validator("role", mode="before")
+    @classmethod
+    def _normalize_role_input(cls, v: Any) -> Any:
+        return _coerce_canonical_role(v)
+
     model_config = ConfigDict(
         populate_by_name=True,
         extra="forbid",
     )
+
+
+class AdminCreateUserRequest(BaseModel):
+    email: EmailStr
+    fullName: str = Field(..., alias="full_name", min_length=1, max_length=100)
+    password: str = Field(..., min_length=8, max_length=72)
+    role: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"]
+    patientId: Optional[str] = Field(
+        default=None,
+        alias="patient_id",
+        pattern=r"^[A-Za-z0-9_.-]{1,64}$",
+        max_length=64,
+    )
+    isActive: bool = Field(default=True, alias="is_active")
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def _normalize_role_input(cls, v: Any) -> Any:
+        return _coerce_canonical_role(v)
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="forbid",
+    )
+
+
+class UpdateUserStatusRequest(BaseModel):
+    isActive: bool = Field(..., alias="is_active")
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="forbid",
+    )
+
+
+class SystemSettingItem(BaseModel):
+    key: str
+    value: str
+    description: Optional[str] = None
+    updatedAt: Optional[datetime] = Field(default=None, serialization_alias="updatedAt", validation_alias="updated_at")
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+
+class SystemSettingsUpdateRequest(BaseModel):
+    settings: Dict[str, Any]
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class PatientAssignmentCreate(BaseModel):
@@ -91,3 +153,9 @@ class AuditLogListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class SecurityEventsResponse(BaseModel):
+    items: List[AuditLogItem]
+    total: int
+    summary: Dict[str, int]

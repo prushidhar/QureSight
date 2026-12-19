@@ -18,13 +18,16 @@ import {
   type AdminUserSummary,
   type AuditLogItem,
   type PatientAssignmentItem,
+  type PerformanceMetricsSnapshot,
+  type SecurityEventsResponse,
+  type SystemSettingItem,
 } from "@/services/admin.service";
 import { AuthService } from "@/services/auth.service";
 import { showToast } from "@/components/common/ToastNotification";
 import { ROLE_METADATA, ROLE_ORDER, normalizeUserRole, type UserRole } from "@/lib/roleRouting";
 
 export default function AdminConsolePage() {
-  const [activeTab, setActiveTab] = useState<"audit" | "users" | "assignments" | "demo">("audit");
+  const [activeTab, setActiveTab] = useState<"audit" | "users" | "assignments" | "security" | "settings" | "performance" | "demo">("audit");
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [currentUserId] = useState<number | null>(() => AuthService.getCachedUser()?.id ?? null);
@@ -44,6 +47,19 @@ export default function AdminConsolePage() {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null);
   const [patientIdDrafts, setPatientIdDrafts] = useState<Record<number, string>>({});
+  const [createEmail, setCreateEmail] = useState("");
+  const [createFullName, setCreateFullName] = useState("");
+  const [createPassword, setCreatePassword] = useState("");
+  const [createRole, setCreateRole] = useState<UserRole>("CLINICIAN");
+  const [createPatientId, setCreatePatientId] = useState("");
+  const [creatingUser, setCreatingUser] = useState(false);
+
+  // Security Events, System Settings & Performance state
+  const [securityEvents, setSecurityEvents] = useState<SecurityEventsResponse | null>(null);
+  const [systemSettings, setSystemSettings] = useState<SystemSettingItem[]>([]);
+  const [settingDrafts, setSettingDrafts] = useState<Record<string, string>>({});
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [perfMetrics, setPerfMetrics] = useState<PerformanceMetricsSnapshot | null>(null);
 
   // Patient Assignments state
   const [assignments, setAssignments] = useState<PatientAssignmentItem[]>([]);
@@ -123,11 +139,31 @@ export default function AdminConsolePage() {
     }
   }, []);
 
+  const loadGovernanceTelemetry = useCallback(async () => {
+    try {
+      const [sec, cfg, perf] = await Promise.all([
+        AdminService.getSecurityEvents(50),
+        AdminService.getSystemSettings(),
+        AdminService.getPerformanceMetrics(),
+      ]);
+      setSecurityEvents(sec);
+      setSystemSettings(cfg);
+      const drafts: Record<string, string> = {};
+      cfg.forEach((item) => {
+        drafts[item.key] = item.value;
+      });
+      setSettingDrafts(drafts);
+      setPerfMetrics(perf);
+    } catch {
+      // handled cleanly by admin guard
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     const init = async () => {
       if (!active) return;
-      await Promise.all([loadAuditLogs(0), loadUsers(), loadAssignments()]);
+      await Promise.all([loadAuditLogs(0), loadUsers(), loadAssignments(), loadGovernanceTelemetry()]);
     };
     void init();
     return () => {
@@ -135,6 +171,79 @@ export default function AdminConsolePage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createEmail.trim() || !createFullName.trim() || !createPassword) return;
+    setCreatingUser(true);
+    try {
+      const created = await AdminService.createUser({
+        email: createEmail.trim(),
+        fullName: createFullName.trim(),
+        password: createPassword,
+        role: createRole,
+        patientId: createRole === "PATIENT" ? createPatientId.trim() || undefined : undefined,
+      });
+      setUsers((prev) => [...prev, created]);
+      setCreateEmail("");
+      setCreateFullName("");
+      setCreatePassword("");
+      setCreatePatientId("");
+      showToast({
+        title: "Account Created",
+        message: `Created ${created.roleName || created.role} account for ${created.email}.`,
+        type: "success",
+      });
+      await loadAuditLogs(0);
+    } catch (err: unknown) {
+      const ex = err as { response?: { data?: { detail?: string } } };
+      showToast({
+        title: "Creation Failed",
+        message: ex?.response?.data?.detail || "Could not create user account.",
+        type: "warning",
+      });
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (userId: number, nextActive: boolean) => {
+    setUpdatingUserId(userId);
+    try {
+      const updated = await AdminService.updateUserStatus(userId, nextActive);
+      setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+      showToast({
+        title: nextActive ? "Account Activated" : "Account Deactivated",
+        message: `User #${userId} is now ${nextActive ? "active" : "deactivated"}.`,
+        type: "success",
+      });
+      await loadAuditLogs(0);
+    } catch (err: unknown) {
+      const ex = err as { response?: { data?: { detail?: string } } };
+      showToast({
+        title: "Status Update Denied",
+        message: ex?.response?.data?.detail || "Could not update user status.",
+        type: "warning",
+      });
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    try {
+      const updated = await AdminService.updateSystemSettings(settingDrafts);
+      setSystemSettings(updated);
+      showToast({ title: "Settings Saved", message: "System settings updated and audited.", type: "success" });
+      await loadAuditLogs(0);
+    } catch {
+      showToast({ title: "Save Failed", message: "Could not save system settings.", type: "warning" });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const handleRoleUpdate = async (userId: number, newRole: UserRole, patientIdOverride?: string | null) => {
     setUpdatingUserId(userId);
@@ -273,6 +382,7 @@ export default function AdminConsolePage() {
             loadAuditLogs(auditOffset);
             loadUsers();
             loadAssignments();
+            loadGovernanceTelemetry();
           }}
           className="px-4 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-[#E6F7F4] text-xs font-semibold text-[#006766] flex items-center gap-2 cursor-pointer self-start sm:self-center"
         >
@@ -287,7 +397,10 @@ export default function AdminConsolePage() {
           { id: "audit", label: `Audit Trail (${auditTotal})`, icon: FileSearch },
           { id: "users", label: `Accounts & Roles (${users.length})`, icon: Users },
           { id: "assignments", label: `Patient Assignments (${assignments.length})`, icon: UserCheck },
-          { id: "demo", label: "R4 Security Guard & 429 Demo", icon: Lock },
+          { id: "security", label: "Security Events", icon: ShieldAlert },
+          { id: "settings", label: "System Settings", icon: Lock },
+          { id: "performance", label: "App Performance", icon: Activity },
+          { id: "demo", label: "R4 Security Guard & 429 Demo", icon: ShieldCheck },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -455,13 +568,70 @@ export default function AdminConsolePage() {
         </div>
       )}
 
-      {/* TAB 2: ROLE MANAGEMENT */}
+      {/* TAB 2: ROLE MANAGEMENT & ACCOUNT CREATION */}
       {activeTab === "users" && (
-        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-4 shadow-2xs">
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-5 shadow-2xs">
+          <form onSubmit={handleCreateUser} className="p-4 rounded-2xl bg-[#F7FAF9] border border-[#DFEBE8] space-y-3">
+            <div className="text-xs font-bold text-[#082827]">Create User Account (Doctor / Lab Technician / Patient / Admin)</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <input
+                type="text"
+                value={createFullName}
+                onChange={(e) => setCreateFullName(e.target.value)}
+                placeholder="Full Name"
+                className="h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs"
+                required
+              />
+              <input
+                type="email"
+                value={createEmail}
+                onChange={(e) => setCreateEmail(e.target.value)}
+                placeholder="Email"
+                className="h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs"
+                required
+              />
+              <input
+                type="password"
+                value={createPassword}
+                onChange={(e) => setCreatePassword(e.target.value)}
+                placeholder="Initial Password (8+ chars)"
+                className="h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs"
+                minLength={8}
+                required
+              />
+              <select
+                value={createRole}
+                onChange={(e) => setCreateRole(e.target.value as UserRole)}
+                className="h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs font-mono"
+              >
+                <option value="CLINICIAN">doctor (CLINICIAN)</option>
+                <option value="LAB_TECH">lab_technician (LAB_TECH)</option>
+                <option value="PATIENT">patient (PATIENT)</option>
+                <option value="ADMIN">admin (ADMIN)</option>
+              </select>
+              <button
+                type="submit"
+                disabled={creatingUser}
+                className="h-9 px-4 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {creatingUser ? "Creating..." : "Create Account"}
+              </button>
+            </div>
+            {createRole === "PATIENT" && (
+              <input
+                type="text"
+                value={createPatientId}
+                onChange={(e) => setCreatePatientId(e.target.value)}
+                placeholder="Linked Patient ID (optional, e.g. PT-101)"
+                className="h-9 w-full sm:w-64 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs font-mono"
+              />
+            )}
+          </form>
+
           <div className="p-3.5 rounded-2xl bg-[#F7FAF9] border border-[#DFEBE8] text-xs text-[#5A7470] flex items-center gap-2">
             <Lock size={14} className="text-[#006766]" />
             <span>
-              Self-role modification is blocked on the backend (`403 Forbidden`). All role transitions are persisted in DB and recorded in the append-only audit trail.
+              Self-role modification and self-deactivation are blocked on the backend (`403 Forbidden`). All role and status transitions are recorded in the append-only audit trail.
             </span>
           </div>
           <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
@@ -549,6 +719,18 @@ export default function AdminConsolePage() {
                                 </button>
                               </div>
                             )}
+                            <button
+                              type="button"
+                              disabled={updatingUserId === u.id}
+                              onClick={() => void handleToggleUserStatus(u.id, !u.isActive)}
+                              className={`h-8 px-2.5 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                                u.isActive
+                                  ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                  : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                              }`}
+                            >
+                              {u.isActive ? "Deactivate" : "Activate"}
+                            </button>
                           </div>
                         )}
                       </td>
@@ -635,7 +817,133 @@ export default function AdminConsolePage() {
         </div>
       )}
 
-      {/* TAB 4: LIVE R4 SECURITY DEMO */}
+      {/* TAB 4: SECURITY EVENTS */}
+      {activeTab === "security" && (
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-4 shadow-2xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            {[
+              { label: "Total Events", value: securityEvents?.summary.totalEvents ?? 0 },
+              { label: "Access Denied (403)", value: securityEvents?.summary.deniedAccess ?? 0 },
+              { label: "Failed Logins", value: securityEvents?.summary.failedLogins ?? 0 },
+              { label: "Escalation Attempts", value: securityEvents?.summary.escalationAttempts ?? 0 },
+              { label: "Rate Limit (429)", value: securityEvents?.summary.rateLimitHits ?? 0 },
+            ].map((card) => (
+              <div key={card.label} className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9]">
+                <div className="text-[10px] font-mono uppercase text-[#5A7470]">{card.label}</div>
+                <div className="text-xl font-bold text-[#082827] mt-1">{card.value}</div>
+              </div>
+            ))}
+          </div>
+          <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
+                <tr>
+                  <th className="py-2 px-3">Timestamp</th>
+                  <th className="py-2 px-3">Action</th>
+                  <th className="py-2 px-3">Actor</th>
+                  <th className="py-2 px-3">Outcome</th>
+                  <th className="py-2 px-3">Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DFEBE8]">
+                {(securityEvents?.items || []).slice(0, 20).map((ev) => (
+                  <tr key={ev.id}>
+                    <td className="py-2 px-3 font-mono text-[11px] text-[#5A7470]">{ev.createdAt.slice(0, 19)}Z</td>
+                    <td className="py-2 px-3 font-mono font-semibold text-[#082827]">{ev.action}</td>
+                    <td className="py-2 px-3 font-mono">{ev.actorUserId ? `#${ev.actorUserId}` : "anon"} · {ev.actorRole}</td>
+                    <td className="py-2 px-3 font-mono">{ev.outcome} ({ev.httpStatus})</td>
+                    <td className="py-2 px-3 font-mono text-[#5A7470]">{ev.detailCode || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: SYSTEM SETTINGS */}
+      {activeTab === "settings" && (
+        <form onSubmit={handleSaveSettings} className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-[#082827]">System Configuration Settings</h2>
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="px-4 py-2 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {savingSettings ? "Saving..." : "Save Settings"}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {systemSettings.map((s) => (
+              <div key={s.key} className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] space-y-1.5">
+                <label className="block text-xs font-mono font-bold text-[#082827]">{s.key}</label>
+                {s.description && <p className="text-[11px] text-[#5A7470]">{s.description}</p>}
+                <input
+                  type="text"
+                  value={settingDrafts[s.key] ?? s.value}
+                  onChange={(e) => setSettingDrafts((prev) => ({ ...prev, [s.key]: e.target.value }))}
+                  className="w-full h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs font-mono"
+                />
+              </div>
+            ))}
+          </div>
+        </form>
+      )}
+
+      {/* TAB 6: APPLICATION PERFORMANCE */}
+      {activeTab === "performance" && (
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-4 shadow-2xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9]">
+              <div className="text-[10px] font-mono uppercase text-[#5A7470]">Total Requests</div>
+              <div className="text-xl font-bold text-[#082827] mt-1">{perfMetrics?.totalRequests ?? 0}</div>
+            </div>
+            <div className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9]">
+              <div className="text-[10px] font-mono uppercase text-[#5A7470]">Avg Latency</div>
+              <div className="text-xl font-bold text-[#006766] mt-1">{perfMetrics?.avgLatencyMs ?? 0} ms</div>
+            </div>
+            <div className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9]">
+              <div className="text-[10px] font-mono uppercase text-[#5A7470]">P95 Latency</div>
+              <div className="text-xl font-bold text-[#082827] mt-1">{perfMetrics?.p95LatencyMs ?? 0} ms</div>
+            </div>
+            <div className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9]">
+              <div className="text-[10px] font-mono uppercase text-[#5A7470]">DB Ping</div>
+              <div className="text-xl font-bold text-emerald-700 mt-1">{perfMetrics?.dbPingMs ?? 0} ms</div>
+            </div>
+            <div className="p-3.5 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9]">
+              <div className="text-[10px] font-mono uppercase text-[#5A7470]">5xx Errors</div>
+              <div className="text-xl font-bold text-red-700 mt-1">{perfMetrics?.status5xx ?? 0}</div>
+            </div>
+          </div>
+          <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
+                <tr>
+                  <th className="py-2 px-3">Route</th>
+                  <th className="py-2 px-3">Count</th>
+                  <th className="py-2 px-3">Avg (ms)</th>
+                  <th className="py-2 px-3">Max (ms)</th>
+                  <th className="py-2 px-3">5xx</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#DFEBE8]">
+                {(perfMetrics?.topRoutes || []).map((r) => (
+                  <tr key={r.route}>
+                    <td className="py-2 px-3 font-mono text-[#082827]">{r.route}</td>
+                    <td className="py-2 px-3 font-mono">{r.count}</td>
+                    <td className="py-2 px-3 font-mono">{r.avgMs}</td>
+                    <td className="py-2 px-3 font-mono">{r.maxMs}</td>
+                    <td className="py-2 px-3 font-mono">{r.errors}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: LIVE R4 SECURITY DEMO */}
       {activeTab === "demo" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-4 shadow-2xs">

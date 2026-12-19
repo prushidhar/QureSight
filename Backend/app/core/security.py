@@ -22,12 +22,20 @@ VALID_ROLES = frozenset({ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, ROLE_ADMIN
 LEGACY_CLINICIAN_ALIASES = frozenset({"USER", "DOCTOR", "CLINICIAN"})
 LEGACY_LAB_ALIASES = frozenset({"LAB_TECH", "LAB_TECHNICIAN", "TECHNICIAN", "LAB"})
 LEGACY_PATIENT_ALIASES = frozenset({"PATIENT"})
+LEGACY_ADMIN_ALIASES = frozenset({"ADMIN", "ADMINISTRATOR"})
+
+ROLE_EXTERNAL_NAMES: dict[str, str] = {
+    ROLE_CLINICIAN: "doctor",
+    ROLE_LAB_TECH: "lab_technician",
+    ROLE_PATIENT: "patient",
+    ROLE_ADMIN: "admin",
+}
 
 
 def normalize_role(raw_role: str | None) -> str:
-    """Normalizes persisted/legacy roles onto the canonical least-privilege set."""
+    """Normalizes persisted/legacy/alias roles onto the canonical 4-role set."""
     cleaned = (raw_role or "").strip().upper()
-    if cleaned == ROLE_ADMIN:
+    if cleaned in LEGACY_ADMIN_ALIASES:
         return ROLE_ADMIN
     if cleaned in LEGACY_LAB_ALIASES:
         return ROLE_LAB_TECH
@@ -36,6 +44,12 @@ def normalize_role(raw_role: str | None) -> str:
     if cleaned in LEGACY_CLINICIAN_ALIASES:
         return ROLE_CLINICIAN
     return ROLE_PATIENT
+
+
+def role_external_name(raw_role: str | None) -> str:
+    """Returns lowercase external role identifier ('doctor', 'lab_technician', 'patient', 'admin')."""
+    canonical = normalize_role(raw_role)
+    return ROLE_EXTERNAL_NAMES.get(canonical, "patient")
 
 
 # =========================================================

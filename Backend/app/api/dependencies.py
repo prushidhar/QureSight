@@ -1,3 +1,4 @@
+import os
 from typing import Callable
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -92,7 +93,8 @@ async def get_current_user(
         user = await AuthService.get_user_by_id(db, user_id)
     except Exception:
         # Optional direct Firebase ID token verification when configured
-        if (settings.FIREBASE_PROJECT_ID or "").strip():
+        fb_project = (settings.FIREBASE_PROJECT_ID or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID") or "").strip()
+        if fb_project:
             try:
                 id_info = await AuthService.verify_firebase_id_token(token)
                 email = (id_info.get("email") or "").lower().strip()
@@ -185,6 +187,7 @@ require_lab_tech = require_roles(ROLE_LAB_TECH, resource_type="lab_ingestion")
 require_patient = require_roles(ROLE_PATIENT, resource_type="patient_portal")
 require_clinical_staff = require_roles(ROLE_CLINICIAN, ROLE_LAB_TECH, resource_type="clinical_patient_data")
 require_screening_reader = require_roles(ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, resource_type="screening_read")
+require_clinician_or_admin = require_roles(ROLE_CLINICIAN, ROLE_ADMIN, resource_type="lab_request_assignment")
 require_admin = require_roles(ROLE_ADMIN, resource_type="admin_governance")
 
 

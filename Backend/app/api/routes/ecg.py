@@ -6,21 +6,31 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import require_clinical_staff, require_clinician
+from app.api.dependencies import (
+    get_assigned_patient_ids,
+    require_clinical_staff,
+    require_clinician,
+    require_patient,
+)
 from app.core.database import get_db
+from app.core.request_context import get_request_id
+from app.core.security import ROLE_CLINICIAN, normalize_role
 from app.models.ecg_analysis import EcgAnalysisRecord
 from app.models.user import User
-from app.services.audit_service import record_audit_event
+from app.services.audit_service import AuditService, record_audit_event
+
+SAFE_PATIENT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 router = APIRouter(
     prefix="/ecg",
     tags=["PhysioNet ECG Signal Studio"],
@@ -42,7 +52,20 @@ class EcgAnalyzeRequest(BaseModel):
     )
     sampling_rate_hz: float = Field(default=360.0, ge=100.0, le=1000.0)
     lead_name: str = Field(default="MLII", max_length=32)
+    patient_id: Optional[str] = Field(default=None, max_length=64)
     save_record: bool = Field(default=False)
+
+    @field_validator("patient_id")
+    @classmethod
+    def validate_optional_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            return None
+        if not SAFE_PATIENT_ID_RE.match(cleaned):
+            raise ValueError("patient_id must contain only letters, numbers, '.', '-' or '_' (max 64 chars).")
+        return cleaned
 
     @field_validator("signal_mv")
     @classmethod
@@ -71,6 +94,7 @@ class EcgAnalysisSummaryOut(BaseModel):
     id: str
     userId: int = Field(..., serialization_alias="userId", validation_alias="user_id")
     organizationId: Optional[str] = Field(None, serialization_alias="organizationId", validation_alias="organization_id")
+    patientId: Optional[str] = Field(None, serialization_alias="patientId", validation_alias="patient_id")
     recordId: str = Field(..., serialization_alias="recordId", validation_alias="record_id")
     sourceType: str = Field(..., serialization_alias="sourceType", validation_alias="source_type")
     leadName: str = Field(..., serialization_alias="leadName", validation_alias="lead_name")
@@ -85,6 +109,8 @@ class EcgAnalysisSummaryOut(BaseModel):
     abnormalBeats: int = Field(..., serialization_alias="abnormalBeats", validation_alias="abnormal_beats")
     heartRateBpm: float = Field(..., serialization_alias="heartRateBpm", validation_alias="heart_rate_bpm")
     modelVersion: str = Field(..., serialization_alias="modelVersion", validation_alias="model_version")
+    doctorApproved: bool = Field(default=False, serialization_alias="doctorApproved", validation_alias="doctor_approved")
+    approvedAt: Optional[datetime] = Field(None, serialization_alias="approvedAt", validation_alias="approved_at")
     createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
@@ -95,6 +121,8 @@ async def _get_owned_ecg_analysis(
     analysis_id: str,
     current_user: User,
     request: Request,
+    *,
+    allow_assigned_clinician: bool = True,
 ) -> EcgAnalysisRecord:
     rec = (
         await db.execute(select(EcgAnalysisRecord).where(EcgAnalysisRecord.id == analysis_id))
@@ -103,12 +131,12 @@ async def _get_owned_ecg_analysis(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ECG analysis record not found.")
 
     is_owner = rec.user_id == current_user.id
-    is_org_admin = (
-        False
-        and (getattr(current_user, "organization_id", None) or "org-default")
-        == (getattr(rec, "organization_id", None) or "org-default")
-    )
-    if not (is_owner or is_org_admin):
+    is_assigned = False
+    if allow_assigned_clinician and rec.patient_id and normalize_role(current_user.role) == ROLE_CLINICIAN:
+        assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+        is_assigned = rec.patient_id in assigned_ids
+
+    if not (is_owner or is_assigned):
         await record_audit_event(
             db,
             event_type="authz.denied",
@@ -333,10 +361,12 @@ async def analyze_ecg_signal(
     saved_id = None
     if payload.save_record:
         saved_id = f"ECG-{uuid.uuid4().hex[:8].upper()}"
+        is_doctor = normalize_role(current_user.role) == ROLE_CLINICIAN
         rec_row = EcgAnalysisRecord(
             id=saved_id,
             user_id=current_user.id,
             organization_id=getattr(current_user, "organization_id", None) or "org-default",
+            patient_id=payload.patient_id,
             record_id=record_id,
             source_type=source_type,
             lead_name=lead_name,
@@ -351,6 +381,9 @@ async def analyze_ecg_signal(
             abnormal_beats=int(analysis["beat_counts"]["abnormal_beats"]),
             heart_rate_bpm=float(analysis["beat_counts"]["heart_rate_bpm"]),
             model_version=analysis["model_version"],
+            doctor_approved=is_doctor,
+            approved_by_user_id=current_user.id if is_doctor else None,
+            approved_at=datetime.now(timezone.utc) if is_doctor else None,
             summary_json={
                 "beat_counts": analysis["beat_counts"],
                 "classifier_metrics": analysis.get("classifier_metrics"),
@@ -381,10 +414,19 @@ async def list_user_ecg_uploads(
     current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
-    """Lists saved ECG signal analyses strictly scoped to the authenticated user."""
+    """Lists saved ECG signal analyses strictly scoped to owner or assigned patients."""
+    assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+    if assigned_ids:
+        ownership_clause = or_(
+            EcgAnalysisRecord.user_id == current_user.id,
+            EcgAnalysisRecord.patient_id.in_(assigned_ids),
+        )
+    else:
+        ownership_clause = EcgAnalysisRecord.user_id == current_user.id
+
     res = await db.execute(
         select(EcgAnalysisRecord)
-        .where(EcgAnalysisRecord.user_id == current_user.id)
+        .where(ownership_clause)
         .order_by(EcgAnalysisRecord.created_at.desc())
         .limit(100)
     )
@@ -454,7 +496,7 @@ async def delete_user_ecg_upload(
     current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
-    rec = await _get_owned_ecg_analysis(db, analysis_id, current_user, request)
+    rec = await _get_owned_ecg_analysis(db, analysis_id, current_user, request, allow_assigned_clinician=False)
     await db.delete(rec)
     await db.commit()
     await record_audit_event(
@@ -468,3 +510,124 @@ async def delete_user_ecg_upload(
         request=request,
     )
     return None
+
+
+@router.post("/uploads/{analysis_id}/approve", response_model=EcgAnalysisSummaryOut)
+async def approve_ecg_upload(
+    analysis_id: str,
+    request: Request,
+    current_user: User = Depends(require_clinician),
+    db: AsyncSession = Depends(get_db),
+):
+    """Doctor approval for releasing an ECG report to the linked patient."""
+    rec = await _get_owned_ecg_analysis(db, analysis_id, current_user, request)
+    rec.doctor_approved = True
+    rec.approved_by_user_id = current_user.id
+    rec.approved_at = datetime.now(timezone.utc)
+    db.add(rec)
+    await db.commit()
+    await db.refresh(rec)
+    await AuditService.record_standalone(
+        action="ECG_APPROVE",
+        resource_type="ecg_analysis",
+        resource_id=analysis_id,
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+    )
+    return rec
+
+
+@router.get("/my-reports", response_model=List[EcgAnalysisSummaryOut])
+async def list_patient_ecg_reports(
+    request: Request,
+    current_user: User = Depends(require_patient),
+    db: AsyncSession = Depends(get_db),
+):
+    """Patients may view only their own doctor-approved ECG reports."""
+    linked_patient_id = (current_user.patient_id or "").strip()
+    if not linked_patient_id:
+        return []
+    res = await db.execute(
+        select(EcgAnalysisRecord)
+        .where(
+            EcgAnalysisRecord.patient_id == linked_patient_id,
+            EcgAnalysisRecord.doctor_approved.is_(True),
+        )
+        .order_by(EcgAnalysisRecord.created_at.desc())
+        .limit(100)
+    )
+    rows = list(res.scalars().all())
+    await AuditService.record_standalone(
+        action="ECG_PATIENT_LIST",
+        resource_type="ecg_analysis",
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+        detail_code=f"count_{len(rows)}",
+    )
+    return rows
+
+
+@router.get("/my-reports/{analysis_id}", response_model=EcgAnalysisSummaryOut)
+async def get_patient_ecg_report(
+    analysis_id: str,
+    request: Request,
+    current_user: User = Depends(require_patient),
+    db: AsyncSession = Depends(get_db),
+):
+    rec = (
+        await db.execute(select(EcgAnalysisRecord).where(EcgAnalysisRecord.id == analysis_id))
+    ).scalar_one_or_none()
+    if rec is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ECG report not found.")
+    linked_patient_id = (current_user.patient_id or "").strip()
+    if not (linked_patient_id and rec.patient_id == linked_patient_id and rec.doctor_approved):
+        await AuditService.record_standalone(
+            action="ECG_PATIENT_READ",
+            resource_type="ecg_analysis",
+            resource_id=analysis_id,
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=current_user.id,
+            actor_role=normalize_role(current_user.role),
+            request_id=get_request_id(),
+            detail_code="not_owner_or_not_approved",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: ECG report is not linked to your account or is pending doctor approval.",
+        )
+    await AuditService.record_standalone(
+        action="ECG_PATIENT_READ",
+        resource_type="ecg_analysis",
+        resource_id=analysis_id,
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+    )
+    return rec
+
+
+@router.get("/my-reports/{analysis_id}/export")
+async def export_patient_ecg_report(
+    analysis_id: str,
+    request: Request,
+    current_user: User = Depends(require_patient),
+    db: AsyncSession = Depends(get_db),
+):
+    rec = await get_patient_ecg_report(analysis_id, request, current_user, db)
+    out = EcgAnalysisSummaryOut.model_validate(rec).model_dump(by_alias=True, mode="json")
+    out["summary"] = rec.summary_json
+    out["research_disclaimer"] = "Clinician-approved QureSight ECG report."
+    return Response(
+        content=json.dumps(out),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{analysis_id}_ecg_report.json"'},
+    )

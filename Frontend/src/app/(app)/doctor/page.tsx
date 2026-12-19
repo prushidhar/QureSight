@@ -16,6 +16,13 @@ import {
 import { apiClient } from "@/lib/api";
 import { AuthService, type UserProfile } from "@/services/auth.service";
 import { DatasetService, type DatasetItem } from "@/services/dataset.service";
+import {
+  LabService,
+  type AssignedPatientSummaryItem,
+  type LabRequestItem,
+  type PatientMedicalHistoryResponse,
+} from "@/services/lab.service";
+import { showToast } from "@/components/common/ToastNotification";
 import { getDashboardPathForRole, normalizeUserRole, ROLE_METADATA } from "@/lib/roleRouting";
 
 interface ScreeningRecord {
@@ -27,6 +34,8 @@ interface ScreeningRecord {
   riskScore?: number | null;
   quantumPrediction?: string;
   classicalPrediction?: string;
+  clinicalNote?: string | null;
+  doctorApproved?: boolean;
   createdAt?: string;
 }
 
@@ -46,6 +55,9 @@ export default function DoctorDashboardPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [screenings, setScreenings] = useState<ScreeningRecord[]>([]);
   const [datasets, setDatasets] = useState<DatasetItem[]>([]);
+  const [assignedPatients, setAssignedPatients] = useState<AssignedPatientSummaryItem[]>([]);
+  const [labReports, setLabReports] = useState<LabRequestItem[]>([]);
+  const [selectedHistory, setSelectedHistory] = useState<PatientMedicalHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [guardCheck, setGuardCheck] = useState<{ status: number; detail: string } | null>(null);
 
@@ -59,9 +71,11 @@ export default function DoctorDashboardPage() {
         return;
       }
       setAuthorized(true);
-      const [scRes, dsRes] = await Promise.allSettled([
+      const [scRes, dsRes, patRes, labRes] = await Promise.allSettled([
         apiClient.get<ScreeningRecord[]>("/screenings", { params: { limit: 25, offset: 0 } }),
         DatasetService.listDatasets(25, 0),
+        LabService.listAssignedPatients(),
+        LabService.listRequests(),
       ]);
       if (scRes.status === "fulfilled") {
         setScreenings(Array.isArray(scRes.value.data) ? scRes.value.data : []);
@@ -69,12 +83,47 @@ export default function DoctorDashboardPage() {
       if (dsRes.status === "fulfilled") {
         setDatasets(dsRes.value);
       }
+      if (patRes.status === "fulfilled") {
+        setAssignedPatients(patRes.value);
+      }
+      if (labRes.status === "fulfilled") {
+        setLabReports(labRes.value);
+      }
     } catch {
       setAuthorized(false);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleApproveScreening = async (screeningId: string) => {
+    try {
+      await LabService.approveScreening(screeningId, true);
+      showToast({ title: "Approved", message: "Prediction released to patient portal.", type: "success" });
+      await loadDoctorData();
+    } catch {
+      showToast({ title: "Approval Failed", message: "Could not approve screening.", type: "warning" });
+    }
+  };
+
+  const handleReviewLab = async (requestId: string) => {
+    try {
+      await LabService.reviewLabReport(requestId, true, "Reviewed and approved by clinician.");
+      showToast({ title: "Lab Report Approved", message: "Lab report marked reviewed & released.", type: "success" });
+      await loadDoctorData();
+    } catch {
+      showToast({ title: "Review Failed", message: "Could not review lab report.", type: "warning" });
+    }
+  };
+
+  const handleOpenHistory = async (patientId: string) => {
+    try {
+      const history = await LabService.getPatientHistory(patientId);
+      setSelectedHistory(history);
+    } catch {
+      showToast({ title: "Access Denied", message: "Could not load patient medical history.", type: "warning" });
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -223,13 +272,14 @@ export default function DoctorDashboardPage() {
                 <th className="py-2.5 px-3">Module</th>
                 <th className="py-2.5 px-3">Classical / Quantum</th>
                 <th className="py-2.5 px-3">Risk</th>
+                <th className="py-2.5 px-3">Patient Release</th>
                 <th className="py-2.5 px-3">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DFEBE8]">
               {screenings.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-[#5A7470]">
+                  <td colSpan={6} className="py-8 text-center text-[#5A7470]">
                     No screenings yet for your clinician account or assigned patients.
                   </td>
                 </tr>
@@ -257,6 +307,21 @@ export default function DoctorDashboardPage() {
                         {s.riskLevel || "—"}
                       </span>
                     </td>
+                    <td className="py-2.5 px-3">
+                      {s.doctorApproved !== false ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Approved
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleApproveScreening(s.id)}
+                          className="px-2.5 py-1 rounded-lg bg-[#006766] text-white text-[10px] font-semibold cursor-pointer hover:bg-[#084E4D]"
+                        >
+                          Approve
+                        </button>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 font-mono text-[11px] text-[#5A7470]">
                       {s.createdAt ? new Date(s.createdAt).toLocaleDateString() : "—"}
                     </td>
@@ -265,6 +330,92 @@ export default function DoctorDashboardPage() {
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Assigned Patients & Submitted Lab Reports */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-3 shadow-2xs">
+          <h3 className="text-xs font-bold uppercase font-mono text-[#5A7470]">
+            Assigned Patients &amp; Medical History ({assignedPatients.length})
+          </h3>
+          <div className="divide-y divide-[#DFEBE8] text-xs">
+            {assignedPatients.length === 0 ? (
+              <p className="py-6 text-center text-[#5A7470]">No patients assigned or recorded yet.</p>
+            ) : (
+              assignedPatients.map((p) => (
+                <div key={p.patientId} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#082827]">
+                      {p.patientName || p.patientId} <span className="font-mono text-[10px] text-[#5A7470]">({p.patientId})</span>
+                    </div>
+                    <div className="text-[11px] text-[#5A7470]">
+                      Screenings: {p.screeningsCount} · Labs: {p.labReportsCount} · ECG: {p.ecgReportsCount}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenHistory(p.patientId)}
+                    className="px-3 py-1.5 rounded-lg border border-[#DFEBE8] hover:bg-[#E6F7F4] text-[11px] font-semibold text-[#006766] cursor-pointer"
+                  >
+                    Review History
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          {selectedHistory && (
+            <div className="mt-3 p-3.5 rounded-2xl bg-[#F7FAF9] border border-[#DFEBE8] space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#082827]">History: {selectedHistory.patientId}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedHistory(null)}
+                  className="text-[11px] text-[#5A7470] hover:underline cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="text-[#5A7470]">
+                {selectedHistory.screenings.length} screenings · {selectedHistory.labReports.length} lab reports · {selectedHistory.ecgReports.length} ECG reports
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-3 shadow-2xs">
+          <h3 className="text-xs font-bold uppercase font-mono text-[#5A7470]">
+            Laboratory Reports Queue ({labReports.length})
+          </h3>
+          <div className="divide-y divide-[#DFEBE8] text-xs">
+            {labReports.length === 0 ? (
+              <p className="py-6 text-center text-[#5A7470]">No laboratory reports submitted yet.</p>
+            ) : (
+              labReports.map((lr) => (
+                <div key={lr.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#082827]">{lr.testType} ({lr.patientId})</div>
+                    <div className="text-[11px] font-mono text-[#5A7470]">
+                      Status: {lr.status} · Validation: {lr.validationStatus}
+                    </div>
+                  </div>
+                  {lr.doctorApproved ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Approved
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleReviewLab(lr.id)}
+                      className="px-3 py-1.5 rounded-lg bg-[#006766] text-white text-[10px] font-semibold cursor-pointer hover:bg-[#084E4D]"
+                    >
+                      Review &amp; Approve
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
 

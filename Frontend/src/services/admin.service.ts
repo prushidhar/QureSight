@@ -7,6 +7,7 @@ export interface AdminUserSummary {
   email: string;
   fullName: string | null;
   role: UserRole | string;
+  roleName?: string;
   patientId?: string | null;
   authProvider: string;
   isActive: boolean;
@@ -60,9 +61,71 @@ export interface AuditLogFilters {
   actor_user_id?: number;
 }
 
+export interface SecurityEventsResponse {
+  items: AuditLogItem[];
+  total: number;
+  summary: {
+    totalEvents: number;
+    deniedAccess: number;
+    failedLogins: number;
+    escalationAttempts: number;
+    rateLimitHits: number;
+    roleChanges: number;
+  };
+}
+
+export interface SystemSettingItem {
+  key: string;
+  value: string;
+  description?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface PerformanceMetricsSnapshot {
+  startedAt: string;
+  uptimeSeconds: number;
+  totalRequests: number;
+  status2xx3xx: number;
+  status4xx: number;
+  status5xx: number;
+  windowSamples: number;
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  maxLatencyMs: number;
+  dbPingMs: number;
+  topRoutes: Array<{ route: string; count: number; avgMs: number; maxMs: number; errors: number }>;
+  warmupSummary?: Record<string, unknown> | null;
+}
+
 export class AdminService {
   static async listUsers(params: { limit?: number; offset?: number; role?: string } = {}): Promise<AdminUserListResponse> {
     const res = await apiClient.get<AdminUserListResponse>("/admin/users", { params });
+    return res.data;
+  }
+
+  static async createUser(payload: {
+    email: string;
+    fullName: string;
+    password: string;
+    role: UserRole | "doctor" | "lab_technician" | "patient" | "admin";
+    patientId?: string;
+    isActive?: boolean;
+  }): Promise<AdminUserSummary> {
+    const res = await apiClient.post<AdminUserSummary>("/admin/users", {
+      email: payload.email,
+      full_name: payload.fullName,
+      password: payload.password,
+      role: payload.role,
+      patient_id: payload.patientId || undefined,
+      is_active: payload.isActive ?? true,
+    });
+    return res.data;
+  }
+
+  static async updateUserStatus(userId: number, isActive: boolean): Promise<AdminUserSummary> {
+    const res = await apiClient.patch<AdminUserSummary>(`/admin/users/${userId}/status`, {
+      is_active: isActive,
+    });
     return res.data;
   }
 
@@ -111,6 +174,26 @@ export class AdminService {
     const res = await apiClient.get<AuditLogListResponse>("/admin/audit-logs", {
       params: cleanParams,
     });
+    return res.data;
+  }
+
+  static async getSecurityEvents(limit = 50): Promise<SecurityEventsResponse> {
+    const res = await apiClient.get<SecurityEventsResponse>("/admin/security-events", { params: { limit } });
+    return res.data;
+  }
+
+  static async getSystemSettings(): Promise<SystemSettingItem[]> {
+    const res = await apiClient.get<SystemSettingItem[]>("/admin/settings");
+    return res.data;
+  }
+
+  static async updateSystemSettings(settings: Record<string, string | number | boolean>): Promise<SystemSettingItem[]> {
+    const res = await apiClient.patch<SystemSettingItem[]>("/admin/settings", { settings });
+    return res.data;
+  }
+
+  static async getPerformanceMetrics(): Promise<PerformanceMetricsSnapshot> {
+    const res = await apiClient.get<PerformanceMetricsSnapshot>("/admin/performance");
     return res.data;
   }
 

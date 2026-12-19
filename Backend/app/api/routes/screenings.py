@@ -1,7 +1,7 @@
 import csv
 import io
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
@@ -19,11 +19,12 @@ from app.api.dependencies import (
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.request_context import get_request_id
-from app.core.security import ROLE_LAB_TECH, ROLE_PATIENT, normalize_role
+from app.core.security import ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, normalize_role
 from app.models.screening import Screening
 from app.models.user import User
 from app.schemas.screening import (
     SAFE_RECORD_ID_RE,
+    ScreeningApproveRequest,
     ScreeningCreate,
     ScreeningResponse,
     ScreeningUpdate,
@@ -176,7 +177,10 @@ async def get_user_screenings(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Filter 'date_from' cannot be later than 'date_to'.",
             )
-        conditions = [Screening.patient_id == linked_patient_id]
+        conditions = [
+            Screening.patient_id == linked_patient_id,
+            Screening.doctor_approved.is_(True),
+        ]
         if disease_type:
             conditions.append(Screening.disease_type.ilike(f"%{disease_type.strip()}%"))
         if risk_level:
@@ -308,9 +312,14 @@ async def get_screening_by_id(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening record not found.")
 
     actor_role = normalize_role(current_user.role)
+    denial_code = "ownership_denied"
     if actor_role == ROLE_PATIENT:
         linked_patient_id = (current_user.patient_id or "").strip()
-        is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id)
+        if linked_patient_id and record.patient_id == linked_patient_id and not record.doctor_approved:
+            is_authorized = False
+            denial_code = "not_doctor_approved"
+        else:
+            is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id and record.doctor_approved)
     else:
         assigned_ids = await get_assigned_patient_ids(db, current_user.id)
         is_authorized = record.user_id == current_user.id or record.patient_id in assigned_ids
@@ -325,11 +334,15 @@ async def get_screening_by_id(
             actor_user_id=current_user.id,
             actor_role=normalize_role(current_user.role),
             request_id=get_request_id(),
-            detail_code="ownership_denied",
+            detail_code=denial_code,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: you are not authorized to view this patient screening record.",
+            detail=(
+                "Access denied: prediction result is pending doctor review and approval."
+                if denial_code == "not_doctor_approved"
+                else "Access denied: you are not authorized to view this patient screening record."
+            ),
         )
 
     await AuditService.record_standalone(
@@ -384,9 +397,14 @@ async def export_single_screening(
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening record not found.")
 
+    denial_code = "ownership_denied"
     if actor_role == ROLE_PATIENT:
         linked_patient_id = (current_user.patient_id or "").strip()
-        is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id)
+        if linked_patient_id and record.patient_id == linked_patient_id and not record.doctor_approved:
+            is_authorized = False
+            denial_code = "not_doctor_approved"
+        else:
+            is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id and record.doctor_approved)
     else:
         assigned_ids = await get_assigned_patient_ids(db, current_user.id)
         is_authorized = record.user_id == current_user.id or record.patient_id in assigned_ids
@@ -401,11 +419,15 @@ async def export_single_screening(
             actor_user_id=current_user.id,
             actor_role=normalize_role(current_user.role),
             request_id=get_request_id(),
-            detail_code="ownership_denied",
+            detail_code=denial_code,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: you are not authorized to export this patient screening record.",
+            detail=(
+                "Access denied: prediction result is pending doctor review and approval."
+                if denial_code == "not_doctor_approved"
+                else "Access denied: you are not authorized to export this patient screening record."
+            ),
         )
 
     await AuditService.record_standalone(
@@ -460,9 +482,14 @@ async def get_screening_report_payload(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening record not found.")
 
     actor_role = normalize_role(current_user.role)
+    denial_code = "ownership_denied"
     if actor_role == ROLE_PATIENT:
         linked_patient_id = (current_user.patient_id or "").strip()
-        is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id)
+        if linked_patient_id and record.patient_id == linked_patient_id and not record.doctor_approved:
+            is_authorized = False
+            denial_code = "not_doctor_approved"
+        else:
+            is_authorized = bool(linked_patient_id and record.patient_id == linked_patient_id and record.doctor_approved)
     else:
         assigned_ids = await get_assigned_patient_ids(db, current_user.id)
         is_authorized = record.user_id == current_user.id or record.patient_id in assigned_ids
@@ -477,11 +504,15 @@ async def get_screening_report_payload(
             actor_user_id=current_user.id,
             actor_role=actor_role,
             request_id=get_request_id(),
-            detail_code="ownership_denied",
+            detail_code=denial_code,
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied: you are not authorized to access this report.",
+            detail=(
+                "Access denied: prediction result is pending doctor review and approval."
+                if denial_code == "not_doctor_approved"
+                else "Access denied: you are not authorized to access this report."
+            ),
         )
 
     await AuditService.record_standalone(
@@ -563,6 +594,30 @@ async def create_screening(
             detail="A screening record with this identifier already exists.",
         )
 
+    if role == ROLE_LAB_TECH and payload.doctorApproved is True:
+        await AuditService.record_standalone(
+            action="ROLE_ESCALATION_ATTEMPT",
+            resource_type="screening",
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=current_user.id,
+            actor_role=role,
+            request_id=get_request_id(),
+            detail_code="lab_tech_cannot_approve_screening",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Lab Technicians cannot doctor-approve screening predictions.",
+        )
+
+    is_doctor_approved = (
+        False
+        if role == ROLE_LAB_TECH
+        else (True if payload.doctorApproved is None else bool(payload.doctorApproved))
+    )
+    approved_by = current_user.id if (role == ROLE_CLINICIAN and is_doctor_approved) else None
+    approved_at = datetime.now(timezone.utc) if (role == ROLE_CLINICIAN and is_doctor_approved) else None
+
     new_screening = Screening(
         id=record_id,
         user_id=current_user.id,
@@ -589,6 +644,9 @@ async def create_screening(
         hardware_receipt=payload.hardwareReceipt,
         ai_synthesis=payload.aiSynthesis,
         clinical_note=payload.clinicalNote,
+        doctor_approved=is_doctor_approved,
+        approved_by_user_id=approved_by,
+        approved_at=approved_at,
     )
     db.add(new_screening)
     AuditService.record_in_transaction(
@@ -652,6 +710,14 @@ async def update_screening(
 
     if payload.clinicalNote is not None:
         record.clinical_note = payload.clinicalNote.strip()
+    if payload.doctorApproved is not None:
+        record.doctor_approved = bool(payload.doctorApproved)
+        if record.doctor_approved:
+            record.approved_by_user_id = current_user.id
+            record.approved_at = datetime.now(timezone.utc)
+        else:
+            record.approved_by_user_id = None
+            record.approved_at = None
 
     db.add(record)
     AuditService.record_in_transaction(
@@ -664,6 +730,76 @@ async def update_screening(
         actor_user_id=current_user.id,
         actor_role=role,
         request_id=get_request_id(),
+    )
+    await db.commit()
+    await db.refresh(record)
+    return record
+
+
+@router.post("/{screening_id}/approve", response_model=ScreeningResponse)
+async def approve_screening(
+    screening_id: str,
+    payload: ScreeningApproveRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(require_clinician),
+    db: AsyncSession = Depends(get_db),
+):
+    """Doctor approval gate controlling when a prediction result is released to the patient."""
+    clean_id = _validate_screening_id_param(screening_id)
+    rl_headers = await enforce_user_rate_limit(
+        request,
+        current_user,
+        bucket_name="screenings_write",
+        limit=settings.RATE_LIMIT_PATIENT_RW_PER_MIN,
+    )
+    _apply_headers(response, rl_headers)
+    role = normalize_role(current_user.role)
+
+    record = (await db.execute(select(Screening).where(Screening.id == clean_id))).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Screening record not found.")
+
+    assigned_ids = await get_assigned_patient_ids(db, current_user.id)
+    if record.user_id != current_user.id and record.patient_id not in assigned_ids:
+        await AuditService.record_standalone(
+            action="SCREENING_APPROVE",
+            resource_type="screening",
+            resource_id=clean_id,
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=current_user.id,
+            actor_role=role,
+            request_id=get_request_id(),
+            detail_code="ownership_denied",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: you are not authorized to approve this patient screening record.",
+        )
+
+    record.doctor_approved = bool(payload.doctorApproved)
+    if record.doctor_approved:
+        record.approved_by_user_id = current_user.id
+        record.approved_at = datetime.now(timezone.utc)
+    else:
+        record.approved_by_user_id = None
+        record.approved_at = None
+    if payload.clinicalNote is not None:
+        record.clinical_note = payload.clinicalNote.strip()
+
+    db.add(record)
+    AuditService.record_in_transaction(
+        db,
+        action="SCREENING_APPROVE",
+        resource_type="screening",
+        resource_id=clean_id,
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=role,
+        request_id=get_request_id(),
+        detail_code=f"approved_{record.doctor_approved}",
     )
     await db.commit()
     await db.refresh(record)

@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -41,6 +41,11 @@ class Screening(Base):
     hardware_receipt: Mapped[dict | None] = mapped_column(GenericJSON, nullable=True)
     ai_synthesis: Mapped[dict | None] = mapped_column(GenericJSON, nullable=True)
     clinical_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doctor_approved: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, index=True)
+    approved_by_user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )

@@ -10,6 +10,7 @@ os.environ["NUMEXPR_NUM_THREADS"] = "1"
 os.environ["TORCH_NUM_THREADS"] = "1"
 
 import logging
+import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -20,6 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 from app.core.database import init_db
+from app.core.perf import perf_monitor
 from app.core.request_context import get_request_id, set_request_id
 from app.api.routes.auth import router as auth_router
 from app.api.routes.user import router as user_router
@@ -31,6 +33,7 @@ from app.api.routes.benchmarks import router as benchmarks_router
 from app.api.routes.research import router as research_router
 from app.api.routes.ecg import router as ecg_router
 from app.api.routes.admin import router as admin_router
+from app.api.routes.lab import router as lab_router, clinical_router
 from app.api.routes.security_demo import router as security_demo_router
 
 logger = logging.getLogger("quresight.app")
@@ -139,7 +142,10 @@ async def security_and_correlation_middleware(request: Request, call_next):
                 headers={"X-Request-ID": req_id},
             )
 
+    t0 = time.perf_counter()
     response = await call_next(request)
+    duration_ms = (time.perf_counter() - t0) * 1000.0
+    perf_monitor.record(request.method, request.url.path, response.status_code, duration_ms)
     if request.url.path.startswith("/inference"):
         gc.collect()
     response.headers.setdefault("X-Request-ID", req_id)
@@ -236,6 +242,8 @@ app.include_router(inference_router)
 app.include_router(benchmarks_router)
 app.include_router(research_router)
 app.include_router(ecg_router)
+app.include_router(lab_router)
+app.include_router(clinical_router)
 app.include_router(admin_router)
 app.include_router(security_demo_router)
 
