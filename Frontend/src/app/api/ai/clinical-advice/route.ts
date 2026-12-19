@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireClinicianSession(req);
+    if (!auth.ok) return auth.response;
+
     const body = await req.json();
     const {
       category = "Normal Sinus Rhythm",
@@ -308,12 +312,11 @@ STRICTLY FORBIDDEN:
       source: "gemini_realtime",
       advice: CLINICAL_PROTOCOLS[standardCategory] || CLINICAL_PROTOCOLS["Normal Sinus Rhythm"],
     });
-  } catch (err: any) {
-    console.error("Clinical advice endpoint exception:", err);
+  } catch {
     return NextResponse.json(
       {
         success: false,
-        error: err.message || "Failed to generate clinical advice",
+        error: "Failed to generate clinical advice.",
       },
       { status: 500 }
     );

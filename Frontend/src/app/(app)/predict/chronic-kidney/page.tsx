@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -23,7 +24,6 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
-import { authFetch } from "@/lib/api";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
 import VoiceStatusControls from "@/components/common/VoiceStatusControls";

@@ -1,70 +1,109 @@
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Union
-from pydantic import BaseModel, Field, model_validator
+import math
+import re
+from typing import Any, Dict, List, Literal, Optional, Union
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-_FORBIDDEN_OWNERSHIP_FIELDS = frozenset(
-    {"user_id", "userId", "owner_id", "ownerId", "organization_id", "organizationId", "role"}
-)
+SAFE_RECORD_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+SAFE_PATIENT_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def _check_finite_number(v: Any, field_name: str, low: float, high: float) -> Any:
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
+        raise ValueError(f"{field_name} must be a finite numeric value.")
+    val = float(v)
+    if val < low or val > high:
+        raise ValueError(f"{field_name} must be between {low} and {high}.")
+    return v
 
 
 class ScreeningCreate(BaseModel):
-    id: Optional[str] = None
-    patientId: Optional[str] = Field(None, alias="patient_id")
-    patientName: Optional[str] = Field(None, alias="patient_name")
-    patientAge: Optional[int] = Field(None, alias="patient_age")
-    patientGender: Optional[str] = Field(None, alias="patient_gender")
-    diseaseType: Optional[str] = Field("Breast Cytology (Fine Needle Aspirate)", alias="disease_type")
-    modelFamily: Optional[str] = Field(None, alias="model_family")
-    executionMode: Optional[str] = Field(None, alias="execution_mode")
-    quantumPrediction: str = Field(..., alias="quantum_prediction")
-    quantumConfidence: float = Field(..., alias="quantum_confidence")
-    classicalPrediction: str = Field(..., alias="classical_prediction")
-    classicalConfidence: float = Field(..., alias="classical_confidence")
-    riskLevel: str = Field(..., alias="risk_level")
-    riskScore: Optional[float] = Field(None, alias="risk_score")
-    morphometricIndex: Optional[float] = Field(None, alias="morphometric_index")
-    topDriver: Optional[str] = Field(None, alias="top_driver")
-    quantumExecutionTimeMs: Optional[Union[float, int]] = Field(None, alias="quantum_execution_time_ms")
-    classicalExecutionTimeMs: Optional[Union[float, int]] = Field(None, alias="classical_execution_time_ms")
+    id: Optional[str] = Field(default=None, max_length=64)
+    patientId: Optional[str] = Field(None, alias="patient_id", max_length=64)
+    patientName: Optional[str] = Field(None, alias="patient_name", max_length=120)
+    patientAge: Optional[int] = Field(None, alias="patient_age", ge=0, le=120)
+    patientGender: Optional[str] = Field(None, alias="patient_gender", max_length=32)
+    diseaseType: Optional[str] = Field("Breast Cytology (Fine Needle Aspirate)", alias="disease_type", max_length=120)
+    modelFamily: Optional[str] = Field(None, alias="model_family", max_length=64)
+    executionMode: Optional[str] = Field(None, alias="execution_mode", max_length=64)
+    quantumPrediction: str = Field(..., alias="quantum_prediction", min_length=1, max_length=120)
+    quantumConfidence: float = Field(..., alias="quantum_confidence", ge=0.0, le=100.0)
+    classicalPrediction: str = Field(..., alias="classical_prediction", min_length=1, max_length=120)
+    classicalConfidence: float = Field(..., alias="classical_confidence", ge=0.0, le=100.0)
+    riskLevel: Literal["High", "Low", "Borderline"] = Field(..., alias="risk_level")
+    riskScore: Optional[float] = Field(None, alias="risk_score", ge=0.0, le=100.0)
+    morphometricIndex: Optional[float] = Field(None, alias="morphometric_index", ge=0.0, le=1000.0)
+    topDriver: Optional[str] = Field(None, alias="top_driver", max_length=120)
+    quantumExecutionTimeMs: Optional[Union[float, int]] = Field(None, alias="quantum_execution_time_ms", ge=0.0, le=3_600_000.0)
+    classicalExecutionTimeMs: Optional[Union[float, int]] = Field(None, alias="classical_execution_time_ms", ge=0.0, le=3_600_000.0)
     inputFeatures: Optional[Dict[str, Any]] = Field(None, alias="input_features")
     gateAttributions: Optional[List[Any]] = Field(None, alias="gate_attributions")
     shapAttributions: Optional[Union[List[Any], Dict[str, Any]]] = Field(None, alias="shap_attributions")
     hardwareReceipt: Optional[Dict[str, Any]] = Field(None, alias="hardware_receipt")
     aiSynthesis: Optional[Dict[str, Any]] = Field(None, alias="ai_synthesis")
-    clinicalNote: Optional[str] = Field(None, alias="clinical_note")
+    clinicalNote: Optional[str] = Field(None, alias="clinical_note", max_length=4000)
 
-    @model_validator(mode="before")
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="allow",
+    )
+
+    @field_validator("id")
     @classmethod
-    def reject_client_ownership_fields(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            forbidden_found = _FORBIDDEN_OWNERSHIP_FIELDS.intersection(data.keys())
-            if forbidden_found:
-                raise ValueError(
-                    "Ownership, tenant, and role fields are assigned by the server and cannot be supplied by clients."
-                )
-        return data
+    def validate_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not SAFE_RECORD_ID_RE.match(cleaned):
+            raise ValueError("Screening ID may only contain letters, numbers, '-' or '_' (max 64 chars).")
+        return cleaned
 
-    model_config = {
-        "populate_by_name": True,
-        "extra": "ignore",
-    }
+    @field_validator("patientId")
+    @classmethod
+    def validate_patient_id(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not SAFE_PATIENT_ID_RE.match(cleaned):
+            raise ValueError("patientId may only contain letters, numbers, '.', '-' or '_' (max 64 chars).")
+        return cleaned
+
+    @field_validator("riskLevel", mode="before")
+    @classmethod
+    def normalize_risk_level(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            mapped = v.strip().lower()
+            if mapped == "high":
+                return "High"
+            if mapped == "low":
+                return "Low"
+            if mapped == "borderline":
+                return "Borderline"
+        return v
+
+    @field_validator("quantumConfidence", "classicalConfidence", "riskScore")
+    @classmethod
+    def validate_scores(cls, v: Any, info: Any) -> Any:
+        return _check_finite_number(v, info.field_name, 0.0, 100.0)
+
+
+class ScreeningUpdate(BaseModel):
+    clinicalNote: Optional[str] = Field(default=None, alias="clinical_note", max_length=4000)
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="allow",
+    )
 
 
 class ScreeningBatchCreate(BaseModel):
     records: List[ScreeningCreate] = Field(..., min_length=1, max_length=100)
 
-    model_config = {
-        "extra": "forbid",
-    }
-
-
-class ScreeningUpdate(BaseModel):
-    clinicalNote: Optional[str] = Field(None, alias="clinical_note", max_length=2000)
-
-    model_config = {
-        "populate_by_name": True,
-        "extra": "forbid",
-    }
+    model_config = ConfigDict(
+        extra="forbid",
+    )
 
 
 class ScreeningResponse(BaseModel):
@@ -96,8 +135,8 @@ class ScreeningResponse(BaseModel):
     clinicalNote: Optional[str] = Field(None, serialization_alias="clinicalNote", validation_alias="clinical_note")
     createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
 
-    model_config = {
-        "populate_by_name": True,
-        "from_attributes": True,
-        "extra": "ignore",
-    }
+    model_config = ConfigDict(
+        populate_by_name=True,
+        from_attributes=True,
+        extra="ignore",
+    )

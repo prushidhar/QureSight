@@ -110,15 +110,16 @@ export function clearAuth(): void {
   localStorage.removeItem(TOKEN_KEYS.USER_NAME);
   localStorage.removeItem(TOKEN_KEYS.USER_AVATAR);
   localStorage.removeItem('quresight_is_new_registration');
-  // Clear client-side screening caches to prevent cross-user patient visibility on shared browsers
+  // Purge local screening caches on logout/session clear to prevent cross-user leakage
   const keysToDelete: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (
       k &&
-      (k === 'quresight_all_screenings' ||
-        k.startsWith('quresight_screenings_') ||
-        k.startsWith('quresight_user_screenings'))
+      (k.startsWith('quresight_screenings_') ||
+        k === 'quresight_all_screenings' ||
+        k === 'quresight_user_screenings' ||
+        k === 'quresight_prediction_history')
     ) {
       keysToDelete.push(k);
     }

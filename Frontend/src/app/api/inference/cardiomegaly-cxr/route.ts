@@ -1,20 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateClinicalInputs, validatePatientDemographics } from "@/lib/clinicalValidation";
-import {
-  backendUnavailable503,
-  extractAuthHeaders,
-  getBackendUrl,
-  isNonFallbackUpstreamStatus,
-  relayUpstreamError,
-  requireAuthOr401,
-} from "@/lib/backendProxy";
+import { proxyJsonInference, requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const unauth = requireAuthOr401(req);
-  if (unauth) return unauth;
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     if (body?.measured_ctr !== undefined) {
@@ -40,30 +34,11 @@ export async function POST(req: NextRequest) {
         );
       }
     }
-
-    const backendUrl = getBackendUrl();
-    const { headers: authHeaders } = extractAuthHeaders(req);
-
-    try {
-      const res = await fetch(`${backendUrl}/inference/cardiomegaly-cxr`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(12000),
-      });
-
-      if (res.ok) {
-        return NextResponse.json(await res.json());
-      }
-      if (isNonFallbackUpstreamStatus(res.status)) {
-        return await relayUpstreamError(res, "Invalid chest radiograph parameter input.");
-      }
-      return backendUnavailable503("CheXpert Cardiomegaly CXR");
-    } catch {
-      return backendUnavailable503("CheXpert Cardiomegaly CXR");
-    }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Invalid request payload.";
-    return NextResponse.json({ success: false, detail: msg, error: msg }, { status: 400 });
+    return await proxyJsonInference(req, "/inference/cardiomegaly-cxr", body, auth);
+  } catch {
+    return NextResponse.json(
+      { success: false, detail: "Invalid request payload.", error: "Invalid request payload." },
+      { status: 400 }
+    );
   }
 }

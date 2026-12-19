@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { authFetch } from "@/lib/authFetch";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
@@ -25,7 +26,6 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
-import { authFetch } from "@/lib/api";
 import MitbihEcgSignalPanel from "@/components/predict/MitbihEcgSignalPanel";
 import BatchUploadPanel from "@/components/predict/BatchUploadPanel";
 import BatchResultsTable from "@/components/predict/BatchResultsTable";
@@ -237,7 +237,7 @@ export default function HeartDiseaseStudioPage() {
     setIsTranslating(true);
     try {
       const selectedLangObj = LANGUAGES.find((l) => l.code === langCode);
-      const res = await fetch("/api/ai/translate", {
+      const res = await authFetch("/api/ai/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -555,13 +555,13 @@ export default function HeartDiseaseStudioPage() {
           });
         }
 
-        if (res && (res.status === 400 || res.status === 422)) {
+        if (res && !res.ok) {
           const errJson = await res.json().catch(() => ({}));
-          const errMsg = errJson.detail || errJson.error || "Invalid patient demographics or ECG parameters.";
-          setErrorKind("validation");
+          const errMsg = errJson.detail || errJson.error || `Request rejected with HTTP ${res.status}.`;
+          setErrorKind(res.status === 422 ? "validation" : "unavailable");
           setValidationError(errMsg);
           showToast({
-            title: "Clinical Validation Error",
+            title: res.status === 403 ? "Role Access Restricted" : res.status === 429 ? "Rate Limit Exceeded" : "Clinical Validation Error",
             message: errMsg,
             type: "warning",
           });
@@ -641,7 +641,7 @@ export default function HeartDiseaseStudioPage() {
       }
 
       // Trigger Gemini AI multimodal clinical synthesis for Cardiac ECG
-      fetch("/api/ai/synthesize-analysis", {
+      authFetch("/api/ai/synthesize-analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

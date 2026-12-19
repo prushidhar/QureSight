@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -13,9 +14,11 @@ class UserProfile(BaseModel):
     fullName: str | None = Field(default=None, serialization_alias="fullName")
     role: str = Field(default="CLINICIAN", serialization_alias="role")
     organizationId: str | None = Field(default="org-default", serialization_alias="organizationId")
+    patientId: str | None = Field(default=None, serialization_alias="patientId")
     permissions: list[str] = Field(default_factory=list, serialization_alias="permissions")
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified")
+    isActive: bool = Field(default=True, serialization_alias="isActive")
     profileImageUrl: str | None = Field(default=None, serialization_alias="profileImageUrl")
     createdAt: str | None = Field(default=None, serialization_alias="createdAt")
 
@@ -72,8 +75,8 @@ class MessageResponse(BaseModel):
 # =========================================================
 
 class RegisterRequest(BaseModel):
-    username: str | None = None
-    fullName: str | None = Field(default=None, alias="full_name")
+    username: str | None = Field(default=None, max_length=100)
+    fullName: str | None = Field(default=None, alias="full_name", max_length=100)
     email: EmailStr
     password: str = Field(
         min_length=8,
@@ -83,7 +86,7 @@ class RegisterRequest(BaseModel):
 
     model_config = ConfigDict(
         populate_by_name=True,
-        extra="forbid",
+        extra="allow",
     )
 
 
@@ -96,6 +99,14 @@ class LoginRequest(BaseModel):
     password: str = Field(
         min_length=1,
         max_length=72,
+    )
+    expectedRole: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"] | None = Field(
+        default=None,
+        alias="expected_role",
+    )
+
+    model_config = ConfigDict(
+        populate_by_name=True,
     )
 
 
@@ -117,11 +128,23 @@ class RefreshTokenRequest(BaseModel):
 
 class GoogleLoginRequest(BaseModel):
     credential: str
+    expectedRole: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"] | None = Field(
+        default=None,
+        alias="expected_role",
+    )
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
 
 
 class FirebaseLoginRequest(BaseModel):
     idToken: str = Field(min_length=1, alias="id_token")
     fullName: str | None = Field(default=None, alias="full_name")
+    expectedRole: Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN"] | None = Field(
+        default=None,
+        alias="expected_role",
+    )
 
     model_config = ConfigDict(
         populate_by_name=True,

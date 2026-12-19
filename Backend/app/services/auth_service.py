@@ -9,8 +9,8 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.rbac import Role, get_permissions_for_role, normalize_role
 from app.core.security import (
+    ROLE_CLINICIAN,
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
@@ -18,6 +18,7 @@ from app.core.security import (
     generate_secure_token,
     hash_password,
     hash_token,
+    normalize_role,
     verify_password,
 )
 from app.models.session import UserSession
@@ -78,14 +79,15 @@ class AuthService:
         norm_role = normalize_role(user.role)
         return UserProfile(
             id=user.id,
-            username=user.username or (user.email.split("@")[0] if user.email else "User"),
+            username=user.username or "clinician",
             email=user.email,
             fullName=user.full_name,
-            role=norm_role.value,
+            role=norm_role,
             organizationId=getattr(user, "organization_id", None) or "org-default",
-            permissions=get_permissions_for_role(norm_role),
+            patientId=user.patient_id,
             authProvider=user.auth_provider or "LOCAL",
             emailVerified=bool(user.is_email_verified),
+            isActive=bool(user.is_active),
             profileImageUrl=user.profile_image_url,
             createdAt=created_at_str,
         )
@@ -145,7 +147,7 @@ class AuthService:
             subject=str(user.id),
             session_id=session.id,
             expires_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-            role=normalize_role(user.role).value,
+            role=normalize_role(user.role),
             organization_id=getattr(user, "organization_id", None) or "org-default",
         )
 
@@ -220,7 +222,7 @@ class AuthService:
             subject=str(user.id),
             session_id=session.id,
             expires_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-            role=normalize_role(user.role).value,
+            role=normalize_role(user.role),
             organization_id=getattr(user, "organization_id", None) or "org-default",
         )
         new_refresh_token = create_refresh_token(
@@ -258,12 +260,13 @@ class AuthService:
             .where(
                 UserSession.id == session_id,
                 UserSession.is_revoked.is_(False),
-                UserSession.expires_at > now,
+                UserSession.expires_at > now.replace(tzinfo=None),
             )
             .values(
                 last_activity_at=now,
                 expires_at=new_expires_at,
             )
+            .execution_options(synchronize_session=False)
         )
         await db.commit()
 
@@ -348,7 +351,7 @@ class AuthService:
             username=username,
             full_name=full_name,
             password_hash=hash_password(data.password),
-            role=Role.CLINICIAN.value,
+            role=ROLE_CLINICIAN,
             organization_id="org-default",
             auth_provider="LOCAL",
             is_active=True,
@@ -363,7 +366,7 @@ class AuthService:
             db, user, user_agent, ip_address
         )
 
-        logger.info(f"[AUTH REGISTRATION] User {user.email} registered and authenticated directly without OTP.")
+        logger.info("[AUTH REGISTRATION] User id=%s registered and authenticated.", user.id)
 
         return AuthResponse(
             accessToken=access_token,
@@ -406,7 +409,7 @@ class AuthService:
             username=username,
             full_name=full_name,
             password_hash=hash_password(data.password),
-            role=Role.CLINICIAN.value,
+            role=ROLE_CLINICIAN,
             organization_id="org-default",
             auth_provider="LOCAL",
             is_active=True,
@@ -440,7 +443,7 @@ class AuthService:
         # 5. Dispatch Real Branded HTML Email via SMTP with timeout protection
         try:
             await asyncio.to_thread(EmailService.send_verification_otp, user.email, otp)
-            logger.info(f"[EMAIL DISPATCH] Verification OTP successfully sent to {user.email}")
+            logger.info("[EMAIL DISPATCH] Verification OTP dispatched for user id=%s", user.id)
         except smtplib.SMTPRecipientsRefused as exc:
             # Mailbox does not exist on recipient mail server
             await db.delete(token_entry)
@@ -448,10 +451,7 @@ class AuthService:
             await db.commit()
             raise ValueError("The mail server rejected this recipient address. Please check for typos and try again.") from exc
         except Exception as e:
-            logger.warning(f"[EMAIL NOTICE] Could not send via SMTP: {e}. Fallback console OTP for {user.email} is: {otp}")
-            print(f"\n==========================================")
-            print(f" [QURESIGHT AUTH OTP] {user.email} -> {otp}")
-            print(f"==========================================\n")
+            logger.warning("[EMAIL NOTICE] SMTP unavailable during OTP dispatch (%s)", type(e).__name__)
 
         return user
 
@@ -521,13 +521,12 @@ class AuthService:
         # Send email
         try:
             await asyncio.to_thread(EmailService.send_verification_otp, user.email, otp)
-            logger.info(f"[RESEND OTP] Successfully resent verification code to {user.email}")
+            logger.info("[RESEND OTP] Verification code resent for user id=%s", user.id)
         except Exception as e:
-            logger.warning(f"[RESEND OTP] SMTP dispatch notice: {e}. Console OTP: {otp}")
-            print(f"\n[QURESIGHT RESEND OTP] {user.email} -> {otp}\n")
+            logger.warning("[RESEND OTP] SMTP dispatch notice (%s)", type(e).__name__)
 
         return {
-            "message": f"A new verification code was sent to {user.email}.",
+            "message": "A new verification code was sent to your registered email address.",
             "cooldownSeconds": settings.OTP_RESEND_COOLDOWN_SECONDS,
         }
 
@@ -681,7 +680,7 @@ class AuthService:
                 username=username,
                 full_name=display_name or username,
                 password_hash=None,
-                role=Role.CLINICIAN.value,
+                role=ROLE_CLINICIAN,
                 organization_id="org-default",
                 auth_provider=auth_provider,
                 profile_image_url=picture,
@@ -721,6 +720,29 @@ class AuthService:
         )
 
     @staticmethod
+    async def verify_firebase_id_token(id_token_str: str) -> dict[str, Any]:
+        """Cryptographically verifies a Firebase ID token against configured project ID."""
+        project_id = (settings.FIREBASE_PROJECT_ID or "").strip()
+        if not project_id:
+            raise ValueError(
+                "Firebase authentication is not configured on the backend (FIREBASE_PROJECT_ID is missing)."
+            )
+        try:
+            from google.auth.transport import requests as google_requests
+            from google.oauth2 import id_token as google_id_token
+
+            return await asyncio.to_thread(
+                google_id_token.verify_firebase_token,
+                id_token_str,
+                google_requests.Request(),
+                audience=project_id,
+                clock_skew_in_seconds=10,
+            )
+        except Exception as exc:
+            logger.warning("[FIREBASE AUTH] Token verification failed (%s)", type(exc).__name__)
+            raise ValueError("Invalid or expired Firebase authentication token.") from exc
+
+    @staticmethod
     async def firebase_login(
         db: AsyncSession,
         id_token_str: str,
@@ -729,26 +751,7 @@ class AuthService:
         ip_address: str | None = None,
     ) -> AuthResponse:
         """Verifies a Firebase Authentication ID token and issues a FastAPI 7-day session."""
-        project_id = (settings.FIREBASE_PROJECT_ID or "").strip()
-        if not project_id:
-            raise ValueError(
-                "Firebase authentication is not configured on the backend (FIREBASE_PROJECT_ID is missing)."
-            )
-
-        try:
-            from google.auth.transport import requests as google_requests
-            from google.oauth2 import id_token as google_id_token
-
-            id_info = await asyncio.to_thread(
-                google_id_token.verify_firebase_token,
-                id_token_str,
-                google_requests.Request(),
-                audience=project_id,
-                clock_skew_in_seconds=10,
-            )
-        except Exception as exc:
-            logger.warning(f"[FIREBASE AUTH] Token verification failed: {exc}")
-            raise ValueError("Invalid or expired Firebase authentication token.") from exc
+        id_info = await AuthService.verify_firebase_id_token(id_token_str)
 
         email = id_info.get("email")
         if not email:
@@ -853,10 +856,9 @@ class AuthService:
 
         try:
             await asyncio.to_thread(EmailService.send_password_reset_link, user.email, reset_token)
-            logger.info(f"[PASSWORD RESET] Instructions sent to {user.email}")
+            logger.info("[PASSWORD RESET] Recovery instructions queued for user id=%s", user.id)
         except Exception as e:
-            logger.warning(f"[PASSWORD RESET] SMTP error: {e}. Console Token: {reset_token}")
-            print(f"\n[QURESIGHT RESET TOKEN] {user.email} -> {reset_token}\n")
+            logger.warning("[PASSWORD RESET] SMTP error (%s)", type(e).__name__)
 
     @staticmethod
     async def reset_password(
@@ -897,7 +899,7 @@ class AuthService:
         )
 
         await db.commit()
-        logger.info(f"[SECURITY] Password reset successful for {user.email}. Revoked all existing sessions.")
+        logger.info("[SECURITY] Password reset successful for user id=%s. Revoked all existing sessions.", user.id)
 
     @staticmethod
     async def delete_account(db: AsyncSession, user_id: int) -> None:
@@ -918,4 +920,4 @@ class AuthService:
         await db.execute(delete(VerificationToken).where(VerificationToken.user_id == user_id))
         await db.delete(user)
         await db.commit()
-        logger.info(f"[SECURITY] User {user_id} ({user.email}) permanently deleted account and associated data.")
+        logger.info("[SECURITY] User id=%s permanently deleted account and associated clinical data.", user_id)

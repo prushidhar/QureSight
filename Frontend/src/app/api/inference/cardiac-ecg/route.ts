@@ -1,42 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
-import {
-  extractAuthHeaders,
-  getBackendUrl,
-  isNonFallbackUpstreamStatus,
-  relayUpstreamError,
-  requireAuthOr401,
-} from "@/lib/backendProxy";
+import { proxyJsonInference, requireClinicalStaffSession } from "@/lib/serverAuthGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const unauth = requireAuthOr401(req);
-  if (unauth) return unauth;
+  const auth = await requireClinicalStaffSession(req);
+  if (!auth.ok) return auth.response;
 
   let filename = "ecg_upload.jpg";
   let imageBase64 = "";
   let patientAge: unknown = undefined;
+  let patientId: unknown = undefined;
+  let ecgSamples: unknown = undefined;
+  let samplingRateHz: unknown = undefined;
 
   try {
     const contentType = req.headers.get("content-type") || "";
-    if (contentType.includes("multipart/form-data")) {
+    if (contentType.includes("application/json")) {
+      const body = await req.json();
+      imageBase64 = body?.image_base64 || "";
+      filename = body?.filename || "ecg_upload.jpg";
+      patientAge = body?.patient_age;
+      patientId = body?.patient_id;
+      ecgSamples = body?.ecg_samples;
+      samplingRateHz = body?.sampling_rate_hz;
+    } else if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
-      const file = formData.get("file") as File | null;
-      const ageRaw = formData.get("patient_age");
-      if (ageRaw !== null && ageRaw !== "") {
-        patientAge = Number(ageRaw);
-      }
-      if (file) {
-        filename = file.name || "ecg_upload.jpg";
-        const arrBuf = await file.arrayBuffer();
-        imageBase64 = Buffer.from(arrBuf).toString("base64");
-      } else {
-        const rawB64 = formData.get("image_base64");
-        if (typeof rawB64 === "string") {
-          imageBase64 = rawB64;
-        }
+      const file = formData.get("file");
+      patientAge = formData.get("patient_age") ?? undefined;
+      patientId = formData.get("patient_id") ?? undefined;
+      if (file && typeof file !== "string" && "arrayBuffer" in file) {
+        const arrayBuf = await file.arrayBuffer();
+        imageBase64 = Buffer.from(arrayBuf).toString("base64");
+        filename = (file as File).name || "ecg_upload.jpg";
+      } else if (formData.get("image_base64")) {
+        imageBase64 = String(formData.get("image_base64"));
+        filename = String(formData.get("filename") || "ecg_upload.jpg");
       }
     } else {
       const body = await req.json();
@@ -60,6 +61,21 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (ecgSamples !== undefined || samplingRateHz !== undefined) {
+      return await proxyJsonInference(
+        req,
+        "/inference/cardiac-ecg",
+        {
+          ecg_samples: ecgSamples,
+          sampling_rate_hz: samplingRateHz,
+          ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
+          ...(patientId ? { patient_id: String(patientId) } : {}),
+        },
+        auth,
+        55000
+      );
+    }
+
     if (!imageBase64) {
       return NextResponse.json(
         { success: false, detail: "No ECG image file or base64 data provided in request." },
@@ -68,55 +84,22 @@ export async function POST(req: NextRequest) {
     }
 
     const cleanB64 = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
-    const backendUrl = getBackendUrl();
-    const { headers: authHeaders } = extractAuthHeaders(req);
-
-    const upstreamResp = await fetch(`${backendUrl}/inference/cardiac-ecg`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders },
-      body: JSON.stringify({
+    return await proxyJsonInference(
+      req,
+      "/inference/cardiac-ecg",
+      {
         image_base64: cleanB64,
         filename,
         ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
-      }),
-      signal: AbortSignal.timeout(55000),
-    });
-
-    if (upstreamResp.ok) {
-      const liveData = await upstreamResp.json();
-      if (liveData && liveData.success !== false) {
-        return NextResponse.json(liveData);
-      }
-    }
-    if (isNonFallbackUpstreamStatus(upstreamResp.status) || upstreamResp.status === 503) {
-      return await relayUpstreamError(upstreamResp, "Invalid cardiac ECG input.");
-    }
-    const errText = await upstreamResp.text().catch(() => "");
-    console.error("[cardiac-ecg proxy] unexpected upstream status", upstreamResp.status, errText.slice(0, 200));
-    const detail = `Cardiac ECG server returned HTTP ${upstreamResp.status}. No simulated or fallback predictions are returned.`;
-    return NextResponse.json(
-      { success: false, detail, error: detail, upstream_status: upstreamResp.status },
-      { status: 503 }
+        ...(patientId ? { patient_id: String(patientId) } : {}),
+      },
+      auth,
+      55000
     );
-  } catch (err) {
-    const isTimeout =
-      err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
-    if (isTimeout) {
-      return NextResponse.json(
-        {
-          success: false,
-          detail: "The cardiac ECG server took too long to wake up (HTTP 504 timeout). Please retry in a few seconds.",
-          error: "The cardiac ECG server took too long to wake up (HTTP 504 timeout). Please retry in a few seconds.",
-        },
-        { status: 504 }
-      );
-    }
-    const reason = err instanceof Error ? err.name : "NetworkError";
-    console.error("[cardiac-ecg proxy] upstream fetch error", err);
-    const detail = `Trained Cardiac ECG Dual-Engine backend unreachable (${reason}). No simulated or fallback predictions are returned.`;
+  } catch {
     return NextResponse.json(
-      { success: false, detail, error: detail },
-      { status: 503 }
+      { success: false, detail: "Invalid cardiac ECG request payload.", error: "Invalid request payload." },
+      { status: 400 }
     );
   }
 }

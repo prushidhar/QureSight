@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from sqlalchemy import delete, select
-from app.core.database import AsyncSessionLocal
+from app.core import database as db_core
 from app.core.security import hash_password, verify_password, create_access_token, decode_access_token, hash_token
 from app.models.user import User
 from app.models.session import UserSession
@@ -24,7 +24,7 @@ async def run_auth_security_tests():
     test_email = f"security_audit_{int(datetime.now().timestamp())}@gmail.com"
     test_password = "SecurePassword@2026!"
 
-    async with AsyncSessionLocal() as db:
+    async with db_core.AsyncSessionLocal() as db:
         # Cleanup any previous audit user
         await db.execute(delete(User).where(User.email.like("security_audit_%")))
         await db.commit()

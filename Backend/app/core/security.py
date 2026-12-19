@@ -11,6 +11,34 @@ from jose import JWTError, jwt
 from app.core.config import settings
 
 # =========================================================
+# SERVER-ENFORCED ROLE DEFINITIONS
+# =========================================================
+
+ROLE_CLINICIAN = "CLINICIAN"
+ROLE_LAB_TECH = "LAB_TECH"
+ROLE_PATIENT = "PATIENT"
+ROLE_ADMIN = "ADMIN"
+VALID_ROLES = frozenset({ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, ROLE_ADMIN})
+LEGACY_CLINICIAN_ALIASES = frozenset({"USER", "DOCTOR", "CLINICIAN"})
+LEGACY_LAB_ALIASES = frozenset({"LAB_TECH", "LAB_TECHNICIAN", "TECHNICIAN", "LAB"})
+LEGACY_PATIENT_ALIASES = frozenset({"PATIENT"})
+
+
+def normalize_role(raw_role: str | None) -> str:
+    """Normalizes persisted/legacy roles onto the canonical least-privilege set."""
+    cleaned = (raw_role or "").strip().upper()
+    if cleaned == ROLE_ADMIN:
+        return ROLE_ADMIN
+    if cleaned in LEGACY_LAB_ALIASES:
+        return ROLE_LAB_TECH
+    if cleaned in LEGACY_PATIENT_ALIASES:
+        return ROLE_PATIENT
+    if cleaned in LEGACY_CLINICIAN_ALIASES:
+        return ROLE_CLINICIAN
+    return ROLE_PATIENT
+
+
+# =========================================================
 # PASSWORD HASHING (NATIVE BCRYPT)
 # =========================================================
 

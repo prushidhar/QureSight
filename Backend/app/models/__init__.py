@@ -6,6 +6,8 @@ from app.models.screening import Screening
 from app.models.notification import Notification
 from app.models.ecg_analysis import EcgAnalysisRecord
 from app.models.audit_log import AuditLog
+from app.models.patient_assignment import PatientAssignment
+from app.models.rate_limit import RateLimitEntry
 
 __all__ = [
     "User",
@@ -16,4 +18,6 @@ __all__ = [
     "Notification",
     "EcgAnalysisRecord",
     "AuditLog",
+    "PatientAssignment",
+    "RateLimitEntry",
 ]

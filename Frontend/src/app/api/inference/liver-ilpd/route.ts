@@ -1,53 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateClinicalInputs } from "@/lib/clinicalValidation";
-import {
-  backendUnavailable503,
-  extractAuthHeaders,
-  getBackendUrl,
-  isNonFallbackUpstreamStatus,
-  relayUpstreamError,
-  requireAuthOr401,
-} from "@/lib/backendProxy";
+import { proxyJsonInference, requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const unauth = requireAuthOr401(req);
-  if (unauth) return unauth;
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const validation = validateClinicalInputs("liver-ilpd", body ?? {}, { requireAll: true });
     if (!validation.valid) {
       return NextResponse.json(
-        { success: false, detail: validation.message, error: validation.message, field_errors: validation.errors },
+        {
+          success: false,
+          detail: validation.message,
+          error: validation.message,
+          field_errors: validation.errors,
+        },
         { status: 422 }
       );
     }
-
-    const backendUrl = getBackendUrl();
-    const { headers: authHeaders } = extractAuthHeaders(req);
-
-    try {
-      const res = await fetch(`${backendUrl}/inference/liver-ilpd`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(12000),
-      });
-
-      if (res.ok) {
-        return NextResponse.json(await res.json());
-      }
-      if (isNonFallbackUpstreamStatus(res.status)) {
-        return await relayUpstreamError(res, "Invalid hepatic biomarker input.");
-      }
-      return backendUnavailable503("Liver Function Screening (ILPD)");
-    } catch {
-      return backendUnavailable503("Liver Function Screening (ILPD)");
-    }
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Invalid request payload.";
-    return NextResponse.json({ success: false, detail: msg, error: msg }, { status: 400 });
+    return await proxyJsonInference(req, "/inference/liver-ilpd", body, auth);
+  } catch {
+    return NextResponse.json(
+      { success: false, detail: "Invalid request payload.", error: "Invalid request payload." },
+      { status: 400 }
+    );
   }
 }

@@ -17,6 +17,8 @@
  * ====================================================================================================
  */
 
+import { authFetch } from "./authFetch";
+
 export interface BiomarkerFieldConfig {
   key: string;
   label: string;
@@ -1284,7 +1286,7 @@ export async function parseMedicalReportFile(file: File, schemaType: string = "b
       }
       const base64Data = btoa(binary);
 
-      const res = await fetch("/api/ai/parse-report", {
+      const res = await authFetch("/api/ai/parse-report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ base64Data, fileName, schemaType }),

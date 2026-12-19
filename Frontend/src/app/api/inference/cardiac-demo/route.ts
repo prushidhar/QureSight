@@ -1,29 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
-import {
-  backendUnavailable503,
-  extractAuthHeaders,
-  getBackendUrl,
-  isNonFallbackUpstreamStatus,
-  relayUpstreamError,
-  requireAuthOr401,
-} from "@/lib/backendProxy";
+import { proxyJsonInference, requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const unauth = requireAuthOr401(req);
-  if (unauth) return unauth;
+  const auth = await requireClinicianSession(req);
+  if (!auth.ok) return auth.response;
 
   let sampleType = "mi";
   let patientAge: unknown = undefined;
+  let patientId: unknown = undefined;
   try {
     const body = await req.json();
-    sampleType = (body.sample_type || "mi").toLowerCase().trim();
+    sampleType = String(body.sample_type || "mi").toLowerCase().trim();
     patientAge = body.patient_age;
+    patientId = body.patient_id;
   } catch {
-    // keep default sample_type
+    // default to mi
   }
 
   if (patientAge !== undefined && patientAge !== null && patientAge !== "") {
@@ -41,28 +36,14 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const backendUrl = getBackendUrl();
-  const { headers: authHeaders } = extractAuthHeaders(req);
-
-  try {
-    const resp = await fetch(`${backendUrl}/inference/cardiac-demo`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders },
-      body: JSON.stringify({ sample_type: sampleType, ...(patientAge !== undefined ? { patient_age: patientAge } : {}) }),
-      signal: AbortSignal.timeout(12000),
-    });
-
-    if (resp.ok) {
-      const liveData = await resp.json();
-      if (liveData && liveData.success !== false) {
-        return NextResponse.json(liveData);
-      }
-    }
-    if (isNonFallbackUpstreamStatus(resp.status) || resp.status === 404 || resp.status === 503) {
-      return await relayUpstreamError(resp, "Cardiac ECG demo engine error.");
-    }
-    return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
-  } catch {
-    return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
-  }
+  return await proxyJsonInference(
+    req,
+    "/inference/cardiac-demo",
+    {
+      sample_type: sampleType,
+      ...(patientAge !== undefined ? { patient_age: patientAge } : {}),
+      ...(patientId !== undefined ? { patient_id: patientId } : {}),
+    },
+    auth
+  );
 }

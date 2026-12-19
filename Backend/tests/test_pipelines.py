@@ -11,7 +11,7 @@ async def test_health_check():
     assert data["status"] == "healthy"
 
 @pytest.mark.anyio
-async def test_breast_cancer_requires_authentication():
+async def test_breast_cancer_transfinite(clinician_auth_headers):
     payload = {
         "model_name": "transfinite_1",
         "biomarkers": {
@@ -26,27 +26,7 @@ async def test_breast_cancer_requires_authentication():
         }
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/breast-cancer", json=payload)
-    assert response.status_code == 401
-
-
-@pytest.mark.anyio
-async def test_breast_cancer_transfinite(clinician_headers):
-    payload = {
-        "model_name": "transfinite_1",
-        "biomarkers": {
-            "radius_mean": 12.20,
-            "texture_mean": 17.39,
-            "perimeter_mean": 78.18,
-            "area_mean": 458.70,
-            "smoothness_mean": 0.0908,
-            "compactness_mean": 0.0645,
-            "concavity_mean": 0.0371,
-            "concave_points_mean": 0.0234
-        }
-    }
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -59,7 +39,7 @@ async def test_breast_cancer_transfinite(clinician_headers):
         assert sal["saliency_percentage"] < 60.0
 
 @pytest.mark.anyio
-async def test_breast_cancer_classical_cx01(clinician_headers):
+async def test_breast_cancer_classical_cx01(clinician_auth_headers):
     payload = {
         "model_name": "cx_01",
         "biomarkers": {
@@ -74,14 +54,14 @@ async def test_breast_cancer_classical_cx01(clinician_headers):
         }
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
     assert data["telemetry"]["prediction_label"] == "Malignant"
 
 @pytest.mark.anyio
-async def test_breast_cancer_adaptive_router(clinician_headers):
+async def test_breast_cancer_adaptive_router(clinician_auth_headers):
     payload = {
         "model_name": "adaptive_router",
         "biomarkers": {
@@ -96,17 +76,17 @@ async def test_breast_cancer_adaptive_router(clinician_headers):
         }
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/breast-cancer", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
     assert "adaptive_router_decision" in data["telemetry"]
 
 @pytest.mark.anyio
-async def test_cardiac_demo_inference(clinician_headers):
+async def test_cardiac_demo_inference(clinician_auth_headers):
     payload = {"sample_type": "mi"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/cardiac-demo", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/cardiac-demo", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert "quantum_engine" in data
@@ -114,7 +94,7 @@ async def test_cardiac_demo_inference(clinician_headers):
     assert "dual_engine_consensus" in data
 
 @pytest.mark.anyio
-async def test_hepatitis_inference(clinician_headers):
+async def test_hepatitis_inference(clinician_auth_headers):
     payload = {
         "Age": 45.0,
         "Sex": "m",
@@ -130,7 +110,7 @@ async def test_hepatitis_inference(clinician_headers):
         "PROT": 72.0
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/hepatitis-c", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/hepatitis-c", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -138,7 +118,7 @@ async def test_hepatitis_inference(clinician_headers):
     assert "quantum_results" in data["telemetry"]
 
 @pytest.mark.anyio
-async def test_adaptive_route_standalone(clinician_headers):
+async def test_adaptive_route_standalone(clinician_auth_headers):
     payload = {
         "classical_probability": 0.90,
         "quantum_probability": 0.85,
@@ -146,7 +126,7 @@ async def test_adaptive_route_standalone(clinician_headers):
         "hardware_mode": "simulator"
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/adaptive-route", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/adaptive-route", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -154,7 +134,7 @@ async def test_adaptive_route_standalone(clinician_headers):
 
 
 @pytest.mark.anyio
-async def test_heart_disease_tabular_inference(clinician_headers):
+async def test_heart_disease_tabular_inference(clinician_auth_headers):
     payload = {
         "age": 63.0,
         "sex": 1.0,
@@ -171,7 +151,7 @@ async def test_heart_disease_tabular_inference(clinician_headers):
         "thal": 1.0
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/heart-disease-tabular", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/heart-disease-tabular", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -184,7 +164,7 @@ async def test_heart_disease_tabular_inference(clinician_headers):
 
 
 @pytest.mark.anyio
-async def test_chronic_kidney_inference(clinician_headers):
+async def test_chronic_kidney_inference(clinician_auth_headers):
     payload = {
         "age": 52.0,
         "blood_pressure": 80.0,
@@ -196,7 +176,7 @@ async def test_chronic_kidney_inference(clinician_headers):
         "hemoglobin": 14.8
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/chronic-kidney", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/chronic-kidney", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -209,7 +189,7 @@ async def test_chronic_kidney_inference(clinician_headers):
 
 
 @pytest.mark.anyio
-async def test_liver_ilpd_inference(clinician_headers):
+async def test_liver_ilpd_inference(clinician_auth_headers):
     payload = {
         "Age": 45.0,
         "Gender": 1.0,
@@ -223,7 +203,7 @@ async def test_liver_ilpd_inference(clinician_headers):
         "Albumin_and_Globulin_Ratio": 0.85
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/liver-ilpd", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/liver-ilpd", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -234,13 +214,13 @@ async def test_liver_ilpd_inference(clinician_headers):
 
 
 @pytest.mark.anyio
-async def test_cardiomegaly_cxr_inference(clinician_headers):
+async def test_cardiomegaly_cxr_inference(clinician_auth_headers):
     payload = {
         "measured_ctr": 0.54,
         "sample_label": "CheXpert CXR Patient Study"
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/cardiomegaly-cxr", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/cardiomegaly-cxr", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True
@@ -251,7 +231,7 @@ async def test_cardiomegaly_cxr_inference(clinician_headers):
 
 
 @pytest.mark.anyio
-async def test_neurological_inference(clinician_headers):
+async def test_neurological_inference(clinician_auth_headers):
     payload = {
         "eeg_alpha_beta_ratio": 2.2,
         "eeg_theta_power": 25.0,
@@ -263,7 +243,7 @@ async def test_neurological_inference(clinician_headers):
         "age": 62.0
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/inference/neurological", json=payload, headers=clinician_headers)
+        response = await ac.post("/inference/neurological", json=payload, headers=clinician_auth_headers)
     assert response.status_code == 200
     data = response.json()
     assert data["success"] is True

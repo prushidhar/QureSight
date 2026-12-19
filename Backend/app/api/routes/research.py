@@ -332,10 +332,10 @@ async def get_observatory_dataset_detail(dataset_id: str):
             "distributions": distributions,
             "correlations": corr_matrix,
         }
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Dataset '{dataset_id}' could not be loaded: {str(e)}"
+            detail="Requested research dataset could not be found or loaded.",
         )
 
 
@@ -425,10 +425,10 @@ async def transform_signal(payload: SignalTransformRequest):
                 "encoding_gate": "RX(theta) + StronglyEntanglingLayers",
             },
         }
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Signal transform error: {str(e)}"
+            detail="Signal transformation failed due to an internal error.",
         )
 
 

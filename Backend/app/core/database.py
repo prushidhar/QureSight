@@ -100,6 +100,7 @@ AsyncSessionLocal = async_sessionmaker(
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """Yields a database session with robust lifecycle management."""
     global AsyncSessionLocal
+    await ensure_db_initialized()
     async with AsyncSessionLocal() as session:
         try:
             yield session
@@ -108,27 +109,130 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
-async def _ensure_rbac_schema_columns(conn) -> None:
-    """Safely adds RBAC/ownership columns to pre-existing SQLite/Postgres tables."""
-    column_migrations = [
-        ("users", "organization_id", "VARCHAR(64) DEFAULT 'org-default'"),
-        ("screenings", "organization_id", "VARCHAR(64) DEFAULT 'org-default'"),
-        ("datasets", "user_id", "INTEGER"),
-        ("datasets", "organization_id", "VARCHAR(64) DEFAULT 'org-default'"),
-        ("datasets", "is_public", "BOOLEAN NOT NULL DEFAULT 0"),
-    ]
-    dialect = conn.dialect.name
-    for table_name, col_name, col_def in column_migrations:
-        if dialect == "sqlite":
-            res = await conn.execute(text(f"PRAGMA table_info({table_name})"))
-            existing = {row[1] for row in res.fetchall()}
-            if col_name not in existing:
-                await conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
-        else:
-            pg_def = col_def.replace("BOOLEAN NOT NULL DEFAULT 0", "BOOLEAN NOT NULL DEFAULT FALSE")
-            await conn.execute(
-                text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {pg_def}")
+_schema_initialized: bool = False
+_schema_lock: asyncio.Lock | None = None
+
+
+def _apply_schema_upgrades_sync(sync_conn) -> None:
+    """Applies additive R3/R4 schema upgrades idempotently for SQLite and PostgreSQL."""
+    dialect = sync_conn.dialect.name
+    if dialect == "sqlite":
+        sync_conn.execute(text("PRAGMA journal_mode=WAL"))
+        sync_conn.execute(text("PRAGMA busy_timeout=5000"))
+
+        # Additive columns on datasets
+        cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(datasets)")).fetchall()}
+        if "user_id" not in cols:
+            sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        if "organization_id" not in cols:
+            sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        if "patient_id" not in cols:
+            sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN patient_id VARCHAR(128)"))
+        if "is_public" not in cols:
+            sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN is_public BOOLEAN NOT NULL DEFAULT 0"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_datasets_user_id ON datasets(user_id)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_datasets_patient_id ON datasets(patient_id)"))
+
+        # Additive columns on users
+        user_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(users)")).fetchall()}
+        if "organization_id" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        if "patient_id" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN patient_id VARCHAR(64)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_patient_id ON users(patient_id)"))
+
+        # Additive column on screenings
+        scr_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(screenings)")).fetchall()}
+        if "organization_id" not in scr_cols:
+            sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN organization_id VARCHAR(64) DEFAULT 'org-default'"))
+
+        # Upgrade pre-R4 audit_logs table schema cleanly if created under legacy R3 schema
+        audit_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(audit_logs)")).fetchall()}
+        if audit_cols and "request_id" not in audit_cols:
+            sync_conn.execute(text("DROP TRIGGER IF EXISTS audit_logs_no_update"))
+            sync_conn.execute(text("DROP TRIGGER IF EXISTS audit_logs_no_delete"))
+            sync_conn.execute(text("ALTER TABLE audit_logs RENAME TO audit_logs_legacy_r3"))
+            sync_conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS audit_logs (
+                        id VARCHAR(36) PRIMARY KEY NOT NULL,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                        request_id VARCHAR(64) NOT NULL,
+                        actor_user_id INTEGER,
+                        actor_role VARCHAR(30) NOT NULL,
+                        action VARCHAR(64) NOT NULL,
+                        resource_type VARCHAR(64) NOT NULL,
+                        resource_id VARCHAR(128),
+                        outcome VARCHAR(20) NOT NULL,
+                        http_status INTEGER NOT NULL,
+                        detail_code VARCHAR(128)
+                    )
+                    """
+                )
             )
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs(created_at)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_request_id ON audit_logs(request_id)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_user_id ON audit_logs(actor_user_id)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_actor_role ON audit_logs(actor_role)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs(action)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_type ON audit_logs(resource_type)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_resource_id ON audit_logs(resource_id)"))
+            sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_outcome ON audit_logs(outcome)"))
+
+        # Normalize legacy 'USER' / 'DOCTOR' accounts to 'CLINICIAN'
+        sync_conn.execute(
+            text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")
+        )
+
+        # Enforce database-level append-only immutability on audit_logs
+        sync_conn.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS audit_logs_no_update
+                BEFORE UPDATE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only');
+                END;
+                """
+            )
+        )
+        sync_conn.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS audit_logs_no_delete
+                BEFORE DELETE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only');
+                END;
+                """
+            )
+        )
+    else:
+        sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
+        sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS patient_id VARCHAR(128)"))
+        sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT FALSE"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64)"))
+        sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
+        sync_conn.execute(
+            text("UPDATE users SET role = 'CLINICIAN' WHERE UPPER(role) IN ('USER', 'DOCTOR')")
+        )
+
+
+async def ensure_db_initialized() -> None:
+    """Lazily initializes schema once on first DB access (e.g. under ASGI tests without lifespan)."""
+    global _schema_initialized, _schema_lock
+    if _schema_initialized:
+        return
+    if _schema_lock is None:
+        _schema_lock = asyncio.Lock()
+    async with _schema_lock:
+        if _schema_initialized:
+            return
+        await init_db()
+        _schema_initialized = True
 
 
 async def init_db() -> None:
@@ -136,14 +240,15 @@ async def init_db() -> None:
     Initialize all database tables automatically on startup.
     Ensures both primary and fallback databases are always migrated and operational.
     """
-    global engine, AsyncSessionLocal
-    import app.models  # Registers User, UserSession, VerificationToken, Screening, Notification, EcgAnalysisRecord, AuditLog
+    global engine, AsyncSessionLocal, _schema_initialized
+    import app.models  # Registers all SQLAlchemy models including EcgAnalysisRecord, AuditLog, PatientAssignment, RateLimitEntry
 
     # 1. If operating on a local/custom SQLite URL as primary, create/migrate tables directly on `engine`
     if ACTIVE_DB_URL.startswith("sqlite"):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            await _ensure_rbac_schema_columns(conn)
+            await conn.run_sync(_apply_schema_upgrades_sync)
+        _schema_initialized = True
         print("[QureSight Database] Operating on local SQLite engine (schema ready).")
         return
 
@@ -151,7 +256,7 @@ async def init_db() -> None:
     try:
         async with fallback_engine.begin() as fconn:
             await fconn.run_sync(Base.metadata.create_all)
-            await _ensure_rbac_schema_columns(fconn)
+            await fconn.run_sync(_apply_schema_upgrades_sync)
         print("[QureSight Database] Fallback SQLite database verified and schema ready.")
     except Exception as e:
         print(f"[QureSight Database] Local schema init note: {e}")
@@ -161,12 +266,27 @@ async def init_db() -> None:
         async def _connect_primary():
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
-                await _ensure_rbac_schema_columns(conn)
+                await conn.run_sync(_apply_schema_upgrades_sync)
 
         await asyncio.wait_for(_connect_primary(), timeout=3.0)
+        _schema_initialized = True
         print("[QureSight Backend] Remote PostgreSQL connected and initialized.")
     except Exception as db_err:
         print(f"[QureSight Backend] Remote DB unreachable ({db_err}). Activating local SQLite storage...")
         engine = fallback_engine
         AsyncSessionLocal = FallbackSessionLocal
+        _schema_initialized = True
         print("[QureSight Backend] Switched to local SQLite engine (quresight.db).")
+
+
+def configure_database_engine(db_url: str) -> None:
+    """Rebinds primary async engine and sessionmaker (primarily for isolated test DBs)."""
+    global engine, AsyncSessionLocal, ACTIVE_DB_URL, _schema_initialized
+    ACTIVE_DB_URL = db_url
+    engine = create_engine_safely(db_url)
+    AsyncSessionLocal = async_sessionmaker(
+        bind=engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+    _schema_initialized = False

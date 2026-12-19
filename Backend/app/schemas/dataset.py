@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DatasetResponse(BaseModel):
@@ -9,6 +10,7 @@ class DatasetResponse(BaseModel):
     description: str | None
     file_name: str
     file_type: str
+    patient_id: Optional[str] = Field(default=None)
     created_at: datetime
 
     model_config = ConfigDict(

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireClinicianSession } from "@/lib/serverAuthGuard";
 
 /**
  * QureSight Upload Content Validation API
@@ -13,6 +14,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await requireClinicianSession(req);
+    if (!auth.ok) return auth.response;
+
     const body = await req.json();
     const { base64Image, targetDisease = "cardiac_ecg", rawText } = body;
 

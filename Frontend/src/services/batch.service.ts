@@ -17,8 +17,8 @@
  */
 
 import { type ParsedRecord, type BatchChunk } from "@/lib/batchFileProcessor";
-import { authFetch } from "@/lib/api";
 import { ScreeningService, type StoredPrediction } from "@/services/screening.service";
+import { authFetch } from "@/lib/authFetch";
 import { generateReportBlob, generateBatchSummaryPdf, type ReportPayload, type BatchSummaryEntry, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";

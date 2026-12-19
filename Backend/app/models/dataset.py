@@ -17,7 +17,7 @@ class Dataset(Base):
 
     user_id: Mapped[int | None] = mapped_column(
         Integer,
-        ForeignKey("users.id", ondelete="CASCADE"),
+        ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
     )
@@ -27,6 +27,12 @@ class Dataset(Base):
         nullable=True,
         index=True,
         default="org-default",
+    )
+
+    patient_id: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+        index=True,
     )
 
     is_public: Mapped[bool] = mapped_column(

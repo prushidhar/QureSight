@@ -58,7 +58,6 @@ import VoiceStatusControls from "@/components/common/VoiceStatusControls";
 import { normalizeSeverity } from "@/lib/voiceAndAudio";
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import { ScreeningService } from "@/services/screening.service";
-import { authFetch } from "@/lib/api";
 import { executeBatch, type BatchSession, type BatchRecord } from "@/services/batch.service";
 import { type BatchParseResult } from "@/lib/batchFileProcessor";
 import {
@@ -69,6 +68,7 @@ import {
 import {
   downloadBreastCancerOnePageReport,
 } from "@/lib/pdfReportGenerator";
+import { authFetch } from "@/lib/authFetch";
 import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 
 const LANGUAGES = AI_SUMMARY_LANGUAGES;
@@ -364,7 +364,7 @@ export default function BreastCancerDetailPage() {
     setIsTranslating(true);
     try {
       const selectedLangObj = LANGUAGES.find((l) => l.code === langCode);
-      const res = await fetch("/api/ai/translate", {
+      const res = await authFetch("/api/ai/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -520,7 +520,7 @@ export default function BreastCancerDetailPage() {
         }).catch((err) => console.warn("Failed to persist screening record:", err));
 
         // 3. Trigger Gemini AI Multimodal Cytopathology Synthesis
-        fetch("/api/ai/synthesize-analysis", {
+        authFetch("/api/ai/synthesize-analysis", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

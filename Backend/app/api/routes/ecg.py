@@ -16,9 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import require_permissions
+from app.api.dependencies import require_clinical_staff, require_clinician
 from app.core.database import get_db
-from app.core.rbac import Permission, has_permissions
 from app.models.ecg_analysis import EcgAnalysisRecord
 from app.models.user import User
 from app.services.audit_service import record_audit_event
@@ -105,7 +104,7 @@ async def _get_owned_ecg_analysis(
 
     is_owner = rec.user_id == current_user.id
     is_org_admin = (
-        has_permissions(current_user.role, [Permission.ECG_MANAGE_ORG])
+        False
         and (getattr(current_user, "organization_id", None) or "org-default")
         == (getattr(rec, "organization_id", None) or "org-default")
     )
@@ -130,7 +129,7 @@ async def _get_owned_ecg_analysis(
 
 @router.get("/status", status_code=status.HTTP_200_OK)
 async def get_ecg_module_status(
-    current_user: User = Depends(require_permissions(Permission.ECG_READ)),
+    current_user: User = Depends(require_clinical_staff),
 ):
     """Returns PhysioNet MIT-BIH local cache readiness and reproducible held-out evaluation report."""
     from models_v1.ecg_signal.ecg_signal_pipeline import ECG_EVAL_REPORT_PATH, get_ecg_signal_classifier
@@ -170,7 +169,7 @@ async def get_ecg_module_status(
 
 @router.get("/records", status_code=status.HTTP_200_OK)
 async def list_mitdb_records(
-    current_user: User = Depends(require_permissions(Permission.ECG_READ)),
+    current_user: User = Depends(require_clinical_staff),
 ):
     """Lists curated MIT-BIH train & held-out test records along with local cache availability."""
     from models_v1.ecg_signal.mitdb_loader import (
@@ -208,7 +207,7 @@ async def load_mitdb_record_segment(
     start_sec: float = Query(default=0.0, ge=0.0, le=1800.0),
     duration_sec: float = Query(default=12.0, ge=2.0, le=30.0),
     fetch_if_missing: bool = Query(default=False),
-    current_user: User = Depends(require_permissions(Permission.ECG_READ)),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     """Loads a real PhysioNet MIT-BIH WFDB segment for visualization (returns 503 if uncached/offline)."""
@@ -262,7 +261,7 @@ async def load_mitdb_record_segment(
 async def analyze_ecg_signal(
     payload: EcgAnalyzeRequest,
     request: Request,
-    current_user: User = Depends(require_permissions(Permission.ECG_ANALYZE)),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -379,7 +378,7 @@ async def analyze_ecg_signal(
 @router.get("/uploads", response_model=List[EcgAnalysisSummaryOut])
 async def list_user_ecg_uploads(
     request: Request,
-    current_user: User = Depends(require_permissions(Permission.ECG_READ)),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     """Lists saved ECG signal analyses strictly scoped to the authenticated user."""
@@ -407,7 +406,7 @@ async def list_user_ecg_uploads(
 async def get_user_ecg_upload(
     analysis_id: str,
     request: Request,
-    current_user: User = Depends(require_permissions(Permission.ECG_READ)),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     rec = await _get_owned_ecg_analysis(db, analysis_id, current_user, request)
@@ -428,7 +427,7 @@ async def get_user_ecg_upload(
 async def export_user_ecg_upload(
     analysis_id: str,
     request: Request,
-    current_user: User = Depends(require_permissions(Permission.ECG_EXPORT_OWN)),
+    current_user: User = Depends(require_clinician),
     db: AsyncSession = Depends(get_db),
 ):
     rec = await _get_owned_ecg_analysis(db, analysis_id, current_user, request)
@@ -452,7 +451,7 @@ async def export_user_ecg_upload(
 async def delete_user_ecg_upload(
     analysis_id: str,
     request: Request,
-    current_user: User = Depends(require_permissions(Permission.ECG_READ)),
+    current_user: User = Depends(require_clinical_staff),
     db: AsyncSession = Depends(get_db),
 ):
     rec = await _get_owned_ecg_analysis(db, analysis_id, current_user, request)

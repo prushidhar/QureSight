@@ -50,17 +50,21 @@ export default function HistoryPage() {
   const [userRole, setUserRole] = useState<string>("CLINICIAN");
   const [rbacDeniedMsg, setRbacDeniedMsg] = useState<string | null>(null);
   const [isExportingServer, setIsExportingServer] = useState<boolean>(false);
+  const [isRoleBlocked, setIsRoleBlocked] = useState(false);
 
   useEffect(() => {
     const cachedUser = AuthService.getCachedUser();
-    if (cachedUser?.role) {
-      setUserRole(cachedUser.role.toUpperCase());
+    const role = String(cachedUser?.role || "CLINICIAN").toUpperCase();
+    setUserRole(role);
+    if (role === "ADMIN") {
+      setIsRoleBlocked(true);
+      return;
     }
     const cached = ScreeningService.getCachedScreenings();
     if (cached && cached.length > 0 && scopeMode === "own") {
       setPredictions(cached);
     }
-    ScreeningService.getScreenings(scopeMode)
+    ScreeningService.getScreenings()
       .then((records) => {
         setRbacDeniedMsg(null);
         setPredictions(records || []);
@@ -70,7 +74,7 @@ export default function HistoryPage() {
           setPredictions([]);
           setRbacDeniedMsg(
             err?.response?.data?.detail ||
-              "Patient screening history is restricted to CLINICIAN and ADMIN roles."
+              "Patient screening history is restricted to authorized clinical roles."
           );
         }
       });
@@ -102,6 +106,29 @@ export default function HistoryPage() {
       setIsExportingServer(false);
     }
   };
+
+  if (isRoleBlocked) {
+    return (
+      <div className="max-w-2xl mx-auto mt-12 p-8 bg-white rounded-3xl border border-amber-200 shadow-sm space-y-4">
+        <div className="flex items-center gap-3 text-amber-700">
+          <Lock size={22} />
+          <div>
+            <h1 className="text-xl font-bold text-[#082827]">403 Forbidden — Patient History Restricted</h1>
+            <p className="text-xs text-[#5A7470] font-mono">Admin Raw Patient Data Isolation (R4)</p>
+          </div>
+        </div>
+        <p className="text-sm text-[#5A7470]">
+          Administrator accounts manage roles, clinician assignments, and audit metadata only, and are denied access to raw patient lab, ECG, and screening histories by default.
+        </p>
+        <Link
+          href="/admin"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#006766] text-white text-xs font-semibold"
+        >
+          Open Admin &amp; Audit Console
+        </Link>
+      </div>
+    );
+  }
 
   const highRiskCount = predictions.filter((p) => p.riskLevel === "High").length;
   const lowRiskCount = predictions.filter((p) => p.riskLevel === "Low").length;

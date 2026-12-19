@@ -28,8 +28,16 @@ const nextConfig: NextConfig = {
         destination: `${backendUrl}/benchmarks/:path*`,
       },
       {
-        source: '/user/:path*',
-        destination: `${backendUrl}/user/:path*`,
+        source: '/users/:path*',
+        destination: `${backendUrl}/users/:path*`,
+      },
+      {
+        source: '/admin/:path*',
+        destination: `${backendUrl}/admin/:path*`,
+      },
+      {
+        source: '/security/:path*',
+        destination: `${backendUrl}/security/:path*`,
       },
       {
         source: '/research/:path*',

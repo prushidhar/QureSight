@@ -1,38 +1,44 @@
 from pathlib import Path
 from typing import Optional
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dataset import Dataset
 
 
 class DatasetService:
-    DATASET_DIR = Path("data/datasets")
+    DATASET_DIR = Path("data/datasets").resolve()
+
+    @staticmethod
+    def _ownership_filter(user_id: int, assigned_patient_ids: set[str] | None = None):
+        if assigned_patient_ids:
+            return or_(
+                Dataset.user_id == user_id,
+                Dataset.patient_id.in_(assigned_patient_ids),
+            )
+        return Dataset.user_id == user_id
 
     @staticmethod
     async def get_accessible_datasets(
         db: AsyncSession,
+        *,
         user_id: int,
-        organization_id: Optional[str] = None,
-        is_admin: bool = False,
+        assigned_patient_ids: set[str] | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        file_type: str | None = None,
     ) -> list[Dataset]:
-        if is_admin and organization_id:
-            stmt = select(Dataset).where(
-                or_(
-                    Dataset.user_id == user_id,
-                    Dataset.organization_id == organization_id,
-                    Dataset.is_public.is_(True),
-                )
-            )
-        else:
-            stmt = select(Dataset).where(
-                or_(
-                    Dataset.user_id == user_id,
-                    Dataset.is_public.is_(True),
-                )
-            )
-        result = await db.execute(stmt.order_by(Dataset.created_at.desc()))
+        conditions = [DatasetService._ownership_filter(user_id, assigned_patient_ids)]
+        if file_type:
+            conditions.append(Dataset.file_type == file_type.strip().lower())
+        result = await db.execute(
+            select(Dataset)
+            .where(and_(*conditions))
+            .order_by(Dataset.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
         return list(result.scalars().all())
 
     @staticmethod
@@ -40,25 +46,28 @@ class DatasetService:
         db: AsyncSession,
         dataset_id: int,
     ) -> Dataset | None:
-        result = await db.execute(select(Dataset).where(Dataset.id == dataset_id))
+        result = await db.execute(
+            select(Dataset).where(Dataset.id == dataset_id)
+        )
         return result.scalar_one_or_none()
 
     @staticmethod
-    async def create_dataset(
-        db: AsyncSession,
+    def build_dataset(
         *,
         user_id: int,
-        organization_id: Optional[str],
+        patient_id: str | None,
         name: str,
         description: str | None,
         file_name: str,
         file_path: str,
         file_type: str,
+        organization_id: Optional[str] = "org-default",
         is_public: bool = False,
     ) -> Dataset:
-        dataset = Dataset(
+        return Dataset(
             user_id=user_id,
             organization_id=organization_id or "org-default",
+            patient_id=patient_id,
             is_public=is_public,
             name=name,
             description=description,
@@ -66,7 +75,3 @@ class DatasetService:
             file_path=file_path,
             file_type=file_type,
         )
-        db.add(dataset)
-        await db.commit()
-        await db.refresh(dataset)
-        return dataset

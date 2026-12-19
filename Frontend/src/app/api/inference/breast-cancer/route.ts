@@ -1,16 +1,64 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateClinicalInputs } from "@/lib/clinicalValidation";
-import {
-  backendUnavailable503,
-  extractAuthHeaders,
-  getBackendUrl,
-  isNonFallbackUpstreamStatus,
-  relayUpstreamError,
-  requireAuthOr401,
-} from "@/lib/backendProxy";
+import { getBackendUrl, requireClinicianSession } from "@/lib/serverAuthGuard";
 
 export const maxDuration = 60; // 60-second timeout for serverless function
 
+interface DimensionDetail {
+  measured: number;
+  benignMedian: number;
+  malignantMedian: number;
+  deviationScore: number;
+  isElevated: boolean;
+}
+
+interface ClassicalAttrRaw {
+  feature_key: string;
+  feature_name?: string;
+  measured_value?: number;
+  baseline_value?: number;
+  impact_percentage?: number;
+  direction?: string;
+  description?: string;
+}
+
+interface QuantumSaliencyRaw {
+  feature_key: string;
+  feature_name?: string;
+  wire_index: number;
+  qubit_label?: string;
+  rotation_angle_rad: number;
+  saliency_percentage?: number;
+  direction?: string;
+  importance_rank?: number;
+  quantum_impact?: string;
+}
+
+interface BackendTelemetrySummary {
+  prediction_label: string;
+  calibrated_malignancy_prob: number;
+  confidence_percentage: number;
+  composite_risk_score: number;
+  risk_tier: string;
+  risk_tag: string;
+  severity: string;
+  iac_category?: string;
+  rom_estimate?: string;
+  latency_ms: number;
+  morphometric_index: number;
+  clinical_action: string;
+  morphology_summary: string;
+  quantum_expectation_val?: number;
+  qubit_expectations?: number[];
+  individual_models?: Record<string, unknown>;
+  shap_attributions?: ClassicalAttrRaw[];
+  quantum_saliency?: QuantumSaliencyRaw[];
+}
+
+interface LivePythonResponse {
+  cx: BackendTelemetrySummary;
+  tf: BackendTelemetrySummary;
+}
 
 // Empirical WDBC reference statistics for calculation
 const WDBC_BENIGN = {
@@ -59,7 +107,7 @@ const FEATURE_LABELS: Record<string, string> = {
 
 function calculateMorphometricIndex(biomarkers: Record<string, number>) {
   let weightedScore = 0;
-  const dimensionDetails: Record<string, any> = {};
+  const dimensionDetails: Record<string, DimensionDetail> = {};
 
   for (const [key, weight] of Object.entries(FEATURE_WEIGHTS)) {
     const val = Number(biomarkers[key] ?? WDBC_BENIGN[key as keyof typeof WDBC_BENIGN].med);
@@ -87,9 +135,12 @@ function calculateMorphometricIndex(biomarkers: Record<string, number>) {
 }
 
 export async function POST(req: NextRequest) {
-  const unauth = requireAuthOr401(req);
-  if (unauth) return unauth;
   try {
+    const auth = await requireClinicianSession(req);
+    if (!auth.ok) {
+      return auth.response;
+    }
+
     const body = await req.json();
     const {
       biomarkers = {},
@@ -159,61 +210,65 @@ export async function POST(req: NextRequest) {
 
     // Connect to real Python Backend (Port 8000) running trained PyTorch, PennyLane & Scikit-Learn pipelines
     const backendUrl = getBackendUrl();
-    const { headers: authHeaders } = extractAuthHeaders(req);
-    let livePythonData: any = null;
+    let livePythonData: LivePythonResponse | null = null;
 
-    try {
-      const [tfResp, cxResp] = await Promise.all([
-        fetch(`${backendUrl}/inference/breast-cancer`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({
-            model_name: "transfinite_1",
-            biomarkers: b,
-          }),
-          signal: AbortSignal.timeout(10000),
+    const [tfResp, cxResp] = await Promise.all([
+      fetch(`${backendUrl}/inference/breast-cancer`, {
+        method: "POST",
+        headers: auth.forwardHeaders,
+        body: JSON.stringify({
+          model_name: "transfinite_1",
+          biomarkers: b,
+          patient_id: patient_info?.patient_id || undefined,
+          patient_age: patient_info?.age ? Number(patient_info.age) : undefined,
         }),
-        fetch(`${backendUrl}/inference/breast-cancer`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({
-            model_name: "cx_01",
-            biomarkers: b,
-          }),
-          signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(15000),
+      }),
+      fetch(`${backendUrl}/inference/breast-cancer`, {
+        method: "POST",
+        headers: auth.forwardHeaders,
+        body: JSON.stringify({
+          model_name: "cx_01",
+          biomarkers: b,
+          patient_id: patient_info?.patient_id || undefined,
+          patient_age: patient_info?.age ? Number(patient_info.age) : undefined,
         }),
-      ]);
+        signal: AbortSignal.timeout(15000),
+      }),
+    ]);
 
-      if (isNonFallbackUpstreamStatus(tfResp.status)) {
-        return await relayUpstreamError(tfResp, "Access denied or invalid input.");
-      }
-      if (isNonFallbackUpstreamStatus(cxResp.status)) {
-        return await relayUpstreamError(cxResp, "Access denied or invalid input.");
-      }
-
-      if (tfResp.ok && cxResp.ok) {
-        const tfData = await tfResp.json();
-        const cxData = await cxResp.json();
-        if (tfData.success && cxData.success) {
-          livePythonData = {
-            tf: tfData.telemetry,
-            cx: cxData.telemetry,
-          };
-        }
-      }
-    } catch (backendErr) {
-      console.warn("Python backend connection note:", backendErr);
+    if (!tfResp.ok || !cxResp.ok) {
+      const failedResp = !tfResp.ok ? tfResp : cxResp;
+      const errJson = await failedResp.json().catch(() => ({}));
+      const msg = errJson.detail || errJson.message || errJson.error || "Inference request rejected.";
+      const passthroughHeaders: Record<string, string> = {};
+      const retryAfter = failedResp.headers.get("retry-after");
+      if (retryAfter) passthroughHeaders["Retry-After"] = retryAfter;
+      return NextResponse.json(
+        { success: false, detail: msg, error: msg },
+        { status: failedResp.status, headers: passthroughHeaders }
+      );
     }
 
-    if (!livePythonData) {
-      return backendUnavailable503("Breast Cytology (CX-01 & 8-Qubit VQC)");
+    const tfData = await tfResp.json();
+    const cxData = await cxResp.json();
+    if (!tfData.success || !cxData.success) {
+      return NextResponse.json(
+        { success: false, detail: "Inference execution failed.", error: "Inference execution failed." },
+        { status: 502 }
+      );
     }
+
+    livePythonData = {
+      tf: tfData.telemetry,
+      cx: cxData.telemetry,
+    };
 
     const cxTelemetry = livePythonData.cx;
     const tfTelemetry = livePythonData.tf;
 
     // Real Classical SHAP Attributions from trained SVM-RBF / XGBoost pipeline
-    const classicalAttributions = (cxTelemetry.shap_attributions || []).map((attr: any) => {
+    const classicalAttributions = (cxTelemetry.shap_attributions || []).map((attr: ClassicalAttrRaw) => {
       const impactVal = Number(attr.impact_percentage ?? 0);
       return {
         featureKey: attr.feature_key,
@@ -234,7 +289,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Real Quantum Saliency from trained PennyLane 8-Qubit VQC circuit
-    const quantumAttributions = (tfTelemetry.quantum_saliency || []).map((sal: any) => {
+    const quantumAttributions = (tfTelemetry.quantum_saliency || []).map((sal: QuantumSaliencyRaw) => {
       const saliencyVal = Number(sal.saliency_percentage ?? 0);
       const dim = dimensionDetails[sal.feature_key];
       const computedDir =
@@ -275,7 +330,7 @@ export async function POST(req: NextRequest) {
       try {
         const alephResp = await fetch(`${backendUrl}/inference/breast-cancer`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
+          headers: auth.forwardHeaders,
           body: JSON.stringify({
             model_name: "aleph_1",
             biomarkers: b,
@@ -283,9 +338,6 @@ export async function POST(req: NextRequest) {
           }),
           signal: AbortSignal.timeout(resolvedIbmToken ? 45000 : 10000),
         });
-        if (isNonFallbackUpstreamStatus(alephResp.status)) {
-          return await relayUpstreamError(alephResp, "Access denied or invalid input.");
-        }
         if (alephResp.ok) {
           const alephData = await alephResp.json();
           if (alephData?.telemetry) {
@@ -387,12 +439,10 @@ export async function POST(req: NextRequest) {
       timestamp: new Date().toISOString()
     };
 
-    // Screening persistence is enforced solely via FastAPI /screenings with user JWT & RBAC ownership.
     return NextResponse.json(responsePayload);
-  } catch (error: any) {
-    console.error("Inference Engine API Error:", error);
+  } catch {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to process inference" },
+      { success: false, detail: "Failed to process inference.", error: "Failed to process inference." },
       { status: 500 }
     );
   }
