@@ -592,6 +592,36 @@ async def test_rate_limiting_429_retry_after_proxy_trust_and_prod_guard():
 
 
 @pytest.mark.anyio
+async def test_main_endpoint_rate_limiting_429_and_audit():
+    _, admin_headers, _ = await _create_test_user_and_headers(email_prefix="main_rl_admin", role=ROLE_ADMIN)
+    _, clin_headers, _ = await _create_test_user_and_headers(email_prefix="main_rl_clin")
+
+    orig_limit = settings.RATE_LIMIT_PATIENT_RW_PER_MIN
+    settings.RATE_LIMIT_PATIENT_RW_PER_MIN = 2
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            statuses = []
+            retry_after_val = None
+            for _ in range(3):
+                r = await ac.get("/screenings", headers=clin_headers)
+                statuses.append(r.status_code)
+                if r.status_code == 429:
+                    retry_after_val = r.headers.get("retry-after")
+
+            assert statuses == [200, 200, 429]
+            assert retry_after_val is not None and int(retry_after_val) >= 1
+
+            logs = await ac.get("/admin/audit-logs?action=RATE_LIMIT_EXCEEDED&limit=20", headers=admin_headers)
+            assert logs.status_code == 200
+            assert any(
+                item.get("httpStatus") == 429 and item.get("action") == "RATE_LIMIT_EXCEEDED"
+                for item in logs.json().get("items", [])
+            )
+    finally:
+        settings.RATE_LIMIT_PATIENT_RW_PER_MIN = orig_limit
+
+
+@pytest.mark.anyio
 async def test_audit_log_is_strictly_append_only():
     _, admin_headers, _ = await _create_test_user_and_headers(email_prefix="audit_admin", role=ROLE_ADMIN)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:

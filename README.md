@@ -333,7 +333,12 @@ This project is licensed under the **Apache License 2.0**. This allows for permi
 
 ## R4 — Role-Based Access Control (RBAC) & Patient Data Protection
 
-See [`docs/R4_SECURITY_DEMO.md`](./docs/R4_SECURITY_DEMO.md) for the full 4-role setup and demo walkthrough.
+See [`docs/R4_SECURITY_DEMO.md`](./docs/R4_SECURITY_DEMO.md) for the full 4-role setup and demo walkthrough, or run the self-contained isolated two-role proof (`CLINICIAN` vs `ADMIN`, `403` wrong-portal & cross-role checks, main-endpoint `GET /screenings` `429` + `Retry-After`, and admin-only append-only audit log):
+
+```powershell
+cd Backend
+.\.venv\Scripts\python.exe scripts/demo_r4_security.py
+```
 
 | Role | Portal / Dashboard | Permitted | Denied (`403 Forbidden`) |
 | --- | --- | --- | --- |
@@ -352,11 +357,11 @@ See [`docs/R4_SECURITY_DEMO.md`](./docs/R4_SECURITY_DEMO.md) for the full 4-role
 
 ## R5 — Localization (EN / TE / HI), Accessible Voice Alerts, Mobile 360px & Onboarding
 
-- **Multilingual Catalog (`Frontend/src/lib/i18n/translations.ts`):** Canonical `UI_MESSAGES` catalog across **English (`en`)**, **Telugu (`te`)**, and **Hindi (`hi`)** with `206` verified keys covering navigation, auth, R4 role portals/dashboards, clinical studios, forms, results, reports, history, settings, notifications, alerts, voice controls, loading/empty/error states, and onboarding. Derived `INSTANT_TRANSLATIONS` powers 0ms switching across routes without waiting on an AI translation API. Language choice persists in `localStorage("quresight_language")` and updates `<html lang="...">`.
+- **Multilingual Catalog (`Frontend/src/lib/i18n/translations.ts`):** Canonical `UI_MESSAGES` catalog across **English (`en`)**, **Telugu (`te`)**, and **Hindi (`hi`)** with `212` verified keys covering navigation, auth, R4 role portals/dashboards, clinical studios, MIT-BIH ECG controls, forms, results, reports, history, settings, notifications, alerts, voice controls, loading/empty/error states, and onboarding. Derived `INSTANT_TRANSLATIONS` powers 0ms switching across routes without waiting on an AI translation API. Language choice persists in `localStorage("quresight_language")` and updates `<html lang="...">`.
 - **Key-Parity Check:** `cd Frontend && npm run check:i18n` verifies zero missing/empty keys, placeholder-token parity, and Telugu/Devanagari script coverage.
 - **Accessible Alerts & Privacy-Safe Voice (`Frontend/src/lib/voiceAndAudio.ts`, `AccessibleAlertBanner.tsx`, `VoiceStatusControls.tsx`):**
   - Alert severity never relies on color alone — every banner and toast includes an icon, explicit text severity label, and `role="alert"` / `role="status"` with `aria-live`.
-  - Uses Web Speech API with `te-IN`, `hi-IN`, and `en-IN` locales and displays a clear text fallback if the browser lacks that voice.
+  - Uses Web Speech API with `te-IN`, `hi-IN`, and `en-IN` locales and displays a clear text fallback if the OS/browser lacks that voice (on Windows without Telugu/Hindi speech packs installed, install the Windows Telugu/Hindi Language & Speech Packs or open in Edge/Chrome on Android for native `te-IN`/`hi-IN` speech).
   - **Privacy by default:** Clicking **Speak Status** speaks only a non-sensitive priority cue (no patient names, MRNs, lab values, or ECG readings). Detailed readouts require clicking the separate **Read Result Details** button.
   - Optional high-priority audio cue never autoplays before user interaction; mute and volume controls persist in `localStorage` and are available on result cards and `/settings`.
 - **Mobile 360px & Accessibility:** Clean 360px header/drawers/toasts, `prefers-reduced-motion: reduce` support (`MotionConfig reducedMotion="user"` + CSS media query), visible `:focus-visible` outlines, and keyboard **Skip to main content** link.

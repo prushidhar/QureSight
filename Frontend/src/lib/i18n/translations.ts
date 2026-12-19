@@ -267,6 +267,14 @@ export const UI_MESSAGES: Record<SupportedLanguage, Record<string, string>> = {
     "portal.readOnly": "Read-Only",
     "portal.uploadCsvLab": "Upload Lab CSV",
     "portal.myReports": "My Screening Reports",
+
+    // R3 MIT-BIH ECG Signal Studio & Reports
+    "ecg.mitbihTitle": "PhysioNet MIT-BIH Single-Lead ECG Beat Classifier",
+    "ecg.loadAnalyze": "Load & Analyze Record",
+    "ecg.quickLoad": "Quick Load",
+    "ecg.upload1d": "Upload 1D Waveform",
+    "ecg.highlightedAbnormal": "Highlighted Abnormal Beats",
+    "report.onePageClinician": "1-Page Clinician Report",
   },
 
   te: {
@@ -499,6 +507,14 @@ export const UI_MESSAGES: Record<SupportedLanguage, Record<string, string>> = {
     "portal.readOnly": "చదవడానికి మాత్రమే",
     "portal.uploadCsvLab": "ల్యాబ్ CSV అప్‌లోడ్",
     "portal.myReports": "నా స్క్రీనింగ్ నివేదికలు",
+
+    // R3 MIT-BIH ECG Signal Studio & Reports
+    "ecg.mitbihTitle": "ఫిజియోనెట్ MIT-BIH సింగిల్-లీడ్ ECG బీట్ క్లాసిఫైయర్",
+    "ecg.loadAnalyze": "రికార్డ్ లోడ్ & విశ్లేషించు",
+    "ecg.quickLoad": "త్వరిత లోడ్",
+    "ecg.upload1d": "1D వేవ్‌ఫార్మ్ అప్‌లోడ్",
+    "ecg.highlightedAbnormal": "హైలైట్ చేయబడిన అసాధారణ బీట్‌లు",
+    "report.onePageClinician": "1-పేజీ వైద్యుని నివేదిక",
   },
 
   hi: {
@@ -731,6 +747,14 @@ export const UI_MESSAGES: Record<SupportedLanguage, Record<string, string>> = {
     "portal.readOnly": "केवल पढ़ने के लिए",
     "portal.uploadCsvLab": "लैब CSV अपलोड करें",
     "portal.myReports": "मेरी स्क्रीनिंग रिपोर्ट",
+
+    // R3 MIT-BIH ECG Signal Studio & Reports
+    "ecg.mitbihTitle": "फिजियोनेट MIT-BIH सिंगल-लीड ECG बीट क्लासीफायर",
+    "ecg.loadAnalyze": "रिकॉर्ड लोड व विश्लेषण करें",
+    "ecg.quickLoad": "त्वरित लोड",
+    "ecg.upload1d": "1D वेवफॉर्म अपलोड करें",
+    "ecg.highlightedAbnormal": "हाइलाइट की गई असामान्य धड़कनें",
+    "report.onePageClinician": "1-पेज चिकित्सक रिपोर्ट",
   },
 };
 
