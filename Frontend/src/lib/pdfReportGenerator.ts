@@ -1387,18 +1387,20 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
   }
   const sig = `QS-1P-${Math.abs(hash).toString(16).padStart(6, "0").slice(0, 6).toUpperCase()}`;
 
-  // 1. Compact Header Banner (0..24mm)
+  // 1. Compact Header Banner (0..24mm) - put metadata on top-right so long cohort titles never collide
   doc.setFillColor(...C.ink);
   doc.rect(0, 0, PW, 24, "F");
-  doc.setFontSize(14);
+  doc.setFontSize(13.5);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...C.white);
   doc.text("QureSight - One-Page Clinician Report", M, 10);
-  doc.setFontSize(8);
+  doc.setFontSize(7.2);
   doc.setFont("helvetica", "normal");
-  doc.setTextColor(210, 224, 232);
-  doc.text(cleanPdfText(`${payload.moduleTitle} | Cohort: ${payload.cohortName}`), M, 17);
-  doc.text(cleanPdfText(`Ref: ${sig} | ${reportDate}`), PW - M, 17, { align: "right" });
+  doc.setTextColor(185, 205, 218);
+  doc.text(cleanPdfText(`Ref: ${sig} | ${reportDate}`), PW - M, 10, { align: "right" });
+  doc.setFontSize(8);
+  doc.setTextColor(215, 228, 236);
+  doc.text(cleanPdfText(`${payload.moduleTitle} | Cohort: ${payload.cohortName}`), M, 17.5);
 
   // 2. Patient Intake & Overall Verdict Card (28..56mm)
   let y = 28;
@@ -1454,7 +1456,7 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
   doc.text(cleanPdfText(`CLASSICAL BASELINE: ${payload.classicalSummary.modelName}`).slice(0, 48), M + 3, y + 5.5);
   doc.setFontSize(9);
   doc.setTextColor(...C.ink);
-  doc.text(cleanPdfText(`${payload.classicalSummary.prediction} (${Number(payload.classicalSummary.probabilityPct).toFixed(1)}%)`), M + 3, y + 11.5);
+  doc.text(cleanPdfText(`${payload.classicalSummary.prediction} (Risk: ${Number(payload.classicalSummary.probabilityPct).toFixed(1)}%)`), M + 3, y + 11.5);
   doc.setFontSize(7);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...C.slate);
@@ -1468,7 +1470,7 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
   doc.text(cleanPdfText(`QUANTUM VQC ENGINE: ${payload.quantumSummary.modelName}`).slice(0, 48), M + colW + 7, y + 5.5);
   doc.setFontSize(9);
   doc.setTextColor(...C.ink);
-  doc.text(cleanPdfText(`${payload.quantumSummary.prediction} (${Number(payload.quantumSummary.probabilityPct).toFixed(1)}%)`), M + colW + 7, y + 11.5);
+  doc.text(cleanPdfText(`${payload.quantumSummary.prediction} (Risk: ${Number(payload.quantumSummary.probabilityPct).toFixed(1)}%)`), M + colW + 7, y + 11.5);
   doc.setFontSize(7);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...C.slate);
@@ -1495,9 +1497,12 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
     .slice(0, 6);
 
   const topNames = sortedDrivers.slice(0, 3).map((d) => cleanPdfText(d.featureName)).join(", ");
+  const hasRiskDriver = sortedDrivers.some((d) => d.direction === "risk_elevating");
   const autoExplanation =
     payload.explainabilityNote ||
-    `Primary diagnostic drivers in this evaluation: ${topNames || "clinical biomarker panel"}. Values outside physiological reference ranges elevated the composite risk index.`;
+    (isHighRisk || hasRiskDriver
+      ? `Primary diagnostic drivers in this evaluation: ${topNames || "clinical biomarker panel"}. Elevated readings pushed the risk assessment higher.`
+      : `Evaluated markers (${topNames || "clinical biomarker panel"}) align with benign / normal reference baselines, supporting a low-risk assessment.`);
   y = wrappedText(doc, cleanPdfText(autoExplanation), y, 7.8, C.slate);
 
   autoTable(doc, {
@@ -1509,12 +1514,22 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
       cleanPdfText(d.featureName),
       cleanPdfText(d.measuredValue),
       cleanPdfText(d.normalReference),
-      cleanPdfText(d.statusLabel || (d.direction === "risk_elevating" ? "Risk-Elevating" : d.direction === "protective" ? "Protective" : "Baseline")),
+      cleanPdfText(d.statusLabel || (d.direction === "risk_elevating" ? "Elevated Risk" : d.direction === "protective" ? "Within Normal" : "Baseline")),
       `${d.direction === "protective" ? "-" : "+"}${Math.abs(Number(d.impactPercentage)).toFixed(1)}%`,
     ]),
     headStyles: { fillColor: C.ink, textColor: C.white, fontSize: 7.5, fontStyle: "bold", cellPadding: 2 },
     bodyStyles: { fontSize: 7.5, textColor: C.ink, cellPadding: 2 },
     alternateRowStyles: { fillColor: C.cream },
+    didParseCell: (hookData: any) => {
+      if (hookData.section === "body" && (hookData.column.index === 4 || hookData.column.index === 5)) {
+        const signalText = String(hookData.row.raw?.[4] ?? "").toLowerCase();
+        if (signalText.includes("elevated") || signalText.includes("anemic") || signalText.includes("hyper") || signalText.includes("high")) {
+          hookData.cell.styles.textColor = C.red;
+        } else {
+          hookData.cell.styles.textColor = C.green;
+        }
+      }
+    },
     columnStyles: {
       0: { cellWidth: 11, halign: "center", fontStyle: "bold" },
       1: { cellWidth: 43, fontStyle: "bold" },
@@ -1655,19 +1670,26 @@ export function downloadBreastCancerOnePageReport(
   const rawAttrs = tfData?.shap_attributions?.length
     ? tfData.shap_attributions
     : screeningResult?.shap_attributions || [];
+  const overallIsHighRisk =
+    Number(tfData?.risk_score ?? screeningResult?.composite_risk_score ?? 0) >= 50 ||
+    /malignant/i.test(String(tfData?.prediction_label || screeningResult?.prediction_label || ""));
 
   const topDrivers: OnePageFeatureDriver[] = rawAttrs.map((a: any) => {
     const key = a.feature_key || a.featureKey || "";
     const rule = clinicalRanges[key];
-    const val = a.measuredValue ?? a.measured_value ?? biomarkers[key] ?? 0;
+    const val = Number(a.measuredValue ?? a.measured_value ?? biomarkers[key] ?? 0);
+    const dim = screeningResult?.dimension_details?.[key];
+    const isOutOfNormal = Boolean(dim?.is_elevated ?? dim?.isElevated);
+    const isRiskElev =
+      isOutOfNormal || (overallIsHighRisk && a.direction === "risk_elevating");
     const decimals = /smooth|compact|concav/i.test(key) ? 3 : 1;
     return {
       featureName: a.featureName || a.feature_name || rule?.label || key,
-      measuredValue: `${Number(val).toFixed(decimals)} ${rule?.unit || ""}`.trim(),
+      measuredValue: `${val.toFixed(decimals)} ${rule?.unit || ""}`.trim(),
       normalReference: rule?.normalReference || `Median ${a.baselineValue ?? a.baseline_value ?? ""}`,
       impactPercentage: Number(a.impactPercentage ?? a.impact_percentage ?? 0),
-      direction: a.direction === "risk_elevating" ? "risk_elevating" : "protective",
-      statusLabel: a.direction === "risk_elevating" ? "Elevated Risk" : "Normal / Protective",
+      direction: isRiskElev ? "risk_elevating" : "protective",
+      statusLabel: isRiskElev ? "Elevated Risk" : "Within Normal",
     };
   });
 
@@ -1696,7 +1718,10 @@ export function downloadBreastCancerOnePageReport(
       latencyMs: tfData?.latency_ms,
     },
     clinicalMetrics: [
-      { label: "Morphometric Index", value: `${Number(screeningResult?.morphometric_index ?? 0).toFixed(1)} / 100` },
+      {
+        label: "Cellular Abnormality Index",
+        value: `${Number(screeningResult?.morphometric_index ?? 0).toFixed(1)} / 100 (0 = Benign Baseline)`,
+      },
       ...(screeningResult?.execution_mode
         ? [{ label: "Execution", value: screeningResult.execution_mode === "real_ibm_qpu" ? "IBM QPU Bridge" : "Local Simulator" }]
         : []),

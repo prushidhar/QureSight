@@ -289,7 +289,8 @@ export default function BreastCancerDetailPage() {
           const numAge = parseInt(parsed.patientAge, 10);
           if (!isNaN(numAge)) setPatientAge(numAge);
         }
-        if (parsed.patientGender) setPatientGender(parsed.patientGender);
+        // Keep WDBC breast cytopathology screening sex aligned with female cytology cohort reference
+        setPatientGender("Female");
       }
     } catch {}
   }, []);
@@ -1728,7 +1729,7 @@ export default function BreastCancerDetailPage() {
                           patientName: patientName.trim() || "Patient",
                           patientId: patientId || "QS-BC-001",
                           patientAge: patientAge || 48,
-                          patientGender: patientGender || "Female",
+                          patientGender: "Female",
                         },
                         formValues,
                         screeningResult,

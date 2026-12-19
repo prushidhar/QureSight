@@ -205,23 +205,27 @@ export async function POST(req: NextRequest) {
           measured_value: b[k],
           baseline_value: WDBC_BENIGN[k as keyof typeof WDBC_BENIGN]?.med ?? 0,
           impact_percentage: Number(impact.toFixed(1)),
-          direction: impact >= 0 ? "risk_elevating" : "protective",
+          direction: dim?.isElevated || impact > 5 ? "risk_elevating" : "protective",
           description: `${FEATURE_LABELS[k] || k} deviation from benign baseline`,
         };
       });
 
       const qSaliency = featureKeys.map((k, idx) => {
         const val = b[k];
+        const dim = dimensionDetails[k];
         const rotAngle = ((val - (WDBC_BENIGN[k as keyof typeof WDBC_BENIGN]?.med ?? 0)) / 10) * Math.PI;
+        const salPct = Number((FEATURE_WEIGHTS[k] * 100).toFixed(1));
+        const isElev = Boolean(dim?.isElevated || (dim?.deviationScore ?? 0) > 25);
         return {
           feature_key: k,
           feature_name: FEATURE_LABELS[k] || k,
           wire_index: idx,
           qubit_label: `Qubit q[${idx}]`,
           rotation_angle_rad: Number(rotAngle.toFixed(3)),
-          saliency_percentage: Number((FEATURE_WEIGHTS[k] * 100).toFixed(1)),
+          saliency_percentage: salPct,
+          direction: isElev ? "risk_elevating" : "protective",
           importance_rank: idx + 1,
-          quantum_impact: `+${(FEATURE_WEIGHTS[k] * 100).toFixed(1)}% impact`,
+          quantum_impact: `${isElev ? "+" : "-"}${salPct.toFixed(1)}% ${isElev ? "risk-elevating" : "protective"}`,
         };
       });
 
@@ -278,6 +282,14 @@ export async function POST(req: NextRequest) {
     // Real Quantum Saliency from trained PennyLane 8-Qubit VQC circuit
     const quantumAttributions = (tfTelemetry.quantum_saliency || []).map((sal: any) => {
       const saliencyVal = Number(sal.saliency_percentage ?? 0);
+      const dim = dimensionDetails[sal.feature_key];
+      const computedDir =
+        sal.direction === "risk_elevating" || sal.direction === "protective"
+          ? sal.direction
+          : dim?.isElevated || (dim?.deviationScore ?? 0) > 25
+            ? "risk_elevating"
+            : "protective";
+      const isRiskElevating = computedDir === "risk_elevating";
       return {
         featureKey: sal.feature_key,
         feature_key: sal.feature_key,
@@ -289,11 +301,11 @@ export async function POST(req: NextRequest) {
         saliency_percentage: saliencyVal,
         impactPercentage: Math.abs(saliencyVal),
         impact_percentage: Math.abs(saliencyVal),
-        rawImpact: saliencyVal / 100.0,
-        direction: "risk_elevating",
+        rawImpact: (isRiskElevating ? 1 : -1) * (Math.abs(saliencyVal) / 100.0),
+        direction: computedDir,
         importance_rank: sal.importance_rank,
-        quantumImpact: sal.quantum_impact || `+${saliencyVal.toFixed(1)}% impact`,
-        quantum_impact: sal.quantum_impact || `+${saliencyVal.toFixed(1)}% impact`,
+        quantumImpact: sal.quantum_impact || `${isRiskElevating ? "+" : "-"}${Math.abs(saliencyVal).toFixed(1)}% ${isRiskElevating ? "risk-elevating" : "protective"}`,
+        quantum_impact: sal.quantum_impact || `${isRiskElevating ? "+" : "-"}${Math.abs(saliencyVal).toFixed(1)}% ${isRiskElevating ? "risk-elevating" : "protective"}`,
         measuredValue: Number(b[sal.feature_key] ?? 0),
         measured_value: Number(b[sal.feature_key] ?? 0),
         baselineValue: Number(WDBC_BENIGN[sal.feature_key as keyof typeof WDBC_BENIGN]?.med ?? 0),

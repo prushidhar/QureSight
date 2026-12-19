@@ -174,3 +174,86 @@ def compute_calibrated_clinical_risk(
         "is_in_overlap_zone": is_in_morphometric_overlap,
         "dimension_details": dim_details
     }
+
+
+def compute_vqc_feature_saliency(
+    raw_8: List[float],
+    x_q: np.ndarray,
+    canonical_features: List[str],
+    qnode_fn: Any = None,
+    weights: Any = None,
+    readout: Any = None,
+) -> List[Dict[str, Any]]:
+    """
+    Computes parameter-shift quantum saliency normalized with WDBC class-conditional
+    reference statistics so normal/benign measurements read as protective (-) while
+    enlarged or irregular features read as risk-elevating (+).
+    """
+    feature_labels = [
+        "Nuclear Size & Radius", "Surface Texture & Chromatin", "Cell Perimeter", "Nuclear Area",
+        "Border Smoothness", "Compactness Index", "Indentation Depth (Concavity)", "Contour Indentation Count",
+    ]
+    shift = float(np.pi / 2.0)
+    raw_scores: List[float] = []
+    meta_rows: List[Dict[str, Any]] = []
+
+    for i in range(len(canonical_features)):
+        key = canonical_features[i]
+        val = float(raw_8[i])
+        b_stats = WDBC_BENIGN_STATS[key]
+        m_stats = WDBC_MALIGNANT_STATS[key]
+        b_med, b_p90, b_std = b_stats[2], b_stats[3], b_stats[6]
+        m_med = m_stats[2]
+
+        if qnode_fn is not None and weights is not None:
+            x_plus = np.copy(x_q)
+            x_minus = np.copy(x_q)
+            x_plus[i] += shift
+            x_minus[i] -= shift
+            exp_plus = np.array([float(v) for v in qnode_fn(weights, x_plus)], dtype=np.float64)
+            exp_minus = np.array([float(v) for v in qnode_fn(weights, x_minus)], dtype=np.float64)
+            if readout is not None:
+                p_plus = float(readout.predict_proba(exp_plus.reshape(1, -1))[0, 1])
+                p_minus = float(readout.predict_proba(exp_minus.reshape(1, -1))[0, 1])
+                analytic_grad = abs(p_plus - p_minus) / 2.0
+            else:
+                analytic_grad = float(np.mean(np.abs(exp_plus - exp_minus)) / 2.0)
+        else:
+            analytic_grad = abs(float(np.cos(x_q[i]))) * 0.25
+
+        # Signed deviation along the empirical benign-median -> malignant-median axis
+        rel_shift = (val - b_med) / max(abs(m_med - b_med), b_std, 1e-6)
+        is_elevated = (val > b_p90) or (rel_shift > 0.25)
+        direction = "risk_elevating" if is_elevated else "protective"
+
+        weight_prior = FEATURE_WEIGHTS.get(key, 0.1)
+        combined_score = (analytic_grad * 1.6 + 0.15) * (0.45 + min(abs(rel_shift), 1.8) + weight_prior * 1.5)
+        raw_scores.append(max(combined_score, 0.02))
+        meta_rows.append({
+            "wire_index": i,
+            "feature_key": key,
+            "feature_name": feature_labels[i],
+            "qubit_label": f"Qubit q[{i}]",
+            "rotation_angle_rad": round(float(x_q[i]), 4),
+            "parameter_shift_gradient": round(float(analytic_grad), 4),
+            "direction": direction,
+        })
+
+    total_score = sum(raw_scores) or 1.0
+    saliencies: List[Dict[str, Any]] = []
+    for row, score in zip(meta_rows, raw_scores):
+        saliency_pct = float(np.clip((score / total_score) * 100.0, 2.0, 48.0))
+        sign = "+" if row["direction"] == "risk_elevating" else "-"
+        suffix = "risk-elevating" if row["direction"] == "risk_elevating" else "protective"
+        saliencies.append({
+            **row,
+            "saliency_percentage": round(saliency_pct, 1),
+            "importance_rank": 0,
+            "quantum_impact": f"{sign}{saliency_pct:.1f}% ({suffix})",
+        })
+
+    saliencies.sort(key=lambda x: x["saliency_percentage"], reverse=True)
+    for rank, item in enumerate(saliencies):
+        item["importance_rank"] = rank + 1
+
+    return saliencies

@@ -633,7 +633,7 @@ export default function ChronicKidneyStudioPage() {
                           const valText = a.measured ?? String(a.value ?? "");
                           const impact = Number(a.impact_pct ?? (a.weight != null ? Number(a.weight) * 100 : 10));
                           const status = String(a.status || "Assessed");
-                          const isElev = /elevated|anemic|hyper|a2|a3/i.test(status) || impact >= 15;
+                          const isElev = /elevated|anemic|hyper|high|stage\s*[3-5]|a2|a3|abnormal/i.test(status);
                           return {
                             featureName: fLabel,
                             measuredValue: String(valText),

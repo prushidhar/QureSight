@@ -27,7 +27,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from risk_stratification_engine import compute_calibrated_clinical_risk
+from risk_stratification_engine import compute_calibrated_clinical_risk, compute_vqc_feature_saliency
 
 ARTIFACTS_DIR = os.path.join(SCRIPT_DIR, "artifacts_v1")
 
@@ -201,45 +201,15 @@ class Aleph1QpuPipeline:
         return p_mal, expval, hardware_receipt, exec_mode
 
     def compute_quantum_saliency(self, raw_8: List[float], x_q: np.ndarray) -> List[Dict[str, Any]]:
-        """Computes analytic parameter-shift quantum saliency gradients d<Z>/dx_k."""
-        feature_labels = [
-            "Nuclear Size & Radius", "Surface Texture & Chromatin", "Cell Perimeter", "Nuclear Area",
-            "Border Smoothness", "Compactness Index", "Indentation Depth (Concavity)", "Contour Indentation Count"
-        ]
-        
-        saliencies = []
-        shift = np.pi / 2.0
-        for i in range(8):
-            if HAVE_PENNYLANE:
-                x_plus = np.copy(x_q)
-                x_minus = np.copy(x_q)
-                x_plus[i] += shift
-                x_minus[i] -= shift
-                
-                exp_plus = float(vqc_circuit(self.weights, x_plus)[0])
-                exp_minus = float(vqc_circuit(self.weights, x_minus)[0])
-                analytic_grad = abs(exp_plus - exp_minus) / 2.0
-            else:
-                analytic_grad = abs(float(np.cos(x_q[i]))) * 0.25
-
-            saliency_pct = float(np.clip(analytic_grad * 60.0 + (abs(raw_8[i] - 12.0) * 1.8), 2.0, 98.0))
-            saliencies.append({
-                "wire_index": i,
-                "feature_key": CANONICAL_FEATURES[i],
-                "feature_name": feature_labels[i],
-                "qubit_label": f"Qubit q[{i}]",
-                "rotation_angle_rad": round(float(x_q[i]), 4),
-                "parameter_shift_gradient": round(float(analytic_grad), 4),
-                "saliency_percentage": round(saliency_pct, 2),
-                "importance_rank": 0,
-                "quantum_impact": f"+{saliency_pct:.1f}% impact"
-            })
-            
-        saliencies.sort(key=lambda x: x["saliency_percentage"], reverse=True)
-        for rank, item in enumerate(saliencies):
-            item["importance_rank"] = rank + 1
-
-        return saliencies
+        """Computes readout-aware parameter-shift quantum saliency gradients with benign/risk polarity."""
+        return compute_vqc_feature_saliency(
+            raw_8=raw_8,
+            x_q=x_q,
+            canonical_features=CANONICAL_FEATURES,
+            qnode_fn=vqc_circuit if HAVE_PENNYLANE else None,
+            weights=self.weights,
+            readout=self.readout,
+        )
 
     def predict(self, biomarkers: Dict[str, float], ibm_token: Optional[str] = None) -> Dict[str, Any]:
         """Executes IBM Quantum pipeline with honest execution target and validated gradients."""

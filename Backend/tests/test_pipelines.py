@@ -33,6 +33,10 @@ async def test_breast_cancer_transfinite():
     assert "telemetry" in data
     assert "prediction_label" in data["telemetry"]
     assert "confidence_percentage" in data["telemetry"]
+    assert data["telemetry"]["prediction_label"] == "Benign"
+    for sal in data["telemetry"]["quantum_saliency"]:
+        assert sal["direction"] == "protective"
+        assert sal["saliency_percentage"] < 60.0
 
 @pytest.mark.anyio
 async def test_breast_cancer_classical_cx01():
