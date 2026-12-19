@@ -51,7 +51,7 @@ class EcgAnalyzeRequest(BaseModel):
     start_sec: float = Field(default=0.0, ge=0.0, le=1800.0)
     duration_sec: float = Field(default=12.0, ge=2.0, le=30.0)
     include_reference_annotations: bool = Field(default=True)
-    fetch_if_missing: bool = Field(default=False)
+    fetch_if_missing: bool = Field(default=True)
     signal_mv: Optional[List[float]] = Field(
         default=None,
         description="Optional uploaded 1D single-lead ECG voltage array in mV",

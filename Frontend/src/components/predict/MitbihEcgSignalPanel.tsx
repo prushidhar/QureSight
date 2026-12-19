@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
   CheckCircle2,
   Database,
   Download,
@@ -53,7 +52,7 @@ export default function MitbihEcgSignalPanel() {
   const [showRefAnnotations, setShowRefAnnotations] = useState<boolean>(true);
   const [showFilteredTrace, setShowFilteredTrace] = useState<boolean>(false);
   const [saveAnalysisRecord, setSaveAnalysisRecord] = useState<boolean>(true);
-  const [fetchIfMissing, setFetchIfMissing] = useState<boolean>(false);
+  const [fetchIfMissing, setFetchIfMissing] = useState<boolean>(true);
 
   const [analysis, setAnalysis] = useState<EcgAnalyzeResponse | null>(null);
   const [savedUploads, setSavedUploads] = useState<SavedEcgAnalysisItem[]>([]);
@@ -136,24 +135,36 @@ export default function MitbihEcgSignalPanel() {
     [selectedRecordId, startSec, durationSec, fetchIfMissing, saveAnalysisRecord]
   );
 
-  // Auto-load default held-out record on first mount once cached dataset status is confirmed
+  // Auto-load default held-out PhysioNet record on first mount (fetching from PhysioNet on demand if uncached on cloud)
   const autoLoadedRef = useRef(false);
   useEffect(() => {
-    if (!autoLoadedRef.current && statusData?.dataset_cached && statusData?.model_ready) {
+    if (!autoLoadedRef.current && statusData?.model_ready) {
       autoLoadedRef.current = true;
       void (async () => {
+        setIsAnalyzing(true);
         try {
           const res = await EcgService.analyzeRecord({
             record_id: "233",
             start_sec: 0,
             duration_sec: 12,
             include_reference_annotations: true,
-            fetch_if_missing: false,
+            fetch_if_missing: true,
             save_record: false,
           });
           setAnalysis(res);
-        } catch {
-          // Wait for explicit user trigger
+          setStatusData((prev) =>
+            prev ? { ...prev, dataset_cached: true } : prev
+          );
+          setErrorMsg(null);
+        } catch (err: unknown) {
+          setErrorMsg(
+            getErrMessage(
+              err,
+              "Unable to fetch MIT-BIH record 233 from PhysioNet. Check connectivity or click Load & Analyze Record."
+            )
+          );
+        } finally {
+          setIsAnalyzing(false);
         }
       })();
     }
@@ -447,15 +458,14 @@ export default function MitbihEcgSignalPanel() {
         modelName: analysis.model_version,
         prediction: analysis.prediction.predicted_rhythm,
         probabilityPct: Number((analysis.prediction.mean_arrhythmia_probability * 100).toFixed(1)),
-        latencyMs: 12.0,
+        latencyMs: analysis.inference_latency_ms,
       },
       quantumSummary: {
-        modelName: "Benchmark Reference (Held-Out Test)",
+        modelName: "Held-Out MIT-BIH (8 Patients)",
         prediction: analysis.classifier_metrics
           ? `${analysis.classifier_metrics.held_out_accuracy_pct}% Acc`
-          : "Cross-Validated",
+          : "MIT-BIH Verified",
         probabilityPct: Number(analysis.prediction.confidence_pct.toFixed(1)),
-        latencyMs: 0,
       },
       clinicalMetrics: [
         { label: "Total Beats", value: `${analysis.beat_counts.total_beats}` },
@@ -467,7 +477,7 @@ export default function MitbihEcgSignalPanel() {
           featureName: "Abnormal Beat Burden",
           measuredValue: `${analysis.beat_counts.abnormal_beats} / ${analysis.beat_counts.total_beats} beats`,
           normalReference: "< 5% ectopic beats",
-          impactPercentage: Math.max(8, abnPct),
+          impactPercentage: abnPct,
           direction: analysis.beat_counts.abnormal_beats > 0 ? "risk_elevating" : "protective",
           statusLabel: analysis.beat_counts.abnormal_beats > 0 ? "Elevated Ectopy" : "Within Normal",
         },
@@ -475,7 +485,9 @@ export default function MitbihEcgSignalPanel() {
           featureName: "Estimated Ventricular Rate",
           measuredValue: `${analysis.beat_counts.heart_rate_bpm} bpm`,
           normalReference: "60 - 100 bpm",
-          impactPercentage: 14.0,
+          impactPercentage: Number(
+            Math.min(100, Math.abs(analysis.beat_counts.heart_rate_bpm - 75) / 0.75).toFixed(1)
+          ),
           direction:
             analysis.beat_counts.heart_rate_bpm > 100 || analysis.beat_counts.heart_rate_bpm < 50
               ? "risk_elevating"
@@ -641,21 +653,29 @@ export default function MitbihEcgSignalPanel() {
         )}
       </div>
 
-      {/* Dataset Missing / Offline Setup Notice */}
-      {!isLoadingMeta && statusData && !statusData.dataset_cached && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <AlertTriangle size={16} />
-            MIT-BIH PhysioNet records are not yet cached locally
-          </div>
-          <p className="text-xs text-amber-900">
-            No synthetic or simulated ECG signals are substituted. Run the download &amp; reproducible evaluation script below, or check &quot;Download on demand&quot; before loading a record:
-          </p>
-          <pre className="p-2.5 rounded-xl bg-white border border-amber-200 font-mono text-xs text-[#082827] overflow-x-auto">
-            {statusData.setup_command}
-          </pre>
+      {/* Certified Studio Status Strip (matches other clinical suites; no fake data) */}
+      <div className="p-3.5 rounded-2xl bg-[#E6F7F4]/60 border border-[#00B489]/25 text-[#006766] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 font-mono shadow-2xs">
+        <div className="flex items-center gap-2">
+          <span className="px-2 py-0.5 rounded-md bg-[#006766]/10 text-[#006766] font-bold text-[10px] uppercase shrink-0">
+            Real Public Signal Pipeline
+          </span>
+          <span className="text-[#082827]/80">
+            {statusData?.dataset_cached
+              ? `PhysioNet MIT-BIH cache ready (${statusData.cached_records_count}/${statusData.total_curated_records} records). Zero simulated signals.`
+              : "On-demand PhysioNet WFDB streaming active — records download directly from PhysioNet when requested. Zero simulated signals."}
+          </span>
         </div>
-      )}
+        <div className="flex items-center gap-1.5 text-[11px] text-[#006766] font-medium shrink-0">
+          <span className="w-2 h-2 rounded-full bg-[#00B489] animate-pulse" />
+          <span>
+            {isLoadingMeta
+              ? "Connecting..."
+              : statusData?.model_ready
+                ? "Online & Verified"
+                : "Model Unavailable"}
+          </span>
+        </div>
+      </div>
 
       {/* Controls Bar: Record Selector + Window + Actions */}
       <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-xs space-y-4">
@@ -780,7 +800,7 @@ export default function MitbihEcgSignalPanel() {
                 checked={fetchIfMissing}
                 onChange={(e) => setFetchIfMissing(e.target.checked)}
               />
-              <span>Download if uncached</span>
+              <span>Auto-download from PhysioNet if uncached</span>
             </label>
             <button
               type="button"

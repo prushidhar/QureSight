@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -368,8 +369,10 @@ class EcgSignalClassifier:
                 "Run `python Backend/scripts/train_ecg_mitdb.py` first."
             )
 
+        t_start = time.perf_counter()
         cleaned = clean_ecg_signal(signal_mv, sampling_rate=sampling_rate)
         r_peaks = detect_r_peaks(cleaned, sampling_rate=sampling_rate)
+        t_peaks = time.perf_counter()
         feats = extract_beat_features(cleaned, r_peaks, sampling_rate=sampling_rate)
 
         detected_beats: List[Dict[str, Any]] = []
@@ -403,6 +406,11 @@ class EcgSignalClassifier:
                         "normal_probability": round(float(1.0 - p_arrh), 4),
                     }
                 )
+
+        t_end = time.perf_counter()
+        beat_detection_ms = round((t_peaks - t_start) * 1000.0, 2)
+        classification_ms = round((t_end - t_peaks) * 1000.0, 2)
+        inference_latency_ms = round((t_end - t_start) * 1000.0, 2)
 
         total_beats = len(detected_beats)
         abnormal_burden_pct = round((abnormal_beats / total_beats) * 100.0, 1) if total_beats > 0 else 0.0
@@ -480,6 +488,9 @@ class EcgSignalClassifier:
             "detected_beats": detected_beats,
             "reference_annotations": reference_annotations or [],
             "model_version": MODEL_VERSION,
+            "inference_latency_ms": inference_latency_ms,
+            "beat_detection_ms": beat_detection_ms,
+            "classification_ms": classification_ms,
             "classifier_metrics": eval_summary,
         }
 

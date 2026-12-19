@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
 import {
+  backendUnavailable503,
   extractAuthHeaders,
   getBackendUrl,
   isNonFallbackUpstreamStatus,
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     sampleType = (body.sample_type || "mi").toLowerCase().trim();
     patientAge = body.patient_age;
   } catch {
-    // default to mi
+    // keep default sample_type
   }
 
   if (patientAge !== undefined && patientAge !== null && patientAge !== "") {
@@ -42,15 +42,14 @@ export async function POST(req: NextRequest) {
   }
 
   const backendUrl = getBackendUrl();
-  const targetEndpoint = `${backendUrl}/inference/cardiac-demo`;
   const { headers: authHeaders } = extractAuthHeaders(req);
 
   try {
-    const resp = await fetch(targetEndpoint, {
+    const resp = await fetch(`${backendUrl}/inference/cardiac-demo`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify({ sample_type: sampleType, ...(patientAge !== undefined ? { patient_age: patientAge } : {}) }),
-      signal: AbortSignal.timeout(8000), // Fast 8s timeout to avoid Vercel edge termination
+      signal: AbortSignal.timeout(12000),
     });
 
     if (resp.ok) {
@@ -59,19 +58,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(liveData);
       }
     }
-    if (isNonFallbackUpstreamStatus(resp.status)) {
-      return await relayUpstreamError(resp, "Invalid cardiac demo parameter.");
+    if (isNonFallbackUpstreamStatus(resp.status) || resp.status === 404 || resp.status === 503) {
+      return await relayUpstreamError(resp, "Cardiac ECG demo engine error.");
     }
-    console.warn(`[Cardiac Demo API] Upstream backend returned HTTP ${resp.status}. Activating autonomous edge engine.`);
-  } catch (error: any) {
-    console.warn(`[Cardiac Demo API] Upstream fetch note (${error?.message}). Activating autonomous edge engine.`);
+    return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
+  } catch {
+    return backendUnavailable503("Trained Cardiac ECG Dual-Engine");
   }
-
-  // Autonomous Edge Engine Fallback
-  const edgeTelemetry = generateCardiacTelemetry({
-    sampleType: sampleType,
-    filename: `sample_${sampleType}.jpg`,
-  });
-
-  return NextResponse.json(edgeTelemetry, { status: 200 });
 }

@@ -66,3 +66,11 @@ export async function relayUpstreamError(
     { status: res.status }
   );
 }
+
+export function backendUnavailable503(modelLabel: string): NextResponse {
+  const detail = `${modelLabel} backend model is currently unavailable. No simulated or fallback predictions are returned.`;
+  return NextResponse.json(
+    { success: false, detail, error: detail },
+    { status: 503 }
+  );
+}

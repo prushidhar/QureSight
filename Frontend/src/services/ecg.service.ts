@@ -123,6 +123,9 @@ export interface EcgAnalyzeResponse {
   detected_beats: DetectedEcgBeat[];
   reference_annotations: ReferenceEcgAnnotation[];
   model_version: string;
+  inference_latency_ms?: number;
+  beat_detection_ms?: number;
+  classification_ms?: number;
   classifier_metrics: {
     model_version: string;
     dataset: string;

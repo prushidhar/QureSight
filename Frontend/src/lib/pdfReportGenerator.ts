@@ -1475,28 +1475,52 @@ export function generateOnePageClinicianReport(payload: OnePageClinicianReportPa
   doc.setFontSize(7);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...C.blue);
-  doc.text(cleanPdfText(`CLASSICAL BASELINE: ${payload.classicalSummary.modelName}`).slice(0, 48), M + 3, y + 5.5);
+  const leftCardLabel = payload.ecgSignalContext
+    ? `SIGNAL CLASSIFIER: ${payload.classicalSummary.modelName}`
+    : `CLASSICAL BASELINE: ${payload.classicalSummary.modelName}`;
+  doc.text(cleanPdfText(leftCardLabel).slice(0, 48), M + 3, y + 5.5);
   doc.setFontSize(9);
   doc.setTextColor(...C.ink);
   doc.text(cleanPdfText(`${payload.classicalSummary.prediction} (Risk: ${Number(payload.classicalSummary.probabilityPct).toFixed(1)}%)`), M + 3, y + 11.5);
   doc.setFontSize(7);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...C.slate);
-  doc.text(`Inference Latency: ${Number(payload.classicalSummary.latencyMs ?? 2.0).toFixed(1)} ms`, M + 3, y + 16.5);
+  doc.text(
+    payload.classicalSummary.latencyMs !== undefined
+      ? `Measured Latency: ${Number(payload.classicalSummary.latencyMs).toFixed(1)} ms`
+      : "Measured Latency: N/A",
+    M + 3,
+    y + 16.5
+  );
 
   doc.setFillColor(...C.quantumBg);
   doc.roundedRect(M + colW + 4, y, colW, 20, 2, 2, "FD");
   doc.setFontSize(7);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...C.violet);
-  doc.text(cleanPdfText(`QUANTUM VQC ENGINE: ${payload.quantumSummary.modelName}`).slice(0, 48), M + colW + 7, y + 5.5);
+  const rightCardLabel = payload.ecgSignalContext
+    ? `BENCHMARK COHORT: ${payload.quantumSummary.modelName}`
+    : `QUANTUM VQC ENGINE: ${payload.quantumSummary.modelName}`;
+  doc.text(cleanPdfText(rightCardLabel).slice(0, 48), M + colW + 7, y + 5.5);
   doc.setFontSize(9);
   doc.setTextColor(...C.ink);
-  doc.text(cleanPdfText(`${payload.quantumSummary.prediction} (Risk: ${Number(payload.quantumSummary.probabilityPct).toFixed(1)}%)`), M + colW + 7, y + 11.5);
+  doc.text(
+    payload.ecgSignalContext
+      ? cleanPdfText(`${payload.quantumSummary.prediction} (Conf: ${Number(payload.quantumSummary.probabilityPct).toFixed(1)}%)`)
+      : cleanPdfText(`${payload.quantumSummary.prediction} (Risk: ${Number(payload.quantumSummary.probabilityPct).toFixed(1)}%)`),
+    M + colW + 7,
+    y + 11.5
+  );
   doc.setFontSize(7);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...C.slate);
-  doc.text(`Inference Latency: ${Number(payload.quantumSummary.latencyMs ?? 18.0).toFixed(1)} ms`, M + colW + 7, y + 16.5);
+  doc.text(
+    payload.ecgSignalContext
+      ? "Evaluation: Disjoint held-out PhysioNet patients"
+      : `Inference Latency: ${Number(payload.quantumSummary.latencyMs ?? 0).toFixed(1)} ms`,
+    M + colW + 7,
+    y + 16.5
+  );
 
   y = 84;
   if (payload.ecgSignalContext) {

@@ -35,7 +35,6 @@ import BatchUploadPanel from "@/components/predict/BatchUploadPanel";
 import BatchResultsTable from "@/components/predict/BatchResultsTable";
 import { executeBatch, type BatchSession, type BatchRecord } from "@/services/batch.service";
 import { type BatchParseResult, extractEcgImageFromPdfFile } from "@/lib/batchFileProcessor";
-import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
 import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 
@@ -381,34 +380,29 @@ export default function HeartDiseaseStudioPage() {
             coordinates: full.pinpointing_gradcam?.coordinates || { peak_x: 650, peak_y: 420, rel_x: 0.29, rel_y: 0.35 },
           },
           quantum_engine: {
-            signature: "QureSight-VQC (Hybrid Quantum)",
-            qubits: 8,
-            ansatz: "8-Qubit AngleEmbedding + StronglyEntanglingLayers (2 Layers)",
-            statevector_backend: "PennyLane default.qubit",
-            quantum_prediction: record.quantumPrediction || "Normal",
-            quantum_confidence_pct: record.quantumConfidence || 95.0,
-            quantum_probabilities: {
-              Normal: 0.95,
-              "Myocardial Infarction": 0.02,
-              "History of MI": 0.03,
-              "Abnormal Heartbeat": 0.04,
-            },
-            variational_parameters: 48,
-            latency_ms: record.latencyMs || 54.32,
+            signature: full.quantum_engine?.signature || "QureSight-VQC (Hybrid Quantum)",
+            qubits: full.quantum_engine?.qubits ?? 8,
+            ansatz: full.quantum_engine?.ansatz || "8-Qubit AngleEmbedding + StronglyEntanglingLayers",
+            statevector_backend: full.quantum_engine?.statevector_backend || "PennyLane default.qubit",
+            quantum_prediction: record.quantumPrediction || full.quantum_engine?.quantum_prediction || "Unavailable",
+            quantum_confidence_pct: record.quantumConfidence ?? full.quantum_engine?.quantum_confidence_pct ?? 0,
+            quantum_probabilities: full.quantum_engine?.quantum_probabilities || full.prediction?.probabilities || {},
+            variational_parameters: full.quantum_engine?.variational_parameters ?? 0,
+            latency_ms: full.quantum_engine?.latency_ms ?? record.latencyMs ?? 0,
           },
           classical_engine: {
-            name: "QureSight-Classical (ResNet-34 Ensemble)",
-            architecture: "ResNet-34 ECGConVT (21.5M Params)",
-            prediction: record.classicalPrediction || "Normal",
-            confidence_pct: record.classicalConfidence || 92.0,
-            total_parameters: 21540804,
-            latency_ms: 35.31,
+            name: full.classical_engine?.name || "QureSight-Classical (ResNet-34 Ensemble)",
+            architecture: full.classical_engine?.architecture || "ResNet-34 ECGConVT",
+            prediction: record.classicalPrediction || full.classical_engine?.prediction || "Unavailable",
+            confidence_pct: record.classicalConfidence ?? full.classical_engine?.confidence_pct ?? 0,
+            total_parameters: full.classical_engine?.total_parameters ?? 0,
+            latency_ms: full.classical_engine?.latency_ms ?? 0,
           },
           dual_engine_consensus: {
-            status: record.consensusStatus || "Concordant",
-            is_concordant: record.consensusStatus === "Concordant",
-            consensus_confidence: record.quantumConfidence || 95.0,
-            total_latency_ms: (record.latencyMs || 54.32) + 35.31,
+            status: record.consensusStatus || full.dual_engine_consensus?.status || "Unavailable",
+            is_concordant: (record.consensusStatus || "").includes("Concordant"),
+            consensus_confidence: record.quantumConfidence ?? full.dual_engine_consensus?.consensus_confidence ?? 0,
+            total_latency_ms: full.dual_engine_consensus?.total_latency_ms ?? record.latencyMs ?? 0,
           },
         },
       };
@@ -700,18 +694,28 @@ export default function HeartDiseaseStudioPage() {
 
         if (res && res.ok) {
           data = await res.json();
+        } else if (res) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.detail || errJson.error || `Backend cardiac model unavailable (HTTP ${res.status}).`);
         }
-      } catch (fetchErr) {
-        console.warn("Screening network note, utilizing autonomous clinical fallback:", fetchErr);
+      } catch (fetchErr: any) {
+        const msg = fetchErr?.message || "Backend cardiac model is unavailable. No simulated predictions are returned.";
+        setValidationError(msg);
+        showToast({
+          title: "Cardiac Engine Unavailable",
+          message: msg,
+          type: "warning",
+        });
+        setIsProcessing(false);
+        return;
       }
 
-      // High-Fidelity Autonomous Engine fallback guarantees 100% zero downtime
       if (!data || !data.success) {
-        data = generateCardiacTelemetry({
-          imageBase64: uploadedImage,
-          filename: imageMeta?.name || "patient_ecg.jpg",
-          sampleType: selectedReferenceKey || undefined,
-        }) as unknown as CardiacTelemetry;
+        const msg = "Backend cardiac model did not return a valid prediction.";
+        setValidationError(msg);
+        showToast({ title: "Inference Error", message: msg, type: "warning" });
+        setIsProcessing(false);
+        return;
       }
 
       setTelemetry(data);
@@ -885,8 +889,14 @@ export default function HeartDiseaseStudioPage() {
               <ArrowLeft size={13} /> Back to Screening Terminals
             </Link>
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shadow-xs">
-                <Lock size={22} />
+              <div
+                className={`w-11 h-11 rounded-2xl border flex items-center justify-center shadow-xs ${
+                  screeningMode === "mitdb_signal"
+                    ? "bg-[#E6F7F4] border-[#00B489]/30 text-[#006766]"
+                    : "bg-amber-50 border-amber-200 text-amber-700"
+                }`}
+              >
+                {screeningMode === "mitdb_signal" ? <Activity size={22} /> : <Lock size={22} />}
               </div>
               <div>
                 <div className="flex items-center gap-2">
