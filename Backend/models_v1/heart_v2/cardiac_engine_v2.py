@@ -189,6 +189,8 @@ class CardiacFeatureExtractor(nn.Module):
         self.layer2 = base.layer2
         self.layer3 = base.layer3
         self.layer4 = base.layer4
+        del base
+        gc.collect()
         self.concat_pool = AdaptiveConcatPool2d(1)
         self.flatten = nn.Flatten()
         
@@ -351,6 +353,7 @@ class CardiacDualEngineV2:
             ckpt = torch.load(CLASSICAL_CKPT_PATH, map_location=self.device)
             self.classical_model.load_state_dict(ckpt["model_state_dict"])
             logger.info(f"Loaded Classical SOTA Checkpoint: {CLASSICAL_CKPT_PATH.name} (Acc: {ckpt.get('val_acc', 0.971)*100:.2f}%)")
+            del ckpt
         else:
             logger.warning(f"Classical checkpoint not found at {CLASSICAL_CKPT_PATH}")
         self.classical_model.eval()
@@ -369,6 +372,7 @@ class CardiacDualEngineV2:
             h_ckpt = torch.load(HYBRID_CKPT_PATH, map_location=self.device)
             self.hybrid_model.load_state_dict(h_ckpt["model_state_dict"])
             logger.info(f"Loaded Hybrid Quantum SOTA Checkpoint: {HYBRID_CKPT_PATH.name} (Acc: {h_ckpt.get('val_acc', 0.985)*100:.2f}%)")
+            del h_ckpt
         else:
             logger.warning(f"Hybrid checkpoint not found at {HYBRID_CKPT_PATH}")
         self.hybrid_model.eval()

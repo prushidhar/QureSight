@@ -23,7 +23,6 @@ import math
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 import numpy as np
-import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
@@ -38,13 +37,6 @@ possible_quresight_dirs = [
 for qd in possible_quresight_dirs:
     if qd.exists() and str(qd) not in sys.path:
         sys.path.insert(0, str(qd))
-
-from ml.datasets.registry import DatasetEngine
-from ml.feature_selection.selector import FeatureSelector
-from ml.quantum.backend import LocalSimulatorBackend
-from ml.quantum.qiskit_kernel import QiskitZZKernelEngine, IBMEagleHardwareProfiler
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
-from sklearn.decomposition import PCA
 
 router = APIRouter(
     prefix="/research",
@@ -109,6 +101,7 @@ async def get_research_workspace_overview():
 @router.get("/datasets", status_code=status.HTTP_200_OK)
 async def list_observatory_datasets():
     """Returns all ingested biomedical datasets with health profiles."""
+    from ml.datasets.registry import DatasetEngine
     datasets = DatasetEngine.list_datasets()
     summaries = []
     for d in datasets:
@@ -287,6 +280,7 @@ async def get_observatory_dataset_detail(dataset_id: str):
         }
 
     try:
+        from ml.datasets.registry import DatasetEngine
         df = DatasetEngine.load_dataset(dataset_id)
         df.columns = [c.replace("\ufeff", "").strip() for c in df.columns]
         target_col = "target" if "target" in df.columns else df.columns[-1]
@@ -365,6 +359,10 @@ async def transform_signal(payload: SignalTransformRequest):
       4. Returns 2D scatter coordinates for latent space visualization
     """
     try:
+        from ml.datasets.registry import DatasetEngine
+        from ml.feature_selection.selector import FeatureSelector
+        from sklearn.preprocessing import StandardScaler, MinMaxScaler
+        from sklearn.decomposition import PCA
         df = DatasetEngine.load_dataset(payload.dataset_id)
         df.columns = [c.replace("\ufeff", "").strip() for c in df.columns]
         target_col = "target" if "target" in df.columns else df.columns[-1]
@@ -718,6 +716,7 @@ async def get_quantum_feasibility():
       - Physical NISQ noise degradation
       - Runtime latency comparisons (Classical vs Simulator vs Real QPU)
     """
+    from ml.quantum.backend import LocalSimulatorBackend
     backend = LocalSimulatorBackend()
 
     # Scaling profiles across qubit counts
@@ -1191,6 +1190,7 @@ async def get_qiskit_hardware_profile(
         depth = 6
         n_q = qubits
 
+    from ml.quantum.qiskit_kernel import QiskitZZKernelEngine, IBMEagleHardwareProfiler
     profile = IBMEagleHardwareProfiler.profile_circuit(
         qubit_count=n_q,
         cnot_count=cnot_count,

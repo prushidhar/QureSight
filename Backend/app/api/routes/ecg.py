@@ -22,21 +22,6 @@ from app.core.rbac import Permission, has_permissions
 from app.models.ecg_analysis import EcgAnalysisRecord
 from app.models.user import User
 from app.services.audit_service import record_audit_event
-from models_v1.ecg_signal.ecg_signal_pipeline import (
-    ECG_EVAL_REPORT_PATH,
-    get_ecg_signal_classifier,
-)
-from models_v1.ecg_signal.mitdb_loader import (
-    ALL_CURATED_RECORDS,
-    DEFAULT_CACHE_DIR,
-    MITDB_RECORD_DESCRIPTIONS,
-    TEST_RECORDS,
-    TRAIN_RECORDS,
-    DatasetNotAvailableError,
-    get_cached_records,
-    load_mitdb_segment,
-)
-
 router = APIRouter(
     prefix="/ecg",
     tags=["PhysioNet ECG Signal Studio"],
@@ -148,7 +133,16 @@ async def get_ecg_module_status(
     current_user: User = Depends(require_permissions(Permission.ECG_READ)),
 ):
     """Returns PhysioNet MIT-BIH local cache readiness and reproducible held-out evaluation report."""
+    from models_v1.ecg_signal.ecg_signal_pipeline import ECG_EVAL_REPORT_PATH, get_ecg_signal_classifier
+    from models_v1.ecg_signal.mitdb_loader import ALL_CURATED_RECORDS, DEFAULT_CACHE_DIR, get_cached_records
     cached = get_cached_records(cache_dir=DEFAULT_CACHE_DIR, candidate_records=ALL_CURATED_RECORDS)
+    from models_v1.ecg_signal.ecg_signal_pipeline import get_ecg_signal_classifier
+    from models_v1.ecg_signal.mitdb_loader import (
+        DEFAULT_CACHE_DIR,
+        TEST_RECORDS,
+        DatasetNotAvailableError,
+        load_mitdb_segment,
+    )
     classifier = get_ecg_signal_classifier()
     eval_report = None
     if ECG_EVAL_REPORT_PATH.exists():
@@ -179,6 +173,13 @@ async def list_mitdb_records(
     current_user: User = Depends(require_permissions(Permission.ECG_READ)),
 ):
     """Lists curated MIT-BIH train & held-out test records along with local cache availability."""
+    from models_v1.ecg_signal.mitdb_loader import (
+        ALL_CURATED_RECORDS,
+        DEFAULT_CACHE_DIR,
+        MITDB_RECORD_DESCRIPTIONS,
+        TEST_RECORDS,
+        get_cached_records,
+    )
     cached_set = set(get_cached_records(cache_dir=DEFAULT_CACHE_DIR, candidate_records=ALL_CURATED_RECORDS))
     records_meta: List[Dict[str, Any]] = []
     for rid in ALL_CURATED_RECORDS:
@@ -211,6 +212,7 @@ async def load_mitdb_record_segment(
     db: AsyncSession = Depends(get_db),
 ):
     """Loads a real PhysioNet MIT-BIH WFDB segment for visualization (returns 503 if uncached/offline)."""
+    from models_v1.ecg_signal.mitdb_loader import DEFAULT_CACHE_DIR, DatasetNotAvailableError, load_mitdb_segment
     try:
         seg = load_mitdb_segment(
             record_id=record_id,
@@ -268,6 +270,13 @@ async def analyze_ecg_signal(
     record window or validated user-uploaded waveform. Reference `.atr` annotations are returned
     distinctly for evaluation overlay and never fed to the classifier.
     """
+    from models_v1.ecg_signal.ecg_signal_pipeline import get_ecg_signal_classifier
+    from models_v1.ecg_signal.mitdb_loader import (
+        DEFAULT_CACHE_DIR,
+        TEST_RECORDS,
+        DatasetNotAvailableError,
+        load_mitdb_segment,
+    )
     classifier = get_ecg_signal_classifier()
     if not classifier.is_ready:
         raise HTTPException(
