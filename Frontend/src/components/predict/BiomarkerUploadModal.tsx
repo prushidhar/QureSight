@@ -19,9 +19,11 @@ import {
 import {
   parseMedicalReportFile,
   MedicalReportParseResult,
-  BREAST_CANCER_CANONICAL_SCHEMA,
+  getSchemaByType,
   PatientMetadata,
 } from "@/lib/medicalReportParser";
+import { validateExtractedFields } from "@/lib/uploadValidator";
+import { validateClinicalInputs } from "@/lib/clinicalValidation";
 import { playSound } from "@/lib/sound";
 
 interface BiomarkerUploadModalProps {
@@ -83,6 +85,25 @@ export default function BiomarkerUploadModal({
         return;
       }
 
+      const extractedOnly: Record<string, number> = {};
+      for (const m of nonDefaultMatches) {
+        extractedOnly[m.key] = result.extractedFields[m.key];
+      }
+      if (schemaType === "breast-cancer" || schemaType === "chronic-kidney") {
+        const rangeCheck = validateExtractedFields(
+          extractedOnly,
+          schemaType === "chronic-kidney" ? "chronic-kidney" : "breast_cancer"
+        );
+        if (rangeCheck.verdict === "rejected") {
+          setErrorMessage(
+            `${rangeCheck.message}${rangeCheck.details ? " " + rangeCheck.details : ""}`
+          );
+          setIsProcessing(false);
+          playSound("error");
+          return;
+        }
+      }
+
       setParseResult(result);
       setEditableValues({ ...result.extractedFields });
       setPatientId(result.patientId);
@@ -113,6 +134,7 @@ export default function BiomarkerUploadModal({
   };
 
   const handleValueChange = (key: string, valStr: string) => {
+    setErrorMessage(null);
     const val = parseFloat(valStr);
     if (!isNaN(val)) {
       setEditableValues((prev) => ({ ...prev, [key]: val }));
@@ -121,6 +143,18 @@ export default function BiomarkerUploadModal({
 
   const handleApply = () => {
     if (!parseResult) return;
+    if (schemaType === "breast-cancer" || schemaType === "chronic-kidney") {
+      const check = validateClinicalInputs(
+        schemaType === "chronic-kidney" ? "chronic-kidney" : "breast-cancer",
+        editableValues,
+        { requireAll: false }
+      );
+      if (!check.valid) {
+        setErrorMessage(check.message);
+        playSound("error");
+        return;
+      }
+    }
     playSound("quantum");
     const meta: PatientMetadata = parseResult.metadata || {
       patientId: patientId || `Patient-${(schemaType || "cli").toUpperCase().slice(0, 3)}-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -308,7 +342,7 @@ export default function BiomarkerUploadModal({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {BREAST_CANCER_CANONICAL_SCHEMA.map((field) => {
+                  {getSchemaByType(schemaType).map((field) => {
                     const match = parseResult.fieldMatches.find((m) => m.key === field.key);
                     const isDefault = match?.matchType === "default";
                     const isDerived = match?.matchType === "derived";
@@ -367,6 +401,13 @@ export default function BiomarkerUploadModal({
                   })}
                 </div>
               </div>
+
+              {errorMessage && (
+                <div className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
             </div>
           )}
         </div>

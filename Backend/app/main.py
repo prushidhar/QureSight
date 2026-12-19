@@ -35,6 +35,7 @@ def humanize_validation_error(err: dict) -> str:
     field = str(loc[-1]) if loc else "field"
     err_type = err.get("type", "")
     msg = err.get("msg", "")
+    ctx = err.get("ctx", {}) or {}
 
     field_names = {
         "password": "Password",
@@ -50,21 +51,31 @@ def humanize_validation_error(err: dict) -> str:
     field_display = field_names.get(field, field.replace("_", " ").capitalize())
 
     if "string_too_short" in err_type or "at least" in msg.lower():
-        ctx = err.get("ctx", {})
         min_len = ctx.get("min_length", 8)
         return f"{field_display} must be at least {min_len} characters long."
-    elif "string_too_long" in err_type or "at most" in msg.lower():
-        ctx = err.get("ctx", {})
+    if "string_too_long" in err_type or "at most" in msg.lower():
         max_len = ctx.get("max_length", 128)
         return f"{field_display} cannot exceed {max_len} characters."
-    elif "missing" in err_type or "required" in msg.lower():
-        return f"{field_display} is required. Please fill it in."
-    elif "email" in field.lower() or "email" in err_type or "value_error" in err_type:
+    if "missing" in err_type or "field required" in msg.lower():
+        return f"{field_display} ({field}) is required. Please fill it in."
+    if "greater_than_equal" in err_type:
+        return f"{field_display} ({field}) must be >= {ctx.get('ge')}."
+    if "less_than_equal" in err_type:
+        return f"{field_display} ({field}) must be <= {ctx.get('le')}."
+    if "greater_than" in err_type:
+        return f"{field_display} ({field}) must be > {ctx.get('gt')}."
+    if "less_than" in err_type:
+        return f"{field_display} ({field}) must be < {ctx.get('lt')}."
+    if "float_parsing" in err_type or "int_parsing" in err_type or "finite_number" in err_type:
+        return f"{field_display} ({field}) must be a valid finite number."
+    if "email" in field.lower() or "email" in err_type or "email" in msg.lower():
         return "Please enter a valid email address."
-    elif "password" in field.lower():
+    if "value_error" in err_type:
+        clean_msg = msg.removeprefix("Value error, ").strip()
+        return clean_msg or f"{field_display} ({field}) is invalid."
+    if "password" in field.lower():
         return f"{field_display} is invalid. Please choose a secure password."
-    else:
-        return f"Please check {field_display.lower()}."
+    return f"Please check {field_display.lower()} ({field}): {msg}" if msg else f"Please check {field_display.lower()}."
 
 
 @asynccontextmanager

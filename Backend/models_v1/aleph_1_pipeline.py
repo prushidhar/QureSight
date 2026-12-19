@@ -135,7 +135,17 @@ class Aleph1QpuPipeline:
             try:
                 from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2
                 from qiskit import QuantumCircuit
-                service = QiskitRuntimeService(channel="ibm_quantum", token=token)
+                from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
+                service = None
+                last_conn_err = None
+                for ch in ("ibm_quantum_platform", "ibm_cloud", "ibm_quantum"):
+                    try:
+                        service = QiskitRuntimeService(channel=ch, token=token)
+                        break
+                    except Exception as ce:
+                        last_conn_err = ce
+                if service is None:
+                    raise last_conn_err or RuntimeError("Unable to initialize QiskitRuntimeService")
                 backend = service.least_busy(operational=True, simulator=False, min_num_qubits=127)
                 try:
                     qc = QuantumCircuit.from_qasm_str(qasm_circuit)
@@ -145,8 +155,10 @@ class Aleph1QpuPipeline:
                         qc = qiskit.qasm3.loads(qasm_circuit)
                     except Exception as e_qasm:
                         raise RuntimeError(f"OpenQASM parse error: {e_qasm}")
+                pm = generate_preset_pass_manager(backend=backend, optimization_level=1)
+                isa_qc = pm.run(qc)
                 sampler = SamplerV2(backend)
-                job = sampler.run([qc], shots=1024)
+                job = sampler.run([isa_qc], shots=1024)
                 job_id = job.job_id()
                 status = "SUBMITTED_TO_LIVE_QPU"
                 target_backend = backend.name
@@ -239,7 +251,7 @@ class Aleph1QpuPipeline:
         }
         raw_8 = [float(biomarkers.get(k, defaults[k])) for k in CANONICAL_FEATURES]
         
-        x_q = self.q_scaler.transform(np.array(raw_8).reshape(1, -1))[0]
+        x_q = np.clip(self.q_scaler.transform(np.array(raw_8).reshape(1, -1))[0], 0.05, np.pi / 2.0 - 0.05)
         p_mal, expval, hardware_receipt, exec_mode = self._execute_qpu_hardware(x_q, ibm_token)
 
         pred_label = "Malignant" if p_mal >= 0.50 else "Benign"

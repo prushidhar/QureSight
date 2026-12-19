@@ -165,7 +165,7 @@ class Transfinite1Pipeline:
         from risk_stratification_engine import calculate_morphometric_evidence_index
         morph_idx, _ = calculate_morphometric_evidence_index(biomarkers)
 
-        x_q = self.q_scaler.transform(np.array(raw_8).reshape(1, -1))[0]
+        x_q = np.clip(self.q_scaler.transform(np.array(raw_8).reshape(1, -1))[0], 0.05, np.pi / 2.0 - 0.05)
         p_mal, expval, qubit_expectations = self._execute_statevector_simulation(x_q, morph_idx)
 
         pred_label = "Malignant" if p_mal >= 0.50 else "Benign"

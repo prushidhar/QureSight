@@ -165,9 +165,9 @@ class HepatitisCPipeline:
                         val = 1.0 if sex_str.startswith("m") or sex_str == "1" else 0.0
                 val = float(val) if val is not None else FEATURE_STATS[feat][0]
                 raw_vec.append(val)
-            x_s = self.scaler.transform([raw_vec])
+            x_s = np.clip(self.scaler.transform([raw_vec]), -3.5, 3.5)
             x_p = self.pca.transform(x_s)
-            return self.minmax.transform(x_p)[0]
+            return np.clip(self.minmax.transform(x_p)[0], 0.05, np.pi - 0.05)
 
         pca_proj = np.dot(PCA_COMPONENTS, z_vec)  # (4,)
         # Bounded tanh angle mapping

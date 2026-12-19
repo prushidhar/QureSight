@@ -25,6 +25,10 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
+import {
+  validateClinicalInputs,
+  validatePatientDemographics,
+} from "@/lib/clinicalValidation";
 
 
 
@@ -33,6 +37,8 @@ export default function CardiomegalyStudioPage() {
   const [patientName, setPatientName] = useState<string>("");
   const [patientId, setPatientId] = useState<string>("");
   const [patientAge, setPatientAge] = useState<number>(62);
+  const [ageInput, setAgeInput] = useState<string>("62");
+  const [validationBanner, setValidationBanner] = useState<string | null>(null);
   const [patientGender, setPatientGender] = useState<string>("Male");
   const [uploadedCxr, setUploadedCxr] = useState<string | null>(null);
   const [cxrFileName, setCxrFileName] = useState<string | null>(null);
@@ -73,7 +79,10 @@ export default function CardiomegalyStudioPage() {
         if (parsed.patientId) setPatientId(parsed.patientId);
         if (parsed.patientAge) {
           const numAge = parseInt(parsed.patientAge, 10);
-          if (!isNaN(numAge)) setPatientAge(numAge);
+          if (!isNaN(numAge)) {
+            setPatientAge(numAge);
+            setAgeInput(String(numAge));
+          }
         }
         if (parsed.patientGender) setPatientGender(parsed.patientGender);
       }
@@ -87,6 +96,33 @@ export default function CardiomegalyStudioPage() {
   };
 
   const runEvaluation = async () => {
+    const demoCheck = validatePatientDemographics({
+      name: patientName,
+      age: ageInput,
+      minAge: 1,
+      maxAge: 110,
+      requireName: false,
+      requireAge: true,
+      contextLabel: "chest radiography screening",
+    });
+    const ctrCheck = validateClinicalInputs(
+      "cardiomegaly-cxr",
+      { measured_ctr: ctr },
+      { requireAll: true }
+    );
+    if (!demoCheck.valid || !ctrCheck.valid) {
+      const errList = [...demoCheck.errorList, ...ctrCheck.errorList];
+      const msg = errList.join(" ");
+      setValidationBanner(msg);
+      showToast({
+        title: "Invalid Clinical Input",
+        message: errList[0] || "Please correct highlighted values before evaluation.",
+        type: "warning",
+      });
+      return;
+    }
+
+    setValidationBanner(null);
     setIsEvaluating(true);
     setTelemetry(null);
     try {
@@ -97,10 +133,14 @@ export default function CardiomegalyStudioPage() {
           measured_ctr: ctr,
           sample_label: patientName || "CXR Patient Study",
           dense_features: features,
+          patient_age: Number(ageInput),
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || `Inference returned status ${res.status}`);
+      }
       if (data.success && data.telemetry) {
         setTelemetry(data.telemetry);
 
@@ -166,9 +206,10 @@ export default function CardiomegalyStudioPage() {
           type: "quantum",
         });
       } else {
-        throw new Error(data.error || "Inference failed");
+        throw new Error(data.detail || data.error || "Inference failed");
       }
     } catch (err: any) {
+      setValidationBanner(err.message || "Failed to run diagnosis");
       showToast({
         title: "Evaluation Error",
         message: err.message || "Failed to run diagnosis",
@@ -306,8 +347,16 @@ export default function CardiomegalyStudioPage() {
               type="number"
               min={1}
               max={110}
-              value={patientAge}
-              onChange={(e) => setPatientAge(parseInt(e.target.value) || 0)}
+              value={ageInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setAgeInput(raw);
+                setValidationBanner(null);
+                const parsed = Number(raw);
+                if (raw.trim() !== "" && Number.isFinite(parsed)) {
+                  setPatientAge(parsed);
+                }
+              }}
               className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-xs text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none"
             />
           </div>
@@ -324,6 +373,13 @@ export default function CardiomegalyStudioPage() {
           </div>
         </div>
       </div>
+
+      {validationBanner && (
+        <div className="rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-xs text-red-700 flex items-start gap-2.5 shadow-2xs">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5 text-red-600" />
+          <span>{validationBanner}</span>
+        </div>
+      )}
 
 
 

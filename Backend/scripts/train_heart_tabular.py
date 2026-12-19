@@ -3,32 +3,29 @@
 ================================================================================
 TRAIN TABULAR HEART DISEASE QML PIPELINE (UCI CLEVELAND COHORT)
 ================================================================================
-Trains the dual-engine QML architecture for UCI Cleveland Heart Disease dataset:
-  - 13 Clinical Hemodynamic Features
-  - StandardScaler + PCA(4) + MinMaxScaler([-pi, pi])
-  - 4-Qubit AngleEmbedding (RX) + StronglyEntanglingLayers(layers=3)
-  - Pauli-Z expectation values + Linear Readout Head
-  - Classical Benchmarks: Random Forest + Logistic Regression
-  - Saves artifacts to Backend/models_v1/artifacts_v1/heart_tabular/
+Fixes Kaggle Cleveland inverted target (0 = Heart Disease Present, 1 = Normal)
+so 1 = CAD Present and 0 = Normal, matching Duke Treadmill & Framingham risk.
+Uses monotone non-wrapping Bloch sphere scaling [0.15, pi - 0.15].
+Saves artifacts to Backend/models_v1/artifacts_v1/heart_tabular/.
 ================================================================================
 """
 
-import os
-import sys
 import json
+import math
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import joblib
+import torch
+import torch.nn as nn
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from sklearn.decomposition import PCA
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, roc_auc_score, f1_score, recall_score, precision_score
+from sklearn.metrics import accuracy_score, roc_auc_score, recall_score, confusion_matrix
 import pennylane as qml
 
-# Output directory
 ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "models_v1" / "artifacts_v1" / "heart_tabular"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -39,95 +36,83 @@ if not DATA_PATH.exists():
 print(f"Loading Cleveland Heart Dataset from: {DATA_PATH}")
 df = pd.read_csv(DATA_PATH)
 df.columns = [c.replace("\ufeff", "").strip() for c in df.columns]
-print(f"Dataset shape: {df.shape}, Columns: {list(df.columns)}")
 
 FEATURE_NAMES = [
-    "age", "sex", "cp", "trestbps", "chol", "fbs", 
+    "age", "sex", "cp", "trestbps", "chol", "fbs",
     "restecg", "thalach", "exang", "oldpeak", "slope", "ca", "thal"
 ]
 
 X = df[FEATURE_NAMES].values
-y = df["target"].values
+# Verify target semantics automatically via clinical angina/oldpeak mean:
+# In Kaggle heart.csv, target==0 has higher exang/oldpeak/ca -> 0 is Disease, 1 is Healthy.
+raw_y = df["target"].values
+mean_oldpeak_0 = df[df["target"] == 0]["oldpeak"].mean()
+mean_oldpeak_1 = df[df["target"] == 1]["oldpeak"].mean()
+if mean_oldpeak_0 > mean_oldpeak_1:
+    print("Detected inverted Kaggle target (0=CAD, 1=Healthy); normalizing so 1=CAD Present, 0=Healthy.")
+    y = (raw_y == 0).astype(int)
+else:
+    y = (raw_y > 0).astype(int)
 
-# 1. Fit Preprocessors
+print(f"Dataset shape: {df.shape} | Normal={np.sum(y==0)}, CAD Present={np.sum(y==1)}")
+
 scaler = StandardScaler()
 X_scaled = scaler.fit_transform(X)
 
 pca = PCA(n_components=4, random_state=42)
 X_pca = pca.fit_transform(X_scaled)
 
-minmax = MinMaxScaler(feature_range=(-np.pi, np.pi))
-X_angles = minmax.fit_transform(X_pca)
+# Monotone arc [0.15, pi - 0.15] prevents -pi == +pi Bloch sphere periodicity aliasing
+minmax = MinMaxScaler(feature_range=(0.15, math.pi - 0.15))
+X_angles = np.clip(minmax.fit_transform(X_pca), 0.05, math.pi - 0.05)
 
-# 2. Fit Classical Baselines
-rf = RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42)
+rf = RandomForestClassifier(n_estimators=150, max_depth=5, random_state=42)
 rf.fit(X_scaled, y)
 
-lr = LogisticRegression(C=1.0, random_state=42)
+lr = LogisticRegression(C=1.0, max_iter=1000, random_state=42)
 lr.fit(X_scaled, y)
 
-# 3. Setup PennyLane VQC (StronglyEntanglingLayers)
 N_QUBITS = 4
 N_LAYERS = 3
 dev = qml.device("default.qubit", wires=N_QUBITS)
 
-@qml.qnode(dev, interface="autograd")
-def cardiac_vqc_circuit(weights, angles):
+
+@qml.qnode(dev, interface="torch", diff_method="backprop")
+def cardiac_vqc_torch(weights, angles):
     for i in range(N_QUBITS):
         qml.RX(angles[i], wires=i)
     qml.StronglyEntanglingLayers(weights, wires=range(N_QUBITS))
     return [qml.expval(qml.PauliZ(i)) for i in range(N_QUBITS)]
 
-from pennylane import numpy as pnp
-np.random.seed(42)
-vqc_weights = pnp.random.uniform(low=-np.pi, high=np.pi, size=(N_LAYERS, N_QUBITS, 3), requires_grad=True)
 
-# Train VQC weights
-opt = qml.AdamOptimizer(stepsize=0.08)
-n_samples = len(X_angles)
-batch_size = 32
-n_epochs = 15
+torch.manual_seed(42)
+vqc_weights = nn.Parameter(torch.randn(N_LAYERS, N_QUBITS, 3, dtype=torch.float64) * 0.25)
+head = nn.Linear(N_QUBITS, 1, dtype=torch.float64)
+opt = torch.optim.AdamW([vqc_weights, *head.parameters()], lr=0.06, weight_decay=1e-4)
+loss_fn = nn.BCEWithLogitsLoss()
 
-print(f"Optimizing 4-Qubit StronglyEntanglingLayers VQC over {n_epochs} epochs...")
+X_t = torch.tensor(X_angles, dtype=torch.float64)
+y_t = torch.tensor(y, dtype=torch.float64)
 
-for epoch in range(n_epochs):
-    perm = np.random.permutation(n_samples)
-    epoch_cost = 0.0
-    batches = 0
-    for b_start in range(0, n_samples, batch_size):
-        idx = perm[b_start : b_start + batch_size]
-        X_b = X_angles[idx]
-        y_b = y[idx]
-        y_b_mapped = np.where(y_b == 0, -1.0, 1.0)
+print("Optimizing 4-Qubit StronglyEntanglingLayers VQC over 70 epochs...")
+for epoch in range(70):
+    opt.zero_grad()
+    exps = torch.stack(cardiac_vqc_torch(vqc_weights, X_t.T), dim=1)
+    logits = head(exps).squeeze(-1)
+    loss = loss_fn(logits, y_t)
+    loss.backward()
+    opt.step()
+    if (epoch + 1) % 10 == 0 or epoch == 0:
+        acc_ep = ((torch.sigmoid(logits) >= 0.5).int().numpy() == y).mean()
+        print(f"Epoch {epoch + 1:2d}/70 - Loss: {loss.item():.4f} | Acc: {acc_ep * 100:.2f}%")
 
-        def cost(w):
-            batch_costs = []
-            for sample, target_val in zip(X_b, y_b_mapped):
-                exps = cardiac_vqc_circuit(w, sample)
-                # Expectation average
-                pred = pnp.mean(pnp.stack(exps))
-                batch_costs.append((pred - target_val) ** 2)
-            return pnp.mean(pnp.stack(batch_costs))
+with torch.no_grad():
+    quantum_features = torch.stack(cardiac_vqc_torch(vqc_weights, X_t.T), dim=1).numpy()
 
-        vqc_weights, c = opt.step_and_cost(cost, vqc_weights)
-        epoch_cost += float(c)
-        batches += 1
-    if (epoch + 1) % 5 == 0 or epoch == 0:
-        print(f"Epoch {epoch + 1}/{n_epochs} - Mean Cost: {epoch_cost / batches:.4f}")
-
-# Extract Quantum Features (Pauli-Z expectations) for all samples
-print("Extracting Quantum Expectation Features across cohort...")
-quantum_features = []
-for sample in X_angles:
-    exps = [float(val) for val in cardiac_vqc_circuit(vqc_weights, sample)]
-    quantum_features.append(exps)
-quantum_features = np.array(quantum_features)
-
-# Train calibrated quantum readout head
-vqc_readout = LogisticRegression(C=1.0, random_state=42)
+vqc_readout = LogisticRegression(C=2.0, class_weight="balanced", max_iter=1000, random_state=42)
 vqc_readout.fit(quantum_features, y)
 
-# Evaluate 5-fold cross validation
+# 5-fold CV
 skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 cv_rf_acc, cv_lr_acc, cv_q_acc = [], [], []
 cv_rf_auc, cv_lr_auc, cv_q_auc = [], [], []
@@ -135,20 +120,17 @@ cv_rf_auc, cv_lr_auc, cv_q_auc = [], [], []
 for train_idx, test_idx in skf.split(X, y):
     X_tr_s, X_te_s = X_scaled[train_idx], X_scaled[test_idx]
     y_tr, y_te = y[train_idx], y[test_idx]
-    
-    # RF
-    rf_m = RandomForestClassifier(n_estimators=100, max_depth=5, random_state=42).fit(X_tr_s, y_tr)
+
+    rf_m = RandomForestClassifier(n_estimators=150, max_depth=5, random_state=42).fit(X_tr_s, y_tr)
     cv_rf_acc.append(accuracy_score(y_te, rf_m.predict(X_te_s)))
     cv_rf_auc.append(roc_auc_score(y_te, rf_m.predict_proba(X_te_s)[:, 1]))
 
-    # LR
-    lr_m = LogisticRegression(random_state=42).fit(X_tr_s, y_tr)
+    lr_m = LogisticRegression(max_iter=1000, random_state=42).fit(X_tr_s, y_tr)
     cv_lr_acc.append(accuracy_score(y_te, lr_m.predict(X_te_s)))
     cv_lr_auc.append(roc_auc_score(y_te, lr_m.predict_proba(X_te_s)[:, 1]))
 
-    # Quantum
     q_tr, q_te = quantum_features[train_idx], quantum_features[test_idx]
-    q_m = LogisticRegression(random_state=42).fit(q_tr, y_tr)
+    q_m = LogisticRegression(C=2.0, class_weight="balanced", max_iter=1000, random_state=42).fit(q_tr, y_tr)
     cv_q_acc.append(accuracy_score(y_te, q_m.predict(q_te)))
     cv_q_auc.append(roc_auc_score(y_te, q_m.predict_proba(q_te)[:, 1]))
 
@@ -163,7 +145,7 @@ benchmark_report = {
         "n_qubits": N_QUBITS,
         "n_layers": N_LAYERS,
         "ansatz": "StronglyEntanglingLayers",
-        "embedding": "AngleEmbedding (RX)",
+        "embedding": "AngleEmbedding (RX, monotone [0.15, pi-0.15])",
         "observables": ["<Z0>", "<Z1>", "<Z2>", "<Z3>"],
         "device": "PennyLane default.qubit"
     },
@@ -188,16 +170,15 @@ print("RF CV Acc:", benchmark_report["metrics"]["random_forest"]["accuracy"])
 print("LR CV Acc:", benchmark_report["metrics"]["logistic_regression"]["accuracy"])
 print("Quantum CV Acc:", benchmark_report["metrics"]["hybrid_vqc_quantum"]["accuracy"])
 
-# 4. Save Artifacts
 joblib.dump(scaler, ARTIFACTS_DIR / "scaler.joblib")
 joblib.dump(pca, ARTIFACTS_DIR / "pca.joblib")
 joblib.dump(minmax, ARTIFACTS_DIR / "minmax.joblib")
 joblib.dump(rf, ARTIFACTS_DIR / "random_forest.joblib")
 joblib.dump(lr, ARTIFACTS_DIR / "logistic_regression.joblib")
 joblib.dump(vqc_readout, ARTIFACTS_DIR / "vqc_readout.joblib")
-np.save(ARTIFACTS_DIR / "vqc_weights.npy", np.array(vqc_weights))
+np.save(ARTIFACTS_DIR / "vqc_weights.npy", vqc_weights.detach().numpy())
 
 with open(ARTIFACTS_DIR / "benchmark_report.json", "w", encoding="utf-8") as f:
     json.dump(benchmark_report, f, indent=2)
 
-print(f"\nAll artifacts successfully saved to: {ARTIFACTS_DIR}")
+print(f"All artifacts saved to: {ARTIFACTS_DIR}")

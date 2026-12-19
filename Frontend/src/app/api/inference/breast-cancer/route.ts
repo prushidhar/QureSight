@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { validateClinicalInputs } from "@/lib/clinicalValidation";
 
 export const maxDuration = 60; // 60-second timeout for serverless function
 
@@ -85,22 +86,64 @@ export async function POST(req: NextRequest) {
       biomarkers = {},
       model_family = "quresight_hybrid_v1", // 'aegis_classical_v1' | 'quresight_hybrid_v1'
       execution_mode = "simulator",       // 'simulator' | 'real_ibm_qpu'
+      ibm_token = null,
       patient_info = {}
     } = body;
+    const resolvedIbmToken = (typeof ibm_token === "string" && ibm_token.trim())
+      ? ibm_token.trim()
+      : (typeof patient_info?.ibm_token === "string" && patient_info.ibm_token.trim() ? patient_info.ibm_token.trim() : null);
 
     const t0 = performance.now();
     const isClassicalPrimary = model_family === "aegis_classical_v1" || model_family === "cx_01";
 
+    if (!biomarkers || typeof biomarkers !== "object") {
+      return NextResponse.json(
+        { success: false, detail: "Biomarker measurements are required.", error: "Biomarker measurements are required." },
+        { status: 422 }
+      );
+    }
+
+    const validation = validateClinicalInputs("breast-cancer", biomarkers, { requireAll: true });
+    if (!validation.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          detail: validation.message,
+          error: validation.message,
+          field_errors: validation.errors,
+        },
+        { status: 422 }
+      );
+    }
+
+    if (patient_info?.age !== undefined && patient_info?.age !== null && patient_info?.age !== "") {
+      if (typeof patient_info.age === "boolean") {
+        const ageMsg = "Patient Age must be a numeric age between 18 and 110 years.";
+        return NextResponse.json(
+          { success: false, detail: ageMsg, error: ageMsg },
+          { status: 422 }
+        );
+      }
+      const pAge = Number(patient_info.age);
+      if (!Number.isFinite(pAge) || pAge < 18 || pAge > 110) {
+        const ageMsg = `Patient Age (age=${patient_info.age}) is outside valid clinical bounds [18, 110] years for adult breast cytology screening.`;
+        return NextResponse.json(
+          { success: false, detail: ageMsg, error: ageMsg },
+          { status: 422 }
+        );
+      }
+    }
+
     // Standardize biomarker vector
     const b: Record<string, number> = {
-      radius_mean: Number(biomarkers.radius_mean ?? 12.2),
-      texture_mean: Number(biomarkers.texture_mean ?? 17.39),
-      perimeter_mean: Number(biomarkers.perimeter_mean ?? 78.18),
-      area_mean: Number(biomarkers.area_mean ?? 458.7),
-      smoothness_mean: Number(biomarkers.smoothness_mean ?? 0.0908),
-      compactness_mean: Number(biomarkers.compactness_mean ?? 0.0645),
-      concavity_mean: Number(biomarkers.concavity_mean ?? 0.0371),
-      concave_points_mean: Number(biomarkers.concave_points_mean ?? 0.0234)
+      radius_mean: Number(biomarkers.radius_mean),
+      texture_mean: Number(biomarkers.texture_mean),
+      perimeter_mean: Number(biomarkers.perimeter_mean),
+      area_mean: Number(biomarkers.area_mean),
+      smoothness_mean: Number(biomarkers.smoothness_mean),
+      compactness_mean: Number(biomarkers.compactness_mean),
+      concavity_mean: Number(biomarkers.concavity_mean),
+      concave_points_mean: Number(biomarkers.concave_points_mean)
     };
 
     const { morphometricIndex, dimensionDetails } = calculateMorphometricIndex(b);
@@ -270,9 +313,9 @@ export async function POST(req: NextRequest) {
           body: JSON.stringify({
             model_name: "aleph_1",
             biomarkers: b,
-            ibm_token: patient_info?.ibm_token || null,
+            ibm_token: resolvedIbmToken,
           }),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(resolvedIbmToken ? 45000 : 10000),
         });
         if (alephResp.ok) {
           const alephData = await alephResp.json();
@@ -293,7 +336,9 @@ export async function POST(req: NextRequest) {
 
     const activeEngineName = isClassicalPrimary
       ? "Classical Baseline"
-      : (execution_mode === "real_ibm_qpu" ? "IBM Quantum Eagle QPU" : "Quantum Model (8-Qubit VQC)");
+      : (execution_mode === "real_ibm_qpu"
+          ? (alephTelemetry?.execution_mode === "real_ibm_qpu" ? "IBM Quantum Eagle QPU (Live)" : "IBM Quantum QPU (Simulator Fallback)")
+          : "Quantum Model (8-Qubit VQC)");
 
     const shapAttributions = isClassicalPrimary ? classicalAttributions : quantumAttributions;
 

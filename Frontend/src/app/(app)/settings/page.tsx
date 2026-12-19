@@ -16,9 +16,11 @@ import {
   Volume2,
   ShieldAlert,
   Loader2,
+  Languages,
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { showToast } from "@/components/common/ToastNotification";
+import LanguageSwitcher from "@/components/common/LanguageSwitcher";
 import { AuthService } from "@/services/auth.service";
 import { ScreeningService } from "@/services/screening.service";
 import { playQuantumCompletionSound } from "@/lib/sound";
@@ -248,6 +250,22 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Platform Display Language Card */}
+      <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-[0_4px_20px_-8px_rgba(0,103,102,0.05)] space-y-3">
+        <div className="flex items-center justify-between border-b border-[#DFEBE8] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#E6F7F4] text-[#006766] flex items-center justify-center">
+              <Languages size={16} />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-[#082827]">Platform Language</h2>
+              <p className="text-[11px] text-[#5A7470]">Switch UI across English, Telugu (తెలుగు), and Hindi (हिन्दी) for the entire platform</p>
+            </div>
+          </div>
+        </div>
+        <LanguageSwitcher variant="card" />
       </div>
 
       {/* Grid of Settings Sections */}

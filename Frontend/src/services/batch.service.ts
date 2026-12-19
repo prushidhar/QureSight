@@ -107,7 +107,13 @@ async function inferBreastCancer(record: ParsedRecord): Promise<any> {
   });
 
   if (!response.ok) {
-    throw new Error(`Inference failed with status ${response.status}`);
+    const errJson = await response.json().catch(() => ({}));
+    const msg = errJson.detail || errJson.error || `Inference failed with status ${response.status}`;
+    const err: any = new Error(msg);
+    if (response.status === 422 || response.status === 400) {
+      err.isValidationRejection = true;
+    }
+    throw err;
   }
 
   return response.json();
@@ -340,9 +346,16 @@ export async function executeBatch(
 
         session.successCount++;
       } catch (err: any) {
-        session.records[globalIdx].status = "error";
-        session.records[globalIdx].error = err.message || "Unknown inference error";
-        session.errorCount++;
+        if (err?.isValidationRejection) {
+          session.records[globalIdx].status = "rejected";
+          session.records[globalIdx].rejectionReason = err.message || "Out-of-range clinical input rejected";
+          session.records[globalIdx].error = err.message;
+          session.rejectedCount++;
+        } else {
+          session.records[globalIdx].status = "error";
+          session.records[globalIdx].error = err.message || "Unknown inference error";
+          session.errorCount++;
+        }
       }
 
       session.processedCount++;

@@ -18,7 +18,13 @@ import {
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { showToast } from "@/components/common/ToastNotification";
-import { downloadCombinedReport, type ReportPayload, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
+import {
+  downloadCombinedReport,
+  downloadBreastCancerOnePageReport,
+  type ReportPayload,
+  type BiomarkerEntry,
+} from "@/lib/pdfReportGenerator";
+import { BREAST_CANCER_CLINICAL_RANGES } from "@/lib/clinicalValidation";
 
 import KeyRiskFactorsTab, { COMBINED_BIOMARKER_DATA } from "./components/KeyRiskFactorsTab";
 import AiDoctorConsultationTab from "./components/AiDoctorConsultationTab";
@@ -363,7 +369,32 @@ export default function BreastCancerAnalysisPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={() => {
+                downloadBreastCancerOnePageReport(
+                  {
+                    patientName: patientInfo.name || "Patient",
+                    patientId: patientInfo.patient_id || "QS-001",
+                    patientAge: patientInfo.age || 50,
+                    patientGender: patientInfo.gender || "Female",
+                  },
+                  biomarkers,
+                  screeningResult,
+                  BREAST_CANCER_CLINICAL_RANGES
+                );
+                showToast({
+                  title: "One-Page Clinician Report Downloaded",
+                  message: "Saved concise 1-page clinician PDF with top contributing features.",
+                  type: "quantum",
+                });
+              }}
+              className="px-4 py-2.5 rounded-2xl bg-white hover:bg-[#E6F7F4]/60 border border-[#006766]/35 text-[#006766] font-semibold text-xs flex items-center gap-2 transition-all shadow-2xs cursor-pointer"
+            >
+              <Download size={14} className="text-[#006766]" />
+              <span>1-Page Clinician Report (.pdf)</span>
+            </button>
+
             <button
               onClick={handleDownloadFullReport}
               disabled={isDownloading}
@@ -374,7 +405,7 @@ export default function BreastCancerAnalysisPage() {
               ) : (
                 <Download size={14} className="text-[#00B489]" />
               )}
-              <span>{isDownloading ? "Generating PDF..." : "Download Report (.pdf)"}</span>
+              <span>{isDownloading ? "Generating PDF..." : "Download Full Dossier (.pdf)"}</span>
             </button>
           </div>
         </div>

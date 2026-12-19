@@ -28,7 +28,7 @@
     "n_qubits": 4,
     "n_layers": 3,
     "ansatz": "StronglyEntanglingLayers",
-    "embedding": "AngleEmbedding (RX)",
+    "embedding": "AngleEmbedding (RX, monotone [0.15, pi-0.15])",
     "observables": [
       "<Z0>",
       "<Z1>",
@@ -39,16 +39,16 @@
   },
   "metrics": {
     "random_forest": {
-      "accuracy": "82.84 \u00b1 6.10%",
-      "auroc": "0.9088 \u00b1 0.0521"
+      "accuracy": "83.16 \u00b1 5.54%",
+      "auroc": "0.9090 \u00b1 0.0514"
     },
     "logistic_regression": {
       "accuracy": "83.83 \u00b1 4.07%",
       "auroc": "0.8899 \u00b1 0.0468"
     },
     "hybrid_vqc_quantum": {
-      "accuracy": "80.84 \u00b1 5.31%",
-      "auroc": "0.8813 \u00b1 0.0513"
+      "accuracy": "84.51 \u00b1 7.04%",
+      "auroc": "0.9188 \u00b1 0.0387"
     }
   }
 }

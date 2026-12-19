@@ -199,9 +199,9 @@ class NeurologicalPipeline:
         # Map 8 features into 4 orthogonal angles [-pi, pi]
         if self.scaler is not None and self.pca is not None and self.minmax is not None:
             feat_arr = [features[name] for name in FEATURE_NAMES]
-            x_s = self.scaler.transform([feat_arr])
+            x_s = np.clip(self.scaler.transform([feat_arr]), -4.0, 4.0)
             x_p = self.pca.transform(x_s)
-            angles = self.minmax.transform(x_p)[0].tolist()
+            angles = np.clip(self.minmax.transform(x_p)[0], 0.05, math.pi - 0.05).tolist()
         else:
             angle_0 = float(np.clip((features["eeg_alpha_beta_ratio"] - 2.0) * -1.2 + (features["eeg_theta_power"] - 25.0) * 0.05, -math.pi, math.pi))
             angle_1 = float(np.clip((features["motor_tremor_hz"] - 2.0) * 0.45, -math.pi, math.pi))

@@ -200,9 +200,9 @@ class ChronicKidneyPipeline:
         t_q0 = time.perf_counter()
         # Map 8 features into 4 rotation angles [-pi, pi]
         if self.scaler is not None and self.pca is not None and self.minmax is not None:
-            x_s = self.scaler.transform([feature_vector])
+            x_s = np.clip(self.scaler.transform([feature_vector]), -5.0, 5.0)
             x_p = self.pca.transform(x_s)
-            angles = self.minmax.transform(x_p)[0]
+            angles = np.clip(self.minmax.transform(x_p)[0], 0.05, np.pi - 0.05)
         else:
             angles = np.zeros(4, dtype=np.float64)
             angles[0] = np.clip((normalized[0] * 0.4 + normalized[1] * 0.6) * 0.75, -np.pi, np.pi) # Vascular (Age+BP)

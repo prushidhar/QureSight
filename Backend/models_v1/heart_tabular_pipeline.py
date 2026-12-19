@@ -158,7 +158,7 @@ class HeartTabularPipeline:
         t_q0 = time.perf_counter()
         if self._is_loaded and HAVE_PENNYLANE and self._pca and self._minmax and self._vqc_weights is not None:
             X_pca = self._pca.transform(X_scaled)
-            angles = self._minmax.transform(X_pca)[0]
+            angles = np.clip(self._minmax.transform(X_pca)[0], 0.05, np.pi - 0.05)
 
             expvals = cardiac_vqc_circuit(self._vqc_weights, angles)
             expvals_float = [float(v) for v in expvals]

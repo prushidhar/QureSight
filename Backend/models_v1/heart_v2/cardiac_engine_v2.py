@@ -86,7 +86,7 @@ class AdaptiveConcatPool2d(nn.Module):
 class CardiacFeatureExtractor(nn.Module):
     def __init__(self):
         super().__init__()
-        base = models.resnet34(weights=None)
+        base = models.resnet34(weights=models.ResNet34_Weights.DEFAULT)
         self.conv1 = base.conv1
         self.bn1 = base.bn1
         self.relu = base.relu

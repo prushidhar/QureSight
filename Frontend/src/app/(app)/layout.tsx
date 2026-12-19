@@ -37,6 +37,7 @@ import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import QuantumChatbot from "@/components/chat/QuantumChatbot";
 import WelcomeModal from "@/components/common/WelcomeModal";
 import ToastContainer, { showToast } from "@/components/common/ToastNotification";
+import LanguageSwitcher from "@/components/common/LanguageSwitcher";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -356,6 +357,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
               </button>
             </div>
 
+            {/* Global Language Switcher (English · Telugu · Hindi) */}
+            <LanguageSwitcher variant="header" />
+
             {/* Notification Icon (Left of Account) */}
             <div className="relative">
               <motion.button
@@ -551,6 +555,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 </span>
               </button>
             </div>
+
+            {/* Compact Mobile Language Switcher */}
+            <LanguageSwitcher variant="compact" />
 
             {/* Mobile Notification Bell */}
             <div className="relative">

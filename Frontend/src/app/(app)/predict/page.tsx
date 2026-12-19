@@ -29,6 +29,18 @@ import {
   Lock,
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
+import { validatePatientDemographics } from "@/lib/clinicalValidation";
+
+const TERMINAL_AGE_BOUNDS: Record<string, { min: number; max: number; label: string }> = {
+  "/predict/breast-cancer": { min: 18, max: 110, label: "Breast Cytology Screening" },
+  "/predict/heart-tabular": { min: 18, max: 100, label: "Cardiovascular Vitals (CAD)" },
+  "/predict/hepatitis-c": { min: 18, max: 100, label: "Hepatitis C & Fibrosis" },
+  "/predict/neurological": { min: 18, max: 100, label: "Neurological & Cognitive Screening" },
+  "/predict/chronic-kidney": { min: 10, max: 100, label: "Chronic Kidney Disease (CKD)" },
+  "/predict/liver-ilpd": { min: 10, max: 100, label: "Liver Function Panel (ILPD)" },
+  "/predict/cardiomegaly": { min: 1, max: 110, label: "Chest X-Ray Cardiomegaly" },
+  "/predict/heart-disease": { min: 18, max: 110, label: "Cardiac 12-Lead ECG" },
+};
 
 type CategoryGroup = "all" | "cardiopulmonary" | "oncology" | "metabolic" | "neuro_radiology";
 
@@ -220,18 +232,39 @@ export default function PatientIntakePage() {
   const [patientSex, setPatientSex] = useState<"Male" | "Female">("Male");
   const [triageUrgency, setTriageUrgency] = useState<"Routine" | "Expedited" | "STAT">("Routine");
   const [chiefComplaint, setChiefComplaint] = useState("");
+  const [ageError, setAgeError] = useState<string | null>(null);
 
   const regeneratePatientId = () => {
     setPatientId(`QS-2026-${Math.floor(1000 + Math.random() * 9000)}`);
   };
 
   const handleLaunchTerminal = (terminalRoute: string) => {
+    const bounds = TERMINAL_AGE_BOUNDS[terminalRoute] || { min: 1, max: 110, label: "Clinical Screening" };
+    const ageCheck = validatePatientDemographics({
+      age: patientAge,
+      minAge: bounds.min,
+      maxAge: bounds.max,
+      requireAge: true,
+      contextLabel: bounds.label,
+    });
+    if (!ageCheck.valid) {
+      const msg = ageCheck.errorList[0] || `Please enter a valid patient age (${bounds.min}-${bounds.max} years).`;
+      setAgeError(msg);
+      showToast({
+        title: "Invalid Patient Age",
+        message: msg,
+        type: "warning",
+      });
+      return;
+    }
+
+    setAgeError(null);
     try {
       sessionStorage.setItem(
         "quresight_patient_intake",
         JSON.stringify({
           patientId,
-          patientAge,
+          patientAge: String(Math.round(Number(patientAge))),
           patientGender: patientSex,
           chiefComplaint,
           triageUrgency,
@@ -300,10 +333,16 @@ export default function PatientIntakePage() {
                 <input
                   type="number"
                   value={patientAge}
-                  onChange={(e) => setPatientAge(e.target.value)}
-                  className="w-12 bg-white px-2 py-1 rounded-lg border border-[#DFEBE8] text-center font-semibold text-[#082827]"
+                  onChange={(e) => {
+                    setPatientAge(e.target.value);
+                    if (ageError) setAgeError(null);
+                  }}
+                  aria-invalid={Boolean(ageError)}
+                  className={`w-14 bg-white px-2 py-1 rounded-lg border text-center font-semibold text-[#082827] ${
+                    ageError ? "border-red-500 ring-1 ring-red-400" : "border-[#DFEBE8]"
+                  }`}
                   min="1"
-                  max="120"
+                  max="110"
                 />
                 <select
                   value={patientSex}
@@ -314,6 +353,11 @@ export default function PatientIntakePage() {
                   <option value="Female">F</option>
                 </select>
               </div>
+              {ageError && (
+                <p className="text-[10px] text-red-600 font-medium max-w-[190px] leading-tight pt-0.5">
+                  {ageError}
+                </p>
+              )}
             </div>
 
             <div className="w-px h-8 bg-[#DFEBE8] hidden sm:block" />

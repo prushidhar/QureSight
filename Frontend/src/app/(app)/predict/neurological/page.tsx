@@ -24,6 +24,10 @@ import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import { UploadCloud, User } from "lucide-react";
+import {
+  validateClinicalInputs,
+  validatePatientDemographics,
+} from "@/lib/clinicalValidation";
 
 export default function NeurologicalStudioPage() {
   const [patientName, setPatientName] = useState("");
@@ -50,13 +54,18 @@ export default function NeurologicalStudioPage() {
         if (parsed.patientId) setPatientId(parsed.patientId);
         if (parsed.patientAge) {
           const numAge = parseInt(parsed.patientAge, 10);
-          if (!isNaN(numAge)) setValues((v) => ({ ...v, age: numAge }));
+          if (!isNaN(numAge)) {
+            setValues((v) => ({ ...v, age: numAge }));
+            setAgeInput(String(numAge));
+          }
         }
         if (parsed.patientGender) setPatientGender(parsed.patientGender);
       }
     } catch {}
   }, []);
 
+  const [ageInput, setAgeInput] = useState<string>("62");
+  const [validationBanner, setValidationBanner] = useState<string | null>(null);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [telemetry, setTelemetry] = useState<any>(null);
 
@@ -71,6 +80,10 @@ export default function NeurologicalStudioPage() {
       cognitive_mmse: extractedValues.cognitive_mmse ?? prev.cognitive_mmse,
       age: extractedValues.age ?? prev.age,
     }));
+    if (typeof extractedValues.age === "number" && Number.isFinite(extractedValues.age)) {
+      setAgeInput(String(extractedValues.age));
+    }
+    setValidationBanner(null);
     if (metadata.patientName) setPatientName(metadata.patientName);
     if (metadata.patientId) setPatientId(metadata.patientId);
     if (metadata.patientGender) setPatientGender(metadata.patientGender);
@@ -82,17 +95,44 @@ export default function NeurologicalStudioPage() {
   };
 
   const handleValueChange = (key: string, val: number) => {
+    setValidationBanner(null);
+    if (key === "age" && Number.isFinite(val)) {
+      setAgeInput(String(val));
+    }
     setValues((prev) => ({ ...prev, [key]: val }));
   };
 
   const runEvaluation = async () => {
+    const demoCheck = validatePatientDemographics({
+      name: patientName,
+      age: ageInput,
+      minAge: 18,
+      maxAge: 100,
+      requireName: false,
+      requireAge: true,
+      contextLabel: "neurological screening",
+    });
+    const rangeCheck = validateClinicalInputs("neurological", { ...values, age: ageInput }, { requireAll: true });
+    if (!demoCheck.valid || !rangeCheck.valid) {
+      const errList = [...demoCheck.errorList, ...rangeCheck.errorList];
+      const msg = errList.join(" ");
+      setValidationBanner(msg);
+      showToast({
+        title: "Invalid Clinical Input",
+        message: errList[0] || "Please correct highlighted values before evaluation.",
+        type: "warning",
+      });
+      return;
+    }
+
+    setValidationBanner(null);
     setIsEvaluating(true);
     setTelemetry(null);
     try {
       const res = await fetch("/api/inference/neurological", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, age: Number(ageInput) }),
       });
 
       const data = await res.json();
@@ -168,6 +208,7 @@ export default function NeurologicalStudioPage() {
         throw new Error(data.detail || data.error || "Inference failed");
       }
     } catch (err: any) {
+      setValidationBanner(err.message || "Failed to run diagnosis");
       showToast({
         title: "Evaluation Error",
         message: err.message || "Failed to run diagnosis",
@@ -291,9 +332,17 @@ export default function NeurologicalStudioPage() {
             <input
               type="number"
               min={18}
-              max={95}
-              value={values.age}
-              onChange={(e) => handleValueChange("age", parseInt(e.target.value) || 0)}
+              max={100}
+              value={ageInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setAgeInput(raw);
+                setValidationBanner(null);
+                const parsed = Number(raw);
+                if (raw.trim() !== "" && Number.isFinite(parsed)) {
+                  setValues((prev) => ({ ...prev, age: parsed }));
+                }
+              }}
               className="w-full text-xs px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none font-mono"
             />
           </div>
@@ -310,6 +359,13 @@ export default function NeurologicalStudioPage() {
           </div>
         </div>
       </div>
+
+      {validationBanner && (
+        <div className="rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-xs text-red-700 flex items-start gap-2.5 shadow-2xs">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5 text-red-600" />
+          <span>{validationBanner}</span>
+        </div>
+      )}
 
       {/* Interactive Controls & Live Output */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

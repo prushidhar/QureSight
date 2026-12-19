@@ -35,6 +35,8 @@ import {
   FileCheck2,
   ChevronRight,
   Eye,
+  EyeOff,
+  KeyRound,
   Microscope,
   ExternalLink,
   ArrowLeft,
@@ -44,6 +46,7 @@ import {
   Languages,
   Globe,
   Users,
+  Download,
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
@@ -51,20 +54,21 @@ import BatchUploadPanel from "@/components/predict/BatchUploadPanel";
 import BatchResultsTable from "@/components/predict/BatchResultsTable";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import { showToast } from "@/components/common/ToastNotification";
+import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import { ScreeningService } from "@/services/screening.service";
 import { executeBatch, type BatchSession, type BatchRecord } from "@/services/batch.service";
 import { type BatchParseResult } from "@/lib/batchFileProcessor";
+import {
+  validateClinicalInputs,
+  validatePatientDemographics,
+  BREAST_CANCER_CLINICAL_RANGES,
+} from "@/lib/clinicalValidation";
+import {
+  downloadBreastCancerOnePageReport,
+} from "@/lib/pdfReportGenerator";
+import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 
-const LANGUAGES = [
-  { code: "en", name: "English", flag: "🇺🇸" },
-  { code: "es", name: "Spanish (Español)", flag: "🇪🇸" },
-  { code: "fr", name: "French (Français)", flag: "🇫🇷" },
-  { code: "de", name: "German (Deutsch)", flag: "🇩🇪" },
-  { code: "hi", name: "Hindi (हिन्दी)", flag: "🇮🇳" },
-  { code: "zh", name: "Chinese (中文)", flag: "🇨🇳" },
-  { code: "ja", name: "Japanese (日本語)", flag: "🇯🇵" },
-  { code: "ar", name: "Arabic (العربية)", flag: "🇸🇦" },
-];
+const LANGUAGES = AI_SUMMARY_LANGUAGES;
 
 interface FieldConfig {
   key: string;
@@ -172,6 +176,9 @@ const FIELDS: FieldConfig[] = [
 export default function BreastCancerDetailPage() {
   const router = useRouter();
   const [formValues, setFormValues] = useState<Record<string, number>>({});
+  const [rawInputs, setRawInputs] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [validationBanner, setValidationBanner] = useState<string | null>(null);
   const [derivedNotes, setDerivedNotes] = useState<Record<string, string>>({});
 
   // ── Batch Mode State ──────────────────────────────────────────────────
@@ -182,9 +189,16 @@ export default function BreastCancerDetailPage() {
   const [batchProgress, setBatchProgress] = useState(0);
 
   // Architecture & Engine Selection
+  const { ibmToken, setIbmToken, setBackend } = useQuantumBackend();
   const [selectedModelFamily, setSelectedModelFamily] = useState<"quresight_hybrid_v1" | "aegis_classical_v1">("quresight_hybrid_v1");
   const [executionMode, setExecutionMode] = useState<"simulator" | "real_ibm_qpu">("simulator");
   const [isIbmModalOpen, setIsIbmModalOpen] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [showIbmToken, setShowIbmToken] = useState(false);
+
+  useEffect(() => {
+    setTokenDraft(ibmToken || "");
+  }, [ibmToken]);
 
   // Patient Demographics State (Starts Empty & Inputable)
   const [patientName, setPatientName] = useState("");
@@ -258,10 +272,13 @@ export default function BreastCancerDetailPage() {
 
   useEffect(() => {
     const initial: Record<string, number> = {};
+    const initialRaw: Record<string, string> = {};
     FIELDS.forEach((f) => {
       initial[f.key] = f.defaultValue;
+      initialRaw[f.key] = String(f.defaultValue);
     });
     setFormValues(initial);
+    setRawInputs(initialRaw);
     generateNewPatientIdentity();
     try {
       const stored = sessionStorage.getItem("quresight_patient_intake");
@@ -388,10 +405,15 @@ export default function BreastCancerDetailPage() {
 
   const handleStartNewScreening = () => {
     const initial: Record<string, number> = {};
+    const initialRaw: Record<string, string> = {};
     FIELDS.forEach((f) => {
       initial[f.key] = f.defaultValue;
+      initialRaw[f.key] = String(f.defaultValue);
     });
     setFormValues(initial);
+    setRawInputs(initialRaw);
+    setFieldErrors({});
+    setValidationBanner(null);
     setDerivedNotes({});
     setPatientName("");
     setPatientAge("");
@@ -431,6 +453,7 @@ export default function BreastCancerDetailPage() {
           biomarkers: vals,
           model_family: selectedModelFamily,
           execution_mode: executionMode,
+          ibm_token: ibmToken || undefined,
           patient_info: {
             name: pName,
             patient_id: pId,
@@ -441,6 +464,10 @@ export default function BreastCancerDetailPage() {
       });
 
       const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.detail || data.error || "Inference failed");
+      }
 
       if (data.success) {
         setScreeningResult(data);
@@ -521,8 +548,6 @@ export default function BreastCancerDetailPage() {
             console.warn("AI synthesis fallback used:", err);
             setIsLoadingAi(false);
           });
-      } else {
-        throw new Error(data.error || "Inference failed");
       }
     } catch (err: any) {
       console.error("Inference execution error:", err);
@@ -537,12 +562,49 @@ export default function BreastCancerDetailPage() {
   };
 
   const handleApplyExtractedData = (extractedValues: Record<string, number>, metadata: PatientMetadata) => {
+    const check = validateClinicalInputs("breast-cancer", extractedValues, { requireAll: true });
+    if (!check.valid) {
+      setFieldErrors(check.errors);
+      setValidationBanner(check.message);
+      showToast({
+        title: "Invalid Lab Values Rejected",
+        message: check.errorList[0] || "Uploaded biomarker values are outside valid clinical bounds.",
+        type: "warning",
+      });
+      return;
+    }
+
+    const candidateAge = metadata.patientAge !== undefined ? metadata.patientAge : (patientAge !== "" ? patientAge : 48);
+    const uploadAgeCheck = validatePatientDemographics({
+      age: candidateAge,
+      minAge: 18,
+      maxAge: 110,
+      requireAge: true,
+      contextLabel: "adult breast cytology screening",
+    });
+    if (!uploadAgeCheck.valid) {
+      setValidationBanner(uploadAgeCheck.message);
+      showToast({
+        title: "Invalid Patient Age in Report",
+        message: uploadAgeCheck.errorList[0] || "Patient age must be between 18 and 110 years.",
+        type: "warning",
+      });
+      return;
+    }
+
+    const rawNext: Record<string, string> = {};
+    FIELDS.forEach((f) => {
+      rawNext[f.key] = String(extractedValues[f.key] ?? f.defaultValue);
+    });
     setFormValues(extractedValues);
+    setRawInputs(rawNext);
+    setFieldErrors({});
+    setValidationBanner(null);
     setDerivedNotes({});
 
     const name = metadata.patientName || patientName || "Imported Patient";
     const id = metadata.patientId || patientId;
-    const age = metadata.patientAge || (patientAge ? Number(patientAge) : 48);
+    const age = Number(candidateAge);
     const gender = "Female";
     const date = metadata.intakeDate || intakeDate;
     const acc = metadata.accessionNumber || accessionNumber;
@@ -568,10 +630,21 @@ export default function BreastCancerDetailPage() {
       return;
     }
 
-    if (!patientName.trim()) {
+    const demoCheck = validatePatientDemographics({
+      name: patientName,
+      age: patientAge,
+      minAge: 18,
+      maxAge: 110,
+      requireName: true,
+      requireAge: true,
+      contextLabel: "adult breast cytology screening",
+    });
+    if (!demoCheck.valid) {
+      const msg = demoCheck.errorList[0] || "Please provide valid patient demographics before running inference.";
+      setValidationBanner(demoCheck.message);
       showToast({
-        title: "Patient Name Required",
-        message: "Please enter the patient's full name in the Patient Intake section.",
+        title: demoCheck.errors.patientName ? "Valid Patient Name Required" : "Valid Patient Age Required (18–110)",
+        message: msg,
         type: "warning",
       });
       setIsPatientIntakeOpen(true);
@@ -579,16 +652,21 @@ export default function BreastCancerDetailPage() {
     }
 
     const numAge = Number(patientAge);
-    if (!patientAge || isNaN(numAge) || numAge <= 0 || numAge > 120) {
+
+    const rangeCheck = validateClinicalInputs("breast-cancer", rawInputs, { requireAll: true });
+    if (!rangeCheck.valid) {
+      setFieldErrors(rangeCheck.errors);
+      setValidationBanner(rangeCheck.message);
       showToast({
-        title: "Valid Age Required",
-        message: "Please specify a valid patient age (e.g. 45) before running inference.",
+        title: "Biomarker Outside Valid Range",
+        message: rangeCheck.errorList[0] || "Please correct highlighted biomarker inputs.",
         type: "warning",
       });
-      setIsPatientIntakeOpen(true);
       return;
     }
 
+    setFieldErrors({});
+    setValidationBanner(null);
     executeInferenceEngine(
       formValues,
       patientName.trim(),
@@ -600,8 +678,31 @@ export default function BreastCancerDetailPage() {
     );
   };
 
+  const handleNumericFieldInput = (key: string, rawStr: string) => {
+    if (hasInferred) return;
+    setValidationBanner(null);
+    setRawInputs((prev) => ({ ...prev, [key]: rawStr }));
+
+    const singleCheck = validateClinicalInputs("breast-cancer", { [key]: rawStr }, { requireAll: false });
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (singleCheck.errors[key]) {
+        next[key] = singleCheck.errors[key];
+      } else {
+        delete next[key];
+      }
+      return next;
+    });
+
+    const num = rawStr.trim() === "" ? NaN : Number(rawStr);
+    if (Number.isFinite(num) && !singleCheck.errors[key]) {
+      handleValueChange(key, num);
+    }
+  };
+
   const handleValueChange = (key: string, numVal: number, fromDerivation?: string) => {
     if (hasInferred) return; // Prevent changing values after inference
+    setValidationBanner(null);
     setFormValues((prev) => {
       const updated = { ...prev, [key]: numVal };
 
@@ -615,7 +716,27 @@ export default function BreastCancerDetailPage() {
           updated.perimeter_mean = parseFloat((2 * Math.PI * derivedRadius).toFixed(1));
         }
       }
+      setRawInputs((prevRaw) => {
+        const nextRaw = { ...prevRaw, [key]: String(numVal) };
+        if (linkGeometry && !fromDerivation) {
+          nextRaw.perimeter_mean = String(updated.perimeter_mean);
+          nextRaw.area_mean = String(updated.area_mean);
+          nextRaw.radius_mean = String(updated.radius_mean);
+        }
+        return nextRaw;
+      });
       return updated;
+    });
+
+    const singleCheck = validateClinicalInputs("breast-cancer", { [key]: numVal }, { requireAll: false });
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (singleCheck.errors[key]) {
+        next[key] = singleCheck.errors[key];
+      } else {
+        delete next[key];
+      }
+      return next;
     });
 
     if (fromDerivation) {
@@ -632,10 +753,15 @@ export default function BreastCancerDetailPage() {
   const handleReset = () => {
     if (hasInferred) return;
     const initial: Record<string, number> = {};
+    const initialRaw: Record<string, string> = {};
     FIELDS.forEach((f) => {
       initial[f.key] = f.defaultValue;
+      initialRaw[f.key] = String(f.defaultValue);
     });
     setFormValues(initial);
+    setRawInputs(initialRaw);
+    setFieldErrors({});
+    setValidationBanner(null);
     setDerivedNotes({});
   };
 
@@ -787,21 +913,24 @@ export default function BreastCancerDetailPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  showToast({
-                    title: "Hardware QPU Access Locked",
-                    message: "IBM Quantum QPU hardware execution is locked. Live QPU runtime requires authenticated IBM Quantum API credentials in Settings. Defaulting to Quantum Simulator.",
-                    type: "warning",
-                  });
-                }}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 text-[#5A7470] hover:text-[#082827] opacity-80 hover:opacity-100 cursor-pointer"
-                title="IBM Quantum Eagle QPU — Hardware Locked (Requires Cloud API Token)"
+                disabled={hasInferred}
+                onClick={() => setIsIbmModalOpen(true)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                  executionMode === "real_ibm_qpu"
+                    ? "bg-amber-600 text-white shadow-xs font-bold"
+                    : "text-[#5A7470] hover:text-[#082827]"
+                } ${hasInferred ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
+                title="Configure IBM Quantum API Token for 127-qubit QPU execution"
               >
-                <Cpu size={13} className="text-amber-500" />
+                <Cpu size={13} className={executionMode === "real_ibm_qpu" ? "text-amber-100" : "text-amber-500"} />
                 <span>IBM Quantum (QPU)</span>
-                <span className="text-[9px] font-mono px-1.5 py-0.5 rounded border bg-amber-50 text-amber-800 border-amber-300 font-semibold flex items-center gap-0.5">
-                  <Lock size={8} />
-                  Locked
+                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border font-semibold flex items-center gap-0.5 ${
+                  ibmToken
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : "bg-amber-50 text-amber-800 border-amber-300"
+                }`}>
+                  {ibmToken ? <KeyRound size={8} /> : <Lock size={8} />}
+                  {ibmToken ? "Token Set" : "Add Token"}
                 </span>
               </button>
             </div>
@@ -1039,25 +1168,53 @@ export default function BreastCancerDetailPage() {
             </div>
           )}
 
+          {validationBanner && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs flex items-start gap-2.5 shadow-2xs">
+              <AlertTriangle size={15} className="text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold block">Input Validation Rejected</span>
+                <span>{validationBanner}</span>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {FIELDS.map((field) => {
               const val = formValues[field.key] ?? field.defaultValue;
+              const rule = BREAST_CANCER_CLINICAL_RANGES[field.key];
+              const err = fieldErrors[field.key];
 
               return (
                 <div
                   key={field.key}
-                  className={`p-3 rounded-xl border border-[#DFEBE8] space-y-2 transition-all ${
-                    hasInferred ? "bg-[#F7FAF9]/20 opacity-70" : "bg-[#F7FAF9]/30"
+                  className={`p-3 rounded-xl border space-y-2 transition-all ${
+                    err
+                      ? "border-rose-400 bg-rose-50/40"
+                      : hasInferred
+                        ? "border-[#DFEBE8] bg-[#F7FAF9]/20 opacity-70"
+                        : "border-[#DFEBE8] bg-[#F7FAF9]/30"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs font-semibold text-[#082827]">{field.label}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="text-xs font-semibold text-[#082827] truncate">{field.label}</span>
                       <HelpTooltip title={field.label} text={field.simpleExplanation} />
                     </div>
-                    <span className="text-xs font-mono font-bold text-quantum">
-                      {val} <span className="text-[10px] text-[#5A7470]">{field.unit}</span>
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <input
+                        type="number"
+                        step={field.step}
+                        min={rule?.min ?? field.min}
+                        max={rule?.max ?? field.max}
+                        disabled={hasInferred}
+                        value={rawInputs[field.key] ?? String(val)}
+                        onChange={(e) => handleNumericFieldInput(field.key, e.target.value)}
+                        className={`w-18 text-right text-xs font-mono font-bold px-1.5 py-0.5 rounded-md border ${
+                          err ? "border-rose-500 text-rose-700 bg-white" : "border-[#DFEBE8] text-quantum bg-white"
+                        } focus:outline-none focus:ring-1 focus:ring-quantum`}
+                      />
+                      <span className="text-[10px] font-mono text-[#5A7470]">{field.unit}</span>
+                    </div>
                   </div>
                   <input
                     type="range"
@@ -1065,11 +1222,18 @@ export default function BreastCancerDetailPage() {
                     max={field.max}
                     step={field.step}
                     disabled={hasInferred}
-                    value={val}
+                    value={Math.min(field.max, Math.max(field.min, Number.isFinite(val) ? val : field.defaultValue))}
                     onChange={(e) => handleValueChange(field.key, parseFloat(e.target.value))}
                     className={`w-full accent-quantum ${hasInferred ? "cursor-not-allowed" : "cursor-pointer"}`}
                   />
-                  <p className="text-[10px] text-[#5A7470] leading-tight">{field.simpleExplanation}</p>
+                  {err ? (
+                    <p className="text-[10px] text-rose-600 leading-tight font-medium">{err}</p>
+                  ) : (
+                    <div className="flex items-center justify-between gap-1 text-[10px] text-[#5A7470] leading-tight">
+                      <span className="truncate">{field.simpleExplanation}</span>
+                      <span className="font-mono shrink-0">[{rule?.min}–{rule?.max}]</span>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1300,9 +1464,30 @@ export default function BreastCancerDetailPage() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-[#DFEBE8] flex justify-between items-center text-[10px] font-mono text-[#5A7470]">
-                      <span>Engine: 8-Qubit ZZ VQC</span>
-                      <span className="text-emerald-700 font-bold">Simulator Active</span>
+                    <div className="pt-2 border-t border-[#DFEBE8] space-y-1">
+                      <div className="flex justify-between items-center text-[10px] font-mono text-[#5A7470]">
+                        <span>Engine: 8-Qubit ZZ VQC</span>
+                        <span className={
+                          screeningResult.execution_mode === "real_ibm_qpu"
+                            ? "text-amber-700 font-bold"
+                            : "text-emerald-700 font-bold"
+                        }>
+                          {screeningResult.execution_mode === "real_ibm_qpu" ? "IBM QPU Live" : "Simulator Active"}
+                        </span>
+                      </div>
+                      {screeningResult.hardware_receipt && (
+                        <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200 text-[10px] font-mono text-[#082827] space-y-0.5">
+                          <div className="flex justify-between">
+                            <span className="text-[#5A7470]">QPU Target:</span>
+                            <span className="font-semibold">{screeningResult.hardware_receipt.qpu_target}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-[#5A7470]">Job ID:</span>
+                            <span className="font-semibold truncate max-w-[140px]">{screeningResult.hardware_receipt.job_id}</span>
+                          </div>
+                          <div className="text-[9px] text-amber-900">{screeningResult.hardware_receipt.note}</div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1537,6 +1722,35 @@ export default function BreastCancerDetailPage() {
                 <div className="pt-3 space-y-2.5">
                   <button
                     type="button"
+                    onClick={() => {
+                      downloadBreastCancerOnePageReport(
+                        {
+                          patientName: patientName.trim() || "Patient",
+                          patientId: patientId || "QS-BC-001",
+                          patientAge: patientAge || 48,
+                          patientGender: patientGender || "Female",
+                        },
+                        formValues,
+                        screeningResult,
+                        BREAST_CANCER_CLINICAL_RANGES
+                      );
+                      showToast({
+                        title: "One-Page Clinician Report Downloaded",
+                        message: "Saved concise 1-page Breast Cancer clinician PDF with top contributing features.",
+                        type: "quantum",
+                      });
+                    }}
+                    className="w-full py-3 px-5 rounded-2xl bg-white hover:bg-[#E6F7F4]/60 border border-[#006766]/35 text-[#006766] font-semibold text-xs flex items-center justify-between transition-all shadow-2xs cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Download size={15} className="text-[#006766]" />
+                      <span>Download 1-Page Clinician Report (.pdf)</span>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#E6F7F4] text-[#006766]">1 Page · Top Features</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleNavigateToAnalysis}
                     className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#006766] to-[#0A4F46] hover:from-[#005756] hover:to-[#083E37] text-white font-semibold text-xs flex items-center justify-between transition-all shadow-md shadow-[#006766]/20 cursor-pointer active:scale-98"
                   >
@@ -1622,14 +1836,50 @@ export default function BreastCancerDetailPage() {
               </div>
 
               <div className="space-y-3 text-xs text-[#5A7470] leading-relaxed">
-                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-200 text-[#082827] flex items-start gap-2.5">
-                  <Lock size={16} className="text-amber-700 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <strong className="block font-semibold text-amber-900">Enterprise / Clinical Deployment Notice</strong>
-                    <span className="text-[11px] text-[#5A7470] leading-relaxed block">
-                      Live IBM Quantum Hardware execution routes circuits to 127-qubit superconducting processors. Due to physical cryogenic queue times (1-8 mins), live hardware runs require authenticated clinical partner credentials.
-                    </span>
+                {/* IBM Quantum API Token Input */}
+                <div className="p-3.5 rounded-xl bg-[#F7FAF9]/70 border border-[#DFEBE8] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-[#082827] flex items-center gap-1.5">
+                      <KeyRound size={13} className="text-amber-600" />
+                      <span>IBM Quantum API Token (127-Qubit QPU)</span>
+                    </label>
+                    <a
+                      href="https://quantum.ibm.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10px] font-semibold text-[#006766] hover:underline flex items-center gap-0.5"
+                    >
+                      <span>Get Token</span>
+                      <ExternalLink size={10} />
+                    </a>
                   </div>
+                  <div className="relative">
+                    <input
+                      type={showIbmToken ? "text" : "password"}
+                      value={tokenDraft}
+                      onChange={(e) => setTokenDraft(e.target.value)}
+                      placeholder="Paste your IBM_QUANTUM_TOKEN (leave blank for honest simulator mode)"
+                      className="w-full pl-3 pr-9 py-2 rounded-lg border border-[#DFEBE8] bg-white text-xs font-mono text-[#082827] placeholder:text-[#5A7470]/60 focus:outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowIbmToken(!showIbmToken)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5A7470] hover:text-[#082827] cursor-pointer"
+                      title={showIbmToken ? "Hide token" : "Show token"}
+                    >
+                      {showIbmToken ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-[#5A7470]">
+                    Stored locally in your browser session. When supplied, QureSight transpiles the 8-qubit OpenQASM circuit and dispatches a live job via Qiskit Runtime SamplerV2.
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-200 text-[#082827] flex items-start gap-2.5">
+                  <Info size={15} className="text-amber-700 shrink-0 mt-0.5" />
+                  <span className="text-[11px] text-[#5A7470] leading-relaxed block">
+                    Live IBM QPU jobs queue on cloud hardware (127-qubit Eagle r3). If no token is provided or the cloud QPU fails, QureSight transparently computes via PennyLane local statevector simulation and reports the exact status.
+                  </span>
                 </div>
 
                 <div className="p-3 rounded-xl bg-[#F7FAF9]/40 border border-[#DFEBE8] space-y-1.5">
@@ -1644,9 +1894,32 @@ export default function BreastCancerDetailPage() {
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#DFEBE8]">
+                {ibmToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIbmToken("");
+                      setTokenDraft("");
+                      setBackend("gpu_simulator");
+                      setExecutionMode("simulator");
+                      setIsIbmModalOpen(false);
+                      showToast({
+                        title: "IBM Token Cleared",
+                        message: "Switched back to local PennyLane quantum simulator.",
+                        type: "info",
+                      });
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-red-50 border border-[#DFEBE8] hover:border-red-200 text-[#5A7470] hover:text-red-700 text-xs font-medium cursor-pointer transition-colors mr-auto"
+                  >
+                    Clear Token
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setIsIbmModalOpen(false)}
+                  onClick={() => {
+                    setExecutionMode("simulator");
+                    setIsIbmModalOpen(false);
+                  }}
                   className="px-4 py-2 rounded-xl bg-[#F7FAF9] hover:bg-[#F2F7F6] border border-[#DFEBE8] text-[#5A7470] hover:text-[#082827] text-xs font-medium cursor-pointer transition-colors"
                 >
                   Use High-Speed Simulator
@@ -1654,17 +1927,22 @@ export default function BreastCancerDetailPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    const clean = tokenDraft.trim();
+                    setIbmToken(clean);
+                    setBackend(clean ? "ibmq_eagle" : "gpu_simulator");
                     setExecutionMode("real_ibm_qpu");
                     setIsIbmModalOpen(false);
                     showToast({
-                      title: "IBM QPU Hardware Mode Enabled",
-                      message: "Configured target: ibm_brisbane (127-Qubit Eagle).",
-                      type: "quantum",
+                      title: clean ? "IBM Quantum Token Saved & QPU Enabled" : "QPU Gateway Mode Selected (No Token)",
+                      message: clean
+                        ? "Live IBM Quantum API token saved. Inference will dispatch to 127-qubit IBM hardware."
+                        : "No token entered — Aleph-1 pipeline will transparently run on local simulator.",
+                      type: clean ? "quantum" : "warning",
                     });
                   }}
                   className="px-4 py-2 rounded-xl bg-[#082827] hover:bg-[#082827]/90 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
-                  Enable QPU Verification
+                  Save Token &amp; Enable QPU
                 </button>
               </div>
             </motion.div>

@@ -13,9 +13,11 @@
  * ====================================================================================================
  */
 
+import { CLINICAL_RANGE_MAP } from "./clinicalValidation";
+
 // ── Types ───────────────────────────────────────────────────────────────────────
 
-export type DiseaseTarget = "breast_cancer" | "cardiac_ecg" | "neurological";
+export type DiseaseTarget = "breast_cancer" | "cardiac_ecg" | "neurological" | "chronic_kidney" | "chronic-kidney";
 
 export type ValidationVerdict = "accepted" | "rejected" | "warning";
 
@@ -75,18 +77,10 @@ const CARDIAC_ECG_ALLOWED_MIMES = new Set([
   "application/x-zip-compressed", "application/octet-stream",
 ]);
 
-// ── Canonical Biomarker Ranges (WDBC) ──────────────────────────────────────────
+// ── Canonical Biomarker Ranges (sourced from clinicalValidation.ts) ────────────
 
-const BREAST_CANCER_FIELD_RANGES: Record<string, { min: number; max: number; label: string }> = {
-  radius_mean:         { min: 4.0,   max: 35.0,   label: "Cell Size (Radius)" },
-  texture_mean:        { min: 5.0,   max: 50.0,   label: "Surface Texture" },
-  perimeter_mean:      { min: 25.0,  max: 250.0,  label: "Cell Perimeter" },
-  area_mean:           { min: 50.0,  max: 3500.0, label: "Nuclear Area" },
-  smoothness_mean:     { min: 0.01,  max: 0.40,   label: "Border Smoothness" },
-  compactness_mean:    { min: 0.001, max: 0.60,   label: "Compactness Index" },
-  concavity_mean:      { min: 0.0,   max: 0.60,   label: "Indentation Depth" },
-  concave_points_mean: { min: 0.0,   max: 0.35,   label: "Indentation Count" },
-};
+const BREAST_CANCER_FIELD_RANGES = CLINICAL_RANGE_MAP["breast-cancer"];
+const CHRONIC_KIDNEY_FIELD_RANGES = CLINICAL_RANGE_MAP["chronic-kidney"];
 
 // ── Layer 1: File Type Gate ─────────────────────────────────────────────────────
 
@@ -215,7 +209,8 @@ export function validateExtractedFields(
   extractedFields: Record<string, number>,
   targetDisease: DiseaseTarget,
 ): ValidationResult {
-  if (targetDisease !== "breast_cancer") {
+  const isCkd = targetDisease === "chronic_kidney" || targetDisease === "chronic-kidney";
+  if (targetDisease !== "breast_cancer" && !isCkd) {
     return {
       verdict: "accepted",
       message: "Field validation not applicable for this disease type.",
@@ -223,51 +218,76 @@ export function validateExtractedFields(
     };
   }
 
-  const canonicalKeys = Object.keys(BREAST_CANCER_FIELD_RANGES);
-  const matchedKeys = canonicalKeys.filter((k) => k in extractedFields && extractedFields[k] !== undefined);
+  const normalizedFields: Record<string, number> = { ...extractedFields };
+  if (isCkd) {
+    const aliasMap: Record<string, string> = {
+      bp: "blood_pressure",
+      sg: "specific_gravity",
+      al: "albumin",
+      bgr: "blood_glucose_random",
+      bu: "blood_urea",
+      sc: "serum_creatinine",
+      hemo: "hemoglobin",
+    };
+    for (const [shortKey, canonicalKey] of Object.entries(aliasMap)) {
+      if (normalizedFields[canonicalKey] === undefined && normalizedFields[shortKey] !== undefined) {
+        normalizedFields[canonicalKey] = normalizedFields[shortKey];
+      }
+    }
+  }
+
+  const ranges = isCkd ? CHRONIC_KIDNEY_FIELD_RANGES : BREAST_CANCER_FIELD_RANGES;
+  const canonicalKeys = Object.keys(ranges);
+  const matchedKeys = canonicalKeys.filter((k) => k in normalizedFields && normalizedFields[k] !== undefined);
 
   if (matchedKeys.length === 0) {
     return {
       verdict: "rejected",
-      message: "No breast cancer biomarkers detected in this document.",
-      details:
-        "This document doesn't appear to contain breast cancer biopsy cell measurements. Please upload a pathology lab report containing cellular morphometric data (radius, texture, perimeter, area, smoothness, compactness, concavity, concave points).",
+      message: isCkd
+        ? "No chronic kidney biomarkers detected in this document."
+        : "No breast cancer biomarkers detected in this document.",
+      details: isCkd
+        ? "Please upload a renal panel report containing age, blood pressure, specific gravity, albumin, glucose, urea, creatinine, or hemoglobin."
+        : "This document doesn't appear to contain breast cancer biopsy cell measurements. Please upload a pathology lab report containing cellular morphometric data (radius, texture, perimeter, area, smoothness, compactness, concavity, concave points).",
       confidence: 0,
       rejectionReason: "no_relevant_fields",
     };
   }
 
-  // Check value ranges
+  // Check value ranges against clinical bounds
   const fieldConfidences: FieldConfidence[] = [];
-  let outOfRangeCount = 0;
+  const outOfRangeWarnings: string[] = [];
 
   for (const key of matchedKeys) {
-    const value = extractedFields[key];
-    const range = BREAST_CANCER_FIELD_RANGES[key];
-    const isWithinRange = value >= range.min && value <= range.max;
+    const value = normalizedFields[key];
+    const range = ranges[key];
+    const isWithinRange = Number.isFinite(value) && value >= range.min && value <= range.max;
 
-    if (!isWithinRange) outOfRangeCount++;
+    if (!isWithinRange) {
+      outOfRangeWarnings.push(
+        `${range.label} (${key}=${value}) is outside valid range [${range.min}, ${range.max}]`
+      );
+    }
 
     fieldConfidences.push({
       key,
       value,
-      tier: "exact_match", // will be overridden by parser with actual tier
-      confidence: isWithinRange ? 0.95 : 0.4,
+      tier: "exact_match",
+      confidence: isWithinRange ? 0.95 : 0.2,
       source: isWithinRange ? "Extracted from document" : "Value outside expected clinical range",
       isWithinRange,
       warning: isWithinRange
         ? undefined
-        : `${range.label} value ${value} is outside the expected clinical range (${range.min}–${range.max}). Please verify.`,
+        : `${range.label} value ${value} is outside the expected clinical range (${range.min}–${range.max}).`,
     });
   }
 
-  if (outOfRangeCount > matchedKeys.length * 0.6) {
+  if (outOfRangeWarnings.length > 0) {
     return {
-      verdict: "warning",
-      message: `${outOfRangeCount} of ${matchedKeys.length} extracted values are outside expected clinical ranges.`,
-      details:
-        "Most extracted values appear unusual for breast cancer biopsy measurements. This document may not be a cytopathology lab report, or the values may have been incorrectly extracted. Please verify each field carefully before proceeding.",
-      confidence: 0.3,
+      verdict: "rejected",
+      message: `${outOfRangeWarnings.length} out-of-range value(s) rejected: ${outOfRangeWarnings[0]}`,
+      details: outOfRangeWarnings.join(" "),
+      confidence: 0.0,
       fieldConfidences,
       rejectionReason: "values_out_of_range",
     };
@@ -363,7 +383,10 @@ export async function runFullValidation(
   }
 
   // Step 3: Tabular content relevance (for extracted fields)
-  if (extractedFields && targetDisease === "breast_cancer") {
+  if (
+    extractedFields &&
+    (targetDisease === "breast_cancer" || targetDisease === "chronic_kidney" || targetDisease === "chronic-kidney")
+  ) {
     return validateExtractedFields(extractedFields, targetDisease);
   }
 

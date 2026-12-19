@@ -19,11 +19,21 @@ import {
   HeartPulse,
   UploadCloud,
   User,
+  Download,
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import { PatientMetadata } from "@/lib/medicalReportParser";
+import {
+  validateClinicalInputs,
+  validatePatientDemographics,
+  CHRONIC_KIDNEY_CLINICAL_RANGES,
+} from "@/lib/clinicalValidation";
+import {
+  downloadOnePageClinicianReport,
+  type OnePageFeatureDriver,
+} from "@/lib/pdfReportGenerator";
 
 
 
@@ -42,9 +52,47 @@ export default function ChronicKidneyStudioPage() {
     serum_creatinine: 1.1,
     hemoglobin: 14.8,
   });
+  const [rawInputs, setRawInputs] = useState<Record<string, string>>({
+    age: "52",
+    blood_pressure: "80",
+    specific_gravity: "1.02",
+    albumin: "0",
+    blood_glucose_random: "115",
+    blood_urea: "36",
+    serum_creatinine: "1.1",
+    hemoglobin: "14.8",
+  });
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [validationBanner, setValidationBanner] = useState<string | null>(null);
 
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [telemetry, setTelemetry] = useState<any>(null);
+
+  const handleFieldInputChange = (fieldKey: keyof typeof values, rawStr: string) => {
+    const nextRaw = { ...rawInputs, [fieldKey]: rawStr };
+    setRawInputs(nextRaw);
+    setValidationBanner(null);
+
+    const parsed = rawStr.trim() === "" ? NaN : Number(rawStr);
+    if (Number.isFinite(parsed)) {
+      setValues((prev) => ({ ...prev, [fieldKey]: parsed }));
+    }
+
+    const singleCheck = validateClinicalInputs(
+      "chronic-kidney",
+      { [fieldKey]: rawStr },
+      { requireAll: false }
+    );
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      if (singleCheck.errors[fieldKey]) {
+        next[fieldKey] = singleCheck.errors[fieldKey];
+      } else {
+        delete next[fieldKey];
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     try {
@@ -54,23 +102,50 @@ export default function ChronicKidneyStudioPage() {
         if (parsed.patientId) setPatientId(parsed.patientId);
         if (parsed.patientAge) {
           const numAge = parseInt(parsed.patientAge, 10);
-          if (!isNaN(numAge)) setValues((v) => ({ ...v, age: numAge }));
+          if (!isNaN(numAge)) {
+            setValues((v) => ({ ...v, age: numAge }));
+            setRawInputs((r) => ({ ...r, age: String(numAge) }));
+          }
         }
       }
     } catch {}
   }, []);
 
   const handleApplyExtractedData = (extractedValues: Record<string, number>, metadata: PatientMetadata) => {
-    setValues((prev) => ({
-      age: extractedValues.age ?? extractedValues.patient_age ?? prev.age,
-      blood_pressure: extractedValues.bp ?? extractedValues.blood_pressure ?? prev.blood_pressure,
-      specific_gravity: extractedValues.sg ?? extractedValues.specific_gravity ?? prev.specific_gravity,
-      albumin: extractedValues.al ?? extractedValues.albumin ?? prev.albumin,
-      blood_glucose_random: extractedValues.bgr ?? extractedValues.blood_glucose_random ?? prev.blood_glucose_random,
-      blood_urea: extractedValues.bu ?? extractedValues.blood_urea ?? prev.blood_urea,
-      serum_creatinine: extractedValues.sc ?? extractedValues.serum_creatinine ?? prev.serum_creatinine,
-      hemoglobin: extractedValues.hemo ?? extractedValues.hemoglobin ?? prev.hemoglobin,
-    }));
+    const nextVals = {
+      age: extractedValues.age ?? extractedValues.patient_age ?? values.age,
+      blood_pressure: extractedValues.bp ?? extractedValues.blood_pressure ?? values.blood_pressure,
+      specific_gravity: extractedValues.sg ?? extractedValues.specific_gravity ?? values.specific_gravity,
+      albumin: extractedValues.al ?? extractedValues.albumin ?? values.albumin,
+      blood_glucose_random: extractedValues.bgr ?? extractedValues.blood_glucose_random ?? values.blood_glucose_random,
+      blood_urea: extractedValues.bu ?? extractedValues.blood_urea ?? values.blood_urea,
+      serum_creatinine: extractedValues.sc ?? extractedValues.serum_creatinine ?? values.serum_creatinine,
+      hemoglobin: extractedValues.hemo ?? extractedValues.hemoglobin ?? values.hemoglobin,
+    };
+    const check = validateClinicalInputs("chronic-kidney", nextVals, { requireAll: true });
+    if (!check.valid) {
+      setFieldErrors(check.errors);
+      setValidationBanner(check.message);
+      showToast({
+        title: "Invalid Lab Values Rejected",
+        message: check.message || "Extracted values are outside valid clinical ranges.",
+        type: "warning",
+      });
+      return;
+    }
+    setValues(nextVals);
+    setRawInputs({
+      age: String(nextVals.age),
+      blood_pressure: String(nextVals.blood_pressure),
+      specific_gravity: String(nextVals.specific_gravity),
+      albumin: String(nextVals.albumin),
+      blood_glucose_random: String(nextVals.blood_glucose_random),
+      blood_urea: String(nextVals.blood_urea),
+      serum_creatinine: String(nextVals.serum_creatinine),
+      hemoglobin: String(nextVals.hemoglobin),
+    });
+    setFieldErrors({});
+    setValidationBanner(null);
     if (metadata.patientName) setPatientName(metadata.patientName);
     if (metadata.patientId) setPatientId(metadata.patientId);
     showToast({
@@ -82,6 +157,32 @@ export default function ChronicKidneyStudioPage() {
 
 
   const handleEvaluate = async () => {
+    const demoCheck = validatePatientDemographics({
+      name: patientName,
+      age: rawInputs.age,
+      minAge: 10,
+      maxAge: 100,
+      requireName: false,
+      requireAge: true,
+      contextLabel: "chronic kidney screening",
+    });
+    const check = validateClinicalInputs("chronic-kidney", rawInputs, { requireAll: true });
+    if (!demoCheck.valid || !check.valid) {
+      const mergedErrors = { ...check.errors, ...demoCheck.errors };
+      const mergedList = [...demoCheck.errorList, ...check.errorList];
+      const mergedMsg = mergedList.join(" ");
+      setFieldErrors(mergedErrors);
+      setValidationBanner(mergedMsg);
+      showToast({
+        title: "Invalid Clinical Input",
+        message: mergedList[0] || "Please correct highlighted values before evaluation.",
+        type: "warning",
+      });
+      return;
+    }
+
+    setFieldErrors({});
+    setValidationBanner(null);
     setIsEvaluating(true);
     setTelemetry(null);
     try {
@@ -91,11 +192,10 @@ export default function ChronicKidneyStudioPage() {
         body: JSON.stringify(values),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(`Inference returned status ${res.status}`);
+        throw new Error(data.detail || data.error || `Inference returned status ${res.status}`);
       }
-
-      const data = await res.json();
       if (data.success && data.telemetry) {
         setTelemetry(data.telemetry);
 
@@ -268,18 +368,30 @@ export default function ChronicKidneyStudioPage() {
             />
           </div>
           <div>
-            <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Age (Years)</label>
+            <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Age (10–100 Years)</label>
             <input
               type="number"
-              min={18}
-              max={95}
-              value={values.age}
-              onChange={(e) => setValues({ ...values, age: parseFloat(e.target.value) || 0 })}
-              className="w-full text-xs px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none font-mono"
+              min={10}
+              max={100}
+              value={rawInputs.age}
+              onChange={(e) => handleFieldInputChange("age", e.target.value)}
+              className={`w-full text-xs px-3 py-1.5 rounded-xl border ${
+                fieldErrors.age ? "border-rose-500 bg-rose-50/40" : "border-[#DFEBE8] bg-[#F7FCFB]"
+              } text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none font-mono`}
             />
           </div>
         </div>
       </div>
+
+      {validationBanner && (
+        <div className="p-4 rounded-2xl border border-rose-300 bg-rose-50 text-rose-800 text-xs flex items-start gap-2.5 shadow-2xs">
+          <AlertTriangle size={16} className="shrink-0 text-rose-600 mt-0.5" />
+          <div>
+            <span className="font-bold block">Input Validation Rejected</span>
+            <span>{validationBanner}</span>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left: Input Form (5 cols) */}
@@ -296,120 +408,42 @@ export default function ChronicKidneyStudioPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Age (years)
-                </label>
-                <input
-                  type="number"
-                  min="18"
-                  max="95"
-                  value={values.age}
-                  onChange={(e) => setValues({ ...values, age: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Systolic BP (mmHg)
-                </label>
-                <input
-                  type="number"
-                  min="60"
-                  max="200"
-                  value={values.blood_pressure}
-                  onChange={(e) => setValues({ ...values, blood_pressure: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Specific Gravity
-                </label>
-                <input
-                  type="number"
-                  step="0.005"
-                  min="1.005"
-                  max="1.035"
-                  value={values.specific_gravity}
-                  onChange={(e) => setValues({ ...values, specific_gravity: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Albuminuria (0-5)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="5"
-                  value={values.albumin}
-                  onChange={(e) => setValues({ ...values, albumin: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Blood Glucose (mg/dL)
-                </label>
-                <input
-                  type="number"
-                  min="60"
-                  max="450"
-                  value={values.blood_glucose_random}
-                  onChange={(e) => setValues({ ...values, blood_glucose_random: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Blood Urea (mg/dL)
-                </label>
-                <input
-                  type="number"
-                  min="10"
-                  max="250"
-                  value={values.blood_urea}
-                  onChange={(e) => setValues({ ...values, blood_urea: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Serum Creatinine (mg/dL)
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.4"
-                  max="15.0"
-                  value={values.serum_creatinine}
-                  onChange={(e) => setValues({ ...values, serum_creatinine: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#5A7470] mb-1">
-                  Hemoglobin (g/dL)
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  min="4.0"
-                  max="20.0"
-                  value={values.hemoglobin}
-                  onChange={(e) => setValues({ ...values, hemoglobin: parseFloat(e.target.value) || 0 })}
-                  className="w-full text-sm px-3 py-2 rounded-lg border border-[#DFEBE8] bg-[#F7FAF9]/40 focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono"
-                />
-              </div>
+              {([
+                { key: "age", label: "Age (10–100 yrs)", step: "1" },
+                { key: "blood_pressure", label: "Systolic BP (50–200 mmHg)", step: "1" },
+                { key: "specific_gravity", label: "Specific Gravity (1.005–1.035)", step: "0.005" },
+                { key: "albumin", label: "Albuminuria (0–5)", step: "1" },
+                { key: "blood_glucose_random", label: "Blood Glucose (50–500 mg/dL)", step: "1" },
+                { key: "blood_urea", label: "Blood Urea (10–250 mg/dL)", step: "1" },
+                { key: "serum_creatinine", label: "Serum Creatinine (0.3–15.0 mg/dL)", step: "0.1" },
+                { key: "hemoglobin", label: "Hemoglobin (3.0–20.0 g/dL)", step: "0.1" },
+              ] as const).map((cfg) => {
+                const rule = CHRONIC_KIDNEY_CLINICAL_RANGES[cfg.key];
+                const err = fieldErrors[cfg.key];
+                return (
+                  <div key={cfg.key}>
+                    <label className="block text-xs font-medium text-[#5A7470] mb-1">
+                      {cfg.label}
+                    </label>
+                    <input
+                      type="number"
+                      step={cfg.step}
+                      min={rule.min}
+                      max={rule.max}
+                      value={rawInputs[cfg.key] ?? String(values[cfg.key])}
+                      onChange={(e) => handleFieldInputChange(cfg.key, e.target.value)}
+                      className={`w-full text-sm px-3 py-2 rounded-lg border ${
+                        err ? "border-rose-500 bg-rose-50/40" : "border-[#DFEBE8] bg-[#F7FAF9]/40"
+                      } focus:bg-white focus:outline-none focus:ring-1 focus:ring-quantum font-mono`}
+                    />
+                    {err ? (
+                      <p className="text-[10px] text-rose-600 mt-1 leading-tight">{err}</p>
+                    ) : (
+                      <p className="text-[10px] text-[#5A7470] mt-0.5">Normal: {rule.normalReference}</p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <button
@@ -577,10 +611,84 @@ export default function ChronicKidneyStudioPage() {
               {/* Feature Attributions */}
               {telemetry.feature_attributions && (
                 <div className="bg-white rounded-2xl border border-[#DFEBE8] p-6 shadow-xs space-y-4">
-                  <h3 className="text-sm font-semibold uppercase tracking-wider text-[#082827] flex items-center gap-2">
-                    <FlaskConical size={16} className="text-quantum" />
-                    Biomarker Risk Drivers & Attributions
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold uppercase tracking-wider text-[#082827] flex items-center gap-2">
+                      <FlaskConical size={16} className="text-quantum" />
+                      Top Contributing Features &amp; Biomarker Drivers
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cProb = Number(telemetry.classical_results?.probability ?? 0.15) * 100;
+                        const qProb = Number(telemetry.quantum_results?.probability ?? 0.15) * 100;
+                        const refByLabel: Record<string, string> = {
+                          "Serum Creatinine": CHRONIC_KIDNEY_CLINICAL_RANGES.serum_creatinine.normalReference,
+                          "Albuminuria": CHRONIC_KIDNEY_CLINICAL_RANGES.albumin.normalReference,
+                          "Blood Urea Nitrogen": CHRONIC_KIDNEY_CLINICAL_RANGES.blood_urea.normalReference,
+                          "Hemoglobin": CHRONIC_KIDNEY_CLINICAL_RANGES.hemoglobin.normalReference,
+                          "Systolic BP": CHRONIC_KIDNEY_CLINICAL_RANGES.blood_pressure.normalReference,
+                        };
+                        const drivers: OnePageFeatureDriver[] = (telemetry.feature_attributions || []).map((a: any) => {
+                          const fLabel = a.label || a.feature || "Biomarker";
+                          const valText = a.measured ?? String(a.value ?? "");
+                          const impact = Number(a.impact_pct ?? (a.weight != null ? Number(a.weight) * 100 : 10));
+                          const status = String(a.status || "Assessed");
+                          const isElev = /elevated|anemic|hyper|a2|a3/i.test(status) || impact >= 15;
+                          return {
+                            featureName: fLabel,
+                            measuredValue: String(valText),
+                            normalReference: refByLabel[fLabel] || "Normal baseline",
+                            impactPercentage: impact,
+                            direction: isElev ? "risk_elevating" : "protective",
+                            statusLabel: status,
+                          };
+                        });
+                        downloadOnePageClinicianReport({
+                          moduleTitle: "Chronic Kidney Disease (CKD) Screening",
+                          cohortName: "UCI CKD / KDIGO Renal Panel",
+                          patient: {
+                            patientName: patientName || "Renal Function Patient",
+                            patientId: patientId || `QS-CKD-${Math.floor(1000 + Math.random() * 9000)}`,
+                            patientAge: values.age,
+                            patientGender: "Unspecified",
+                          },
+                          overallPrediction: telemetry.prediction_label || "Renal Assessment",
+                          riskScore: Number(telemetry.risk_score ?? 0),
+                          riskTier: telemetry.risk_category || "MODERATE",
+                          confidencePercentage: Number(telemetry.confidence_percentage ?? 80),
+                          consensusStatus: telemetry.consensus_status || "Concordant",
+                          classicalSummary: {
+                            modelName: telemetry.classical_results?.model || "Classical Logistic Ensemble",
+                            prediction: telemetry.classical_results?.prediction || "Assessed",
+                            probabilityPct: cProb,
+                            latencyMs: telemetry.classical_results?.latency_ms,
+                          },
+                          quantumSummary: {
+                            modelName: telemetry.quantum_results?.model || "4-Qubit PennyLane VQC",
+                            prediction: telemetry.quantum_results?.prediction || "Assessed",
+                            probabilityPct: qProb,
+                            latencyMs: telemetry.quantum_results?.latency_ms,
+                          },
+                          clinicalMetrics: [
+                            { label: "eGFR (CKD-EPI 2021)", value: `${telemetry.egfr_value} ${telemetry.egfr_unit || "mL/min/1.73m²"}` },
+                            { label: "KDIGO Stage", value: String(telemetry.kdigo_stage || "Assessed") },
+                            { label: "Proteinuria", value: String(telemetry.proteinuria_tier || "Assessed") },
+                          ],
+                          topContributingFeatures: drivers,
+                          clinicalAction: telemetry.clinical_action || "Follow up with nephrology review.",
+                        });
+                        showToast({
+                          title: "One-Page Clinician Report Downloaded",
+                          message: "Saved concise 1-page CKD clinician PDF with top contributing features.",
+                          type: "success",
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#006766] to-[#0A4F46] hover:from-[#005756] hover:to-[#083E37] text-white text-xs font-semibold shadow-sm cursor-pointer transition-all"
+                    >
+                      <Download size={13} className="text-[#00B489]" />
+                      <span>Download 1-Page Clinician Report (.pdf)</span>
+                    </button>
+                  </div>
                   <div className="space-y-2.5">
                     {telemetry.feature_attributions.map((attr: any, idx: number) => (
                       <div
@@ -588,13 +696,15 @@ export default function ChronicKidneyStudioPage() {
                         className="flex items-center justify-between p-2.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/20 text-xs"
                       >
                         <div>
-                          <span className="font-medium text-[#082827]">{attr.feature}</span>
-                          <span className="text-[#5A7470] font-mono ml-2">({attr.measured})</span>
+                          <span className="font-medium text-[#082827]">{attr.feature || attr.label}</span>
+                          {attr.measured && (
+                            <span className="text-[#5A7470] font-mono ml-2">({attr.measured})</span>
+                          )}
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-mono text-[#5A7470]">{attr.status}</span>
+                          <span className="font-mono text-[#5A7470]">{attr.status || "Feature Weight"}</span>
                           <span className="font-mono font-bold text-quantum">
-                            +{attr.impact_pct}%
+                            +{(attr.impact_pct ?? (attr.weight != null ? (Number(attr.weight) * 100).toFixed(1) : "10.0"))}%
                           </span>
                         </div>
                       </div>

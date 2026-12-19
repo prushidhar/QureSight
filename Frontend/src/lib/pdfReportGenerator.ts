@@ -154,7 +154,7 @@ function footer(doc: jsPDF, sig: string, pageNum: number, totalPages: number) {
   doc.setFontSize(6.5);
   doc.setTextColor(...C.slate);
   doc.text(`QureSight Health Intelligence Platform  |  Report ${sig}  |  Page ${pageNum} of ${totalPages}`, PW / 2, PH - 9, { align: "center" });
-  doc.text("SIH26139 - Hybrid Quantum Machine Learning for Early Disease Detection", PW / 2, PH - 5.5, { align: "center" });
+  doc.text("QureSight - Hybrid Quantum-Classical Clinical Decision Support", PW / 2, PH - 5.5, { align: "center" });
 }
 
 function sectionTitle(doc: jsPDF, title: string, y: number, color: [number, number, number] = C.ink): number {
@@ -1289,13 +1289,9 @@ function getClosingMessage(riskTag: string, prediction: string, diseaseType?: st
   return "We understand that receiving these results may be concerning. Please remember that early detection is one of the most powerful tools in modern medicine, and this screening is designed to give you the best possible head start. Both analytical engines have flagged features requiring urgent clinical attention. Consult with your healthcare provider for a thorough clinical evaluation and personalized treatment plan. You are not alone — wishing you strength, resilience, and a swift path to recovery.";
 }
 
-// ── Convenience: Download Combined Report ───────────────────────────────────────
+// ── Convenience: Shared Download Helper ──────────────────────────────────────────
 
-export function downloadCombinedReport(payload: ReportPayload): void {
-  const doc = generateCombinedReport(payload);
-  const safeId = (payload.patient.patientId || "Patient").replace(/[^a-zA-Z0-9_-]/g, "_");
-  const fileName = `QureSight_Report_${safeId}_Combined.pdf`;
-
+function triggerPdfDownload(doc: jsPDF, fileName: string): void {
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     try {
       const blob = doc.output("blob");
@@ -1325,6 +1321,251 @@ export function downloadCombinedReport(payload: ReportPayload): void {
   }
 
   doc.save(fileName);
+}
+
+// ── Convenience: Download Combined Report ───────────────────────────────────────
+
+export function downloadCombinedReport(payload: ReportPayload): void {
+  const doc = generateCombinedReport(payload);
+  const safeId = (payload.patient.patientId || "Patient").replace(/[^a-zA-Z0-9_-]/g, "_");
+  triggerPdfDownload(doc, `QureSight_Report_${safeId}_Combined.pdf`);
+}
+
+// ── One-Page Clinician Report (Check 3) ─────────────────────────────────────────
+
+export interface OnePageFeatureDriver {
+  featureName: string;
+  measuredValue: string;
+  normalReference: string;
+  impactPercentage: number;
+  direction: "risk_elevating" | "protective" | "neutral";
+  statusLabel?: string;
+}
+
+export interface OnePageClinicianReportPayload {
+  moduleTitle: string;
+  cohortName: string;
+  patient: {
+    patientName: string;
+    patientId: string;
+    patientAge: number | string;
+    patientGender: string;
+  };
+  overallPrediction: string;
+  riskScore: number;
+  riskTier: string;
+  confidencePercentage: number;
+  consensusStatus: string;
+  classicalSummary: {
+    modelName: string;
+    prediction: string;
+    probabilityPct: number;
+    latencyMs?: number;
+  };
+  quantumSummary: {
+    modelName: string;
+    prediction: string;
+    probabilityPct: number;
+    latencyMs?: number;
+  };
+  clinicalMetrics?: { label: string; value: string }[];
+  topContributingFeatures: OnePageFeatureDriver[];
+  clinicalAction: string;
+  explainabilityNote?: string;
+}
+
+export function generateOnePageClinicianReport(payload: OnePageClinicianReportPayload): jsPDF {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const reportDate = new Date().toLocaleDateString("en-US", {
+    year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+  const seed = `${payload.patient.patientId}-${payload.moduleTitle}-${payload.riskScore}-${Date.now()}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = ((hash << 5) - hash) + seed.charCodeAt(i);
+    hash = hash & hash;
+  }
+  const sig = `QS-1P-${Math.abs(hash).toString(16).padStart(6, "0").slice(0, 6).toUpperCase()}`;
+
+  // 1. Compact Header Banner (0..24mm)
+  doc.setFillColor(...C.ink);
+  doc.rect(0, 0, PW, 24, "F");
+  doc.setFontSize(14);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...C.white);
+  doc.text("QureSight - One-Page Clinician Report", M, 10);
+  doc.setFontSize(8);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(210, 224, 232);
+  doc.text(cleanPdfText(`${payload.moduleTitle} | Cohort: ${payload.cohortName}`), M, 17);
+  doc.text(cleanPdfText(`Ref: ${sig} | ${reportDate}`), PW - M, 17, { align: "right" });
+
+  // 2. Patient Intake & Overall Verdict Card (28..56mm)
+  let y = 28;
+  const isHighRisk = payload.riskScore >= 50 || /malignant|likely|detected|high/i.test(payload.overallPrediction);
+  const badgeColor = isHighRisk ? C.red : C.green;
+
+  doc.setFillColor(...C.cream);
+  doc.setDrawColor(...C.border);
+  doc.roundedRect(M, y, CW, 28, 2, 2, "FD");
+
+  doc.setFontSize(7.5);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...C.slate);
+  doc.text("PATIENT CLINICAL INTAKE", M + 4, y + 5.5);
+
+  doc.setFontSize(9.5);
+  doc.setTextColor(...C.ink);
+  doc.text(cleanPdfText(payload.patient.patientName || "Patient Record"), M + 4, y + 11.5);
+
+  doc.setFontSize(8);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...C.slate);
+  doc.text(
+    cleanPdfText(`ID: ${payload.patient.patientId || "N/A"}   |   Age: ${payload.patient.patientAge || "N/A"}   |   Sex: ${payload.patient.patientGender || "Unspecified"}`),
+    M + 4,
+    y + 17.5
+  );
+  doc.text(cleanPdfText(`Dual-Engine Consensus: ${payload.consensusStatus}   |   Confidence: ${Number(payload.confidencePercentage).toFixed(1)}%`), M + 4, y + 23.5);
+
+  // Right verdict box inside card
+  doc.setFillColor(...badgeColor);
+  doc.roundedRect(PW - M - 58, y + 3.5, 54, 21, 2, 2, "F");
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...C.white);
+  doc.text("CLINICAL SCREENING RESULT", PW - M - 31, y + 8.5, { align: "center" });
+  doc.setFontSize(9.5);
+  const predShort = cleanPdfText(payload.overallPrediction).slice(0, 26);
+  doc.text(predShort, PW - M - 31, y + 14.5, { align: "center" });
+  doc.setFontSize(8);
+  doc.text(`Risk Index: ${Number(payload.riskScore).toFixed(1)} / 100`, PW - M - 31, y + 20.5, { align: "center" });
+
+  // 3. Dual-Engine & Clinical Markers Row (60..84mm)
+  y = 60;
+  const colW = (CW - 4) / 2;
+
+  doc.setFillColor(...C.classicBg);
+  doc.setDrawColor(...C.border);
+  doc.roundedRect(M, y, colW, 20, 2, 2, "FD");
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...C.blue);
+  doc.text(cleanPdfText(`CLASSICAL BASELINE: ${payload.classicalSummary.modelName}`).slice(0, 48), M + 3, y + 5.5);
+  doc.setFontSize(9);
+  doc.setTextColor(...C.ink);
+  doc.text(cleanPdfText(`${payload.classicalSummary.prediction} (${Number(payload.classicalSummary.probabilityPct).toFixed(1)}%)`), M + 3, y + 11.5);
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...C.slate);
+  doc.text(`Inference Latency: ${Number(payload.classicalSummary.latencyMs ?? 2.0).toFixed(1)} ms`, M + 3, y + 16.5);
+
+  doc.setFillColor(...C.quantumBg);
+  doc.roundedRect(M + colW + 4, y, colW, 20, 2, 2, "FD");
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...C.violet);
+  doc.text(cleanPdfText(`QUANTUM VQC ENGINE: ${payload.quantumSummary.modelName}`).slice(0, 48), M + colW + 7, y + 5.5);
+  doc.setFontSize(9);
+  doc.setTextColor(...C.ink);
+  doc.text(cleanPdfText(`${payload.quantumSummary.prediction} (${Number(payload.quantumSummary.probabilityPct).toFixed(1)}%)`), M + colW + 7, y + 11.5);
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...C.slate);
+  doc.text(`Inference Latency: ${Number(payload.quantumSummary.latencyMs ?? 18.0).toFixed(1)} ms`, M + colW + 7, y + 16.5);
+
+  y = 84;
+  if (payload.clinicalMetrics && payload.clinicalMetrics.length > 0) {
+    const lineMetrics = payload.clinicalMetrics
+      .slice(0, 3)
+      .map((m) => cleanPdfText(`${m.label}: ${m.value}`))
+      .join("   |   ");
+    doc.setFontSize(7.5);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...C.ink);
+    doc.text(lineMetrics, M, y + 3);
+    y += 8;
+  }
+
+  // 4. Top Contributing Features Table (Explainability)
+  y = sectionTitle(doc, "Top Contributing Features & Decision Drivers", y + 3, C.ink);
+
+  const sortedDrivers = [...payload.topContributingFeatures]
+    .sort((a, b) => Math.abs(b.impactPercentage) - Math.abs(a.impactPercentage))
+    .slice(0, 6);
+
+  const topNames = sortedDrivers.slice(0, 3).map((d) => cleanPdfText(d.featureName)).join(", ");
+  const autoExplanation =
+    payload.explainabilityNote ||
+    `Primary diagnostic drivers in this evaluation: ${topNames || "clinical biomarker panel"}. Values outside physiological reference ranges elevated the composite risk index.`;
+  y = wrappedText(doc, cleanPdfText(autoExplanation), y, 7.8, C.slate);
+
+  autoTable(doc, {
+    startY: y + 1,
+    margin: { left: M, right: M },
+    head: [["Rank", "Contributing Feature", "Measured", "Normal Reference", "Clinical Signal", "Contribution"]],
+    body: sortedDrivers.map((d, idx) => [
+      `#${idx + 1}`,
+      cleanPdfText(d.featureName),
+      cleanPdfText(d.measuredValue),
+      cleanPdfText(d.normalReference),
+      cleanPdfText(d.statusLabel || (d.direction === "risk_elevating" ? "Risk-Elevating" : d.direction === "protective" ? "Protective" : "Baseline")),
+      `${d.direction === "protective" ? "-" : "+"}${Math.abs(Number(d.impactPercentage)).toFixed(1)}%`,
+    ]),
+    headStyles: { fillColor: C.ink, textColor: C.white, fontSize: 7.5, fontStyle: "bold", cellPadding: 2 },
+    bodyStyles: { fontSize: 7.5, textColor: C.ink, cellPadding: 2 },
+    alternateRowStyles: { fillColor: C.cream },
+    columnStyles: {
+      0: { cellWidth: 11, halign: "center", fontStyle: "bold" },
+      1: { cellWidth: 43, fontStyle: "bold" },
+      2: { cellWidth: 26, halign: "right" },
+      3: { cellWidth: 36 },
+      4: { cellWidth: 32 },
+      5: { cellWidth: 26, halign: "right", fontStyle: "bold" },
+    },
+    theme: "grid",
+  });
+
+  const tableEndY = (doc as any).lastAutoTable?.finalY ?? y + 58;
+  y = Math.min(tableEndY + 6, 224);
+
+  // 5. Clinical Recommendation & Decision Support Disclaimer (kept strictly within Page 1)
+  y = sectionTitle(doc, "Recommended Clinical Follow-Up", y, isHighRisk ? C.red : C.green);
+  const actionLines = doc.splitTextToSize(cleanPdfText(payload.clinicalAction || "Clinical review advised."), CW - 8).slice(0, 4);
+  doc.setFontSize(8.2);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...C.ink);
+  doc.text(actionLines, M + 4, y);
+  y += actionLines.length * 4.2 + 5;
+
+  const boxY = Math.max(y, 245);
+  if (boxY < 274) {
+    doc.setFillColor(...C.cream);
+    doc.setDrawColor(...C.border);
+    doc.roundedRect(M, boxY, CW, 24, 2, 2, "FD");
+    doc.setFontSize(7);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...C.ink);
+    doc.text("CLINICAL SAFETY NOTICE & CLINICIAN SIGN-OFF", M + 4, boxY + 5);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...C.slate);
+    doc.text(
+      "Decision-support screening summary only; must be reviewed with full patient history and confirmatory testing.",
+      M + 4,
+      boxY + 10.5
+    );
+    doc.text("Reviewing Clinician Signature: _____________________________    Date / Time: ____________________", M + 4, boxY + 18.5);
+  }
+
+  footer(doc, sig, 1, 1);
+  return doc;
+}
+
+export function downloadOnePageClinicianReport(payload: OnePageClinicianReportPayload): void {
+  const doc = generateOnePageClinicianReport(payload);
+  const safeId = (payload.patient.patientId || "Patient").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const safeMod = payload.moduleTitle.toLowerCase().includes("kidney") ? "CKD" : "BreastCancer";
+  triggerPdfDownload(doc, `QureSight_1Page_ClinicianReport_${safeMod}_${safeId}.pdf`);
 }
 
 // ── Generate as Blob (for batch ZIP) ────────────────────────────────────────────
@@ -1400,4 +1641,67 @@ export function generateBatchSummaryPdf(
   });
 
   return doc;
+}
+
+export function downloadBreastCancerOnePageReport(
+  patient: { patientName: string; patientId: string; patientAge: number | string; patientGender: string },
+  biomarkers: Record<string, number>,
+  screeningResult: any,
+  clinicalRanges: Record<string, { label: string; unit: string; normalReference: string }>
+): void {
+  const dc = screeningResult?.dual_comparison;
+  const tfData = dc?.transfinite_1;
+  const cxData = dc?.cx_01;
+  const rawAttrs = tfData?.shap_attributions?.length
+    ? tfData.shap_attributions
+    : screeningResult?.shap_attributions || [];
+
+  const topDrivers: OnePageFeatureDriver[] = rawAttrs.map((a: any) => {
+    const key = a.feature_key || a.featureKey || "";
+    const rule = clinicalRanges[key];
+    const val = a.measuredValue ?? a.measured_value ?? biomarkers[key] ?? 0;
+    const decimals = /smooth|compact|concav/i.test(key) ? 3 : 1;
+    return {
+      featureName: a.featureName || a.feature_name || rule?.label || key,
+      measuredValue: `${Number(val).toFixed(decimals)} ${rule?.unit || ""}`.trim(),
+      normalReference: rule?.normalReference || `Median ${a.baselineValue ?? a.baseline_value ?? ""}`,
+      impactPercentage: Number(a.impactPercentage ?? a.impact_percentage ?? 0),
+      direction: a.direction === "risk_elevating" ? "risk_elevating" : "protective",
+      statusLabel: a.direction === "risk_elevating" ? "Elevated Risk" : "Normal / Protective",
+    };
+  });
+
+  downloadOnePageClinicianReport({
+    moduleTitle: "Breast Cancer Cytopathology Screening (WDBC)",
+    cohortName: "Fine Needle Aspirate (WDBC 8-Feature)",
+    patient,
+    overallPrediction: tfData?.prediction_label || screeningResult?.prediction_label || "Assessed",
+    riskScore: Number(tfData?.risk_score ?? screeningResult?.composite_risk_score ?? 50),
+    riskTier: tfData?.risk_tier || screeningResult?.risk_tier || "Assessed",
+    confidencePercentage: Number(tfData?.confidence ?? screeningResult?.confidence ?? 50),
+    consensusStatus:
+      (tfData?.prediction_label || screeningResult?.prediction_label) === (cxData?.prediction_label || "Benign")
+        ? "Concordant"
+        : "Discordant",
+    classicalSummary: {
+      modelName: "SVM-RBF + XGBoost Ensemble",
+      prediction: cxData?.prediction_label || screeningResult?.prediction_label || "Assessed",
+      probabilityPct: Number(cxData?.risk_score ?? screeningResult?.composite_risk_score ?? 50),
+      latencyMs: cxData?.latency_ms,
+    },
+    quantumSummary: {
+      modelName: "8-Qubit ZZ VQC (PennyLane)",
+      prediction: tfData?.prediction_label || screeningResult?.prediction_label || "Assessed",
+      probabilityPct: Number(tfData?.risk_score ?? screeningResult?.composite_risk_score ?? 50),
+      latencyMs: tfData?.latency_ms,
+    },
+    clinicalMetrics: [
+      { label: "Morphometric Index", value: `${Number(screeningResult?.morphometric_index ?? 0).toFixed(1)} / 100` },
+      ...(screeningResult?.execution_mode
+        ? [{ label: "Execution", value: screeningResult.execution_mode === "real_ibm_qpu" ? "IBM QPU Bridge" : "Local Simulator" }]
+        : []),
+    ],
+    topContributingFeatures: topDrivers,
+    clinicalAction: screeningResult?.clinical_action || "Recommend clinical histopathology review.",
+  });
 }

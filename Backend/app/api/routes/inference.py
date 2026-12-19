@@ -1,10 +1,11 @@
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 import io
+import math
 import base64
 import numpy as np
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, status, UploadFile, File, Form, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # ==============================================================================
 # LAZY PIPELINE ACCESSORS (Cuts Idle Boot RAM from 500MB to 45MB on Cloud Free Tier)
@@ -246,20 +247,172 @@ router = APIRouter(
     tags=["Model Inference Pipelines"],
 )
 
+BREAST_CANCER_CLINICAL_RANGES: Dict[str, Tuple[float, float, str, str]] = {
+    "radius_mean": (4.0, 35.0, "um", "Cell Size (Radius)"),
+    "texture_mean": (5.0, 50.0, "std", "Surface Texture"),
+    "perimeter_mean": (25.0, 250.0, "um", "Cell Perimeter"),
+    "area_mean": (50.0, 3500.0, "um^2", "Nuclear Area"),
+    "smoothness_mean": (0.01, 0.40, "idx", "Border Smoothness"),
+    "compactness_mean": (0.001, 0.60, "idx", "Compactness Index"),
+    "concavity_mean": (0.0, 0.60, "idx", "Indentation Depth"),
+    "concave_points_mean": (0.0, 0.35, "cnt", "Indentation Count"),
+}
+
+CKD_CLINICAL_RANGES: Dict[str, Tuple[float, float, str, str]] = {
+    "age": (10.0, 100.0, "years", "Patient Age"),
+    "blood_pressure": (50.0, 200.0, "mmHg", "Systolic Blood Pressure"),
+    "specific_gravity": (1.005, 1.035, "sg", "Urine Specific Gravity"),
+    "albumin": (0.0, 5.0, "scale", "Albuminuria Level"),
+    "blood_glucose_random": (50.0, 500.0, "mg/dL", "Random Blood Glucose"),
+    "blood_urea": (10.0, 250.0, "mg/dL", "Blood Urea Nitrogen"),
+    "serum_creatinine": (0.3, 15.0, "mg/dL", "Serum Creatinine"),
+    "hemoglobin": (3.0, 20.0, "g/dL", "Hemoglobin"),
+}
+
+HEPATITIS_CLINICAL_RANGES: Dict[str, Tuple[float, float, str, str]] = {
+    "Age": (18.0, 100.0, "years", "Patient Age"),
+    "ALB": (15.0, 65.0, "g/L", "Serum Albumin"),
+    "ALP": (15.0, 500.0, "U/L", "Alkaline Phosphatase"),
+    "ALT": (5.0, 400.0, "U/L", "Alanine Aminotransferase"),
+    "AST": (5.0, 400.0, "U/L", "Aspartate Aminotransferase"),
+    "BIL": (1.0, 200.0, "umol/L", "Total Bilirubin"),
+    "CHE": (1.0, 20.0, "kU/L", "Cholinesterase"),
+    "CHOL": (1.5, 15.0, "mmol/L", "Cholesterol"),
+    "CREA": (25.0, 400.0, "umol/L", "Serum Creatinine"),
+    "GGT": (5.0, 700.0, "U/L", "Gamma-Glutamyl Transferase"),
+    "PROT": (35.0, 100.0, "g/L", "Total Protein"),
+}
+
+HEART_TABULAR_CLINICAL_RANGES: Dict[str, Tuple[float, float, str, str]] = {
+    "age": (18.0, 100.0, "years", "Patient Age"),
+    "sex": (0.0, 1.0, "code", "Biological Sex"),
+    "cp": (0.0, 3.0, "code", "Chest Pain Type"),
+    "trestbps": (70.0, 240.0, "mmHg", "Resting Blood Pressure"),
+    "chol": (100.0, 600.0, "mg/dL", "Serum Cholesterol"),
+    "fbs": (0.0, 1.0, "flag", "Fasting Blood Sugar > 120"),
+    "restecg": (0.0, 2.0, "code", "Resting ECG Code"),
+    "thalach": (60.0, 220.0, "bpm", "Maximum Heart Rate"),
+    "exang": (0.0, 1.0, "flag", "Exercise-Induced Angina"),
+    "oldpeak": (0.0, 7.0, "mm", "ST Depression (Oldpeak)"),
+    "slope": (0.0, 2.0, "code", "ST Slope Code"),
+    "ca": (0.0, 4.0, "count", "Fluoroscopy Vessel Count"),
+    "thal": (0.0, 3.0, "code", "Thallium Stress Code"),
+}
+
+LIVER_ILPD_CLINICAL_RANGES: Dict[str, Tuple[float, float, str, str]] = {
+    "Age": (10.0, 100.0, "years", "Patient Age"),
+    "Gender": (0.0, 1.0, "code", "Biological Sex"),
+    "Total_Bilirubin": (0.1, 75.0, "mg/dL", "Total Bilirubin"),
+    "Direct_Bilirubin": (0.05, 35.0, "mg/dL", "Direct Bilirubin"),
+    "Alkaline_Phosphotase": (40.0, 2500.0, "IU/L", "Alkaline Phosphatase"),
+    "Alamine_Aminotransferase": (5.0, 2000.0, "IU/L", "Alanine Aminotransferase (ALT)"),
+    "Aspartate_Aminotransferase": (5.0, 5000.0, "IU/L", "Aspartate Aminotransferase (AST)"),
+    "Total_Protiens": (2.0, 10.5, "g/dL", "Total Proteins"),
+    "Albumin": (0.5, 6.0, "g/dL", "Serum Albumin"),
+    "Albumin_and_Globulin_Ratio": (0.1, 3.0, "ratio", "A/G Ratio"),
+}
+
+NEUROLOGICAL_CLINICAL_RANGES: Dict[str, Tuple[float, float, str, str]] = {
+    "age": (18.0, 100.0, "years", "Patient Age"),
+    "eeg_alpha_beta_ratio": (0.3, 5.0, "ratio", "EEG Alpha/Beta Ratio"),
+    "eeg_theta_power": (5.0, 100.0, "uV^2", "EEG Theta Power"),
+    "motor_tremor_hz": (0.0, 15.0, "Hz", "Resting Motor Tremor"),
+    "reaction_time_ms": (120.0, 1000.0, "ms", "Psychomotor Reaction Time"),
+    "speech_jitter_pct": (0.05, 5.0, "%", "Speech Jitter"),
+    "speech_shimmer_db": (0.02, 2.0, "dB", "Speech Shimmer"),
+    "cognitive_mmse": (0.0, 30.0, "score", "Mini-Mental State Exam (MMSE)"),
+}
+
+
+def _reject_boolean_value(value: Any, info: Any) -> Any:
+    """Prevents boolean payloads from coercing to numeric 0.0 / 1.0."""
+    if isinstance(value, bool):
+        raise ValueError(f"{info.field_name} must be a numeric clinical value, not a boolean.")
+    return value
+
+
+def _validate_discrete_fields(model_obj: BaseModel, fields: Tuple[str, ...]) -> None:
+    """Ensures categorical/binary clinical flags are whole integers rather than fractional floats."""
+    for field_name in fields:
+        val = getattr(model_obj, field_name)
+        if not math.isfinite(val) or val != math.floor(val):
+            raise ValueError(
+                f"{field_name} must be a whole discrete clinical code (received {val})."
+            )
+
+
+def _validate_optional_patient_age(
+    age: Optional[float],
+    low: float,
+    high: float,
+    context: str,
+) -> Optional[float]:
+    """Validates optional age overrides when supplied alongside imaging or cytology requests."""
+    if age is None:
+        return None
+    if isinstance(age, bool) or not math.isfinite(age):
+        raise ValueError(
+            f"Patient Age for {context} must be a finite number within [{int(low)}, {int(high)}] years."
+        )
+    if age < low or age > high:
+        raise ValueError(
+            f"Patient Age (age={age}) is outside valid bounds [{int(low)}, {int(high)}] years for {context}."
+        )
+    return age
+
+
+def _validate_clinical_ranges(
+    model_obj: BaseModel,
+    ranges: Dict[str, Tuple[float, float, str, str]],
+) -> BaseModel:
+    """Enforces finite numbers within documented clinical reference bounds."""
+    for field_name, (low, high, unit, label) in ranges.items():
+        val = getattr(model_obj, field_name)
+        if not math.isfinite(val):
+            raise ValueError(
+                f"{label} ({field_name}) must be a finite number within [{low}, {high}] {unit}."
+            )
+        if val < low or val > high:
+            raise ValueError(
+                f"{label} ({field_name}={val}) is outside normal clinical bounds [{low}, {high}] {unit}."
+            )
+    return model_obj
+
+
 class BiomarkerInput(BaseModel):
-    radius_mean: float = Field(default=12.20, description="Mean nuclear radius")
-    texture_mean: float = Field(default=17.39, description="Standard deviation of gray-scale values")
-    perimeter_mean: float = Field(default=78.18, description="Mean nuclear perimeter")
-    area_mean: float = Field(default=458.70, description="Mean nuclear spatial area")
-    smoothness_mean: float = Field(default=0.0908, description="Local variation in radius lengths")
-    compactness_mean: float = Field(default=0.0645, description="Perimeter^2 / area - 1.0")
-    concavity_mean: float = Field(default=0.0371, description="Severity of concave portions of contour")
-    concave_points_mean: float = Field(default=0.0234, description="Number of concave portions of contour")
+    radius_mean: float = Field(default=12.20, description="Mean nuclear radius (4.0 - 35.0 um)")
+    texture_mean: float = Field(default=17.39, description="Standard deviation of gray-scale values (5.0 - 50.0)")
+    perimeter_mean: float = Field(default=78.18, description="Mean nuclear perimeter (25.0 - 250.0 um)")
+    area_mean: float = Field(default=458.70, description="Mean nuclear spatial area (50.0 - 3500.0 um^2)")
+    smoothness_mean: float = Field(default=0.0908, description="Local variation in radius lengths (0.01 - 0.40)")
+    compactness_mean: float = Field(default=0.0645, description="Perimeter^2 / area - 1.0 (0.001 - 0.60)")
+    concavity_mean: float = Field(default=0.0371, description="Severity of concave portions of contour (0.0 - 0.60)")
+    concave_points_mean: float = Field(default=0.0234, description="Number of concave portions of contour (0.0 - 0.35)")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info)
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "BiomarkerInput":
+        return _validate_clinical_ranges(self, BREAST_CANCER_CLINICAL_RANGES)  # type: ignore[return-value]
 
 class InferenceRequest(BaseModel):
     model_name: str = Field(default="transfinite_1", description="Target model: 'cx_01' | 'transfinite_1' | 'aleph_1'")
     biomarkers: BiomarkerInput
     ibm_token: Optional[str] = Field(default=None, description="Optional IBM Quantum API token for physical QPU hardware execution")
+    patient_age: Optional[float] = Field(default=None, description="Optional adult patient age in years (18 - 110)")
+
+    @field_validator("patient_age", mode="before")
+    @classmethod
+    def reject_bool_age(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info) if v is not None else v
+
+    @model_validator(mode="after")
+    def check_patient_age(self) -> "InferenceRequest":
+        _validate_optional_patient_age(self.patient_age, 18.0, 110.0, "adult breast cytology screening")
+        return self
 
 @router.post("/breast-cancer", status_code=status.HTTP_200_OK)
 async def run_breast_cancer_inference(payload: InferenceRequest):
@@ -342,6 +495,17 @@ async def run_cardiac_ecg_inference(
         content_type = request.headers.get("content-type", "")
         if "application/json" in content_type:
             data = await request.json()
+            if "patient_age" in data and data["patient_age"] is not None:
+                try:
+                    raw_age = data["patient_age"]
+                    if isinstance(raw_age, bool):
+                        raise ValueError("patient_age must be a finite numeric age between 1 and 110 years, not a boolean.")
+                    _validate_optional_patient_age(float(raw_age), 1.0, 110.0, "12-lead ECG screening")
+                except (TypeError, ValueError) as age_err:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=str(age_err),
+                    )
             b64_str = data.get("image_base64", "")
             if "," in b64_str:
                 b64_str = b64_str.split(",")[1]
@@ -391,6 +555,17 @@ async def run_cardiac_ecg_inference(
 
 class CardiacDemoRequest(BaseModel):
     sample_type: str = Field(..., description="'mi' | 'normal' | 'history_mi' | 'arrhythmia'")
+    patient_age: Optional[float] = Field(default=None, description="Optional patient age in years (1 - 110)")
+
+    @field_validator("patient_age", mode="before")
+    @classmethod
+    def reject_bool_age(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info) if v is not None else v
+
+    @model_validator(mode="after")
+    def check_patient_age(self) -> "CardiacDemoRequest":
+        _validate_optional_patient_age(self.patient_age, 1.0, 110.0, "12-lead ECG screening")
+        return self
 
 
 @router.post("/cardiac-demo", status_code=status.HTTP_200_OK)
@@ -463,6 +638,32 @@ class HepatitisBiomarkerInput(BaseModel):
     GGT: float = Field(default=39.5, description="Gamma-Glutamyl Transferase in U/L")
     PROT: float = Field(default=72.0, description="Total Protein in g/L")
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info)
+
+    @field_validator("Sex", mode="before")
+    @classmethod
+    def normalize_sex(cls, v: Any) -> str:
+        if not isinstance(v, str):
+            raise ValueError("Biological Sex (Sex) must be 'm' (Male) or 'f' (Female).")
+        normalized = v.strip().lower()
+        if normalized in {"m", "male"}:
+            return "m"
+        if normalized in {"f", "female"}:
+            return "f"
+        raise ValueError(f"Biological Sex (Sex='{v}') must be 'm' (Male) or 'f' (Female).")
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "HepatitisBiomarkerInput":
+        _validate_clinical_ranges(self, HEPATITIS_CLINICAL_RANGES)
+        if self.ALB > self.PROT:
+            raise ValueError(
+                f"Serum Albumin (ALB={self.ALB} g/L) cannot exceed Total Protein (PROT={self.PROT} g/L)."
+            )
+        return self
+
 
 @router.post("/hepatitis-c", status_code=status.HTTP_200_OK)
 async def run_hepatitis_inference(payload: HepatitisBiomarkerInput):
@@ -502,6 +703,17 @@ class HeartTabularInput(BaseModel):
     slope: float = Field(default=1.0, description="Slope of the peak exercise ST segment (0-2)")
     ca: float = Field(default=0.0, description="Number of major vessels colored by flourosopy (0-3)")
     thal: float = Field(default=2.0, description="Thallium scintigraphy stress test (1: normal, 2: fixed, 3: reversible)")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info)
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "HeartTabularInput":
+        _validate_clinical_ranges(self, HEART_TABULAR_CLINICAL_RANGES)
+        _validate_discrete_fields(self, ("sex", "cp", "fbs", "restecg", "exang", "slope", "ca", "thal"))
+        return self
 
 
 @router.post("/heart-disease-tabular", status_code=status.HTTP_200_OK)
@@ -565,6 +777,26 @@ class CXRInferenceRequest(BaseModel):
     measured_ctr: Optional[float] = Field(default=0.52, description="Cardiothoracic Ratio (CTR) measured from frontal radiograph")
     sample_label: Optional[str] = Field(default="CheXpert CXR Patient Study", description="Patient study identifier")
     dense_features: Optional[List[float]] = Field(default=None, description="Optional 1024 or 6 dimensional DenseNet-121 latent vector")
+    patient_age: Optional[float] = Field(default=None, description="Optional patient age in years (1 - 110)")
+
+    @field_validator("measured_ctr", "patient_age", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info) if v is not None else v
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "CXRInferenceRequest":
+        if self.measured_ctr is not None:
+            if not math.isfinite(self.measured_ctr) or self.measured_ctr < 0.25 or self.measured_ctr > 0.85:
+                raise ValueError(
+                    f"Cardiothoracic Ratio (measured_ctr={self.measured_ctr}) is outside physically valid thoracic bounds [0.25, 0.85]."
+                )
+        _validate_optional_patient_age(self.patient_age, 1.0, 110.0, "chest radiography screening")
+        if self.dense_features is not None and any(
+            isinstance(x, bool) or not math.isfinite(x) for x in self.dense_features
+        ):
+            raise ValueError("dense_features must contain only finite numeric values.")
+        return self
 
 
 @router.post("/cardiomegaly-cxr", status_code=status.HTTP_200_OK)
@@ -604,6 +836,25 @@ class LiverILPDInput(BaseModel):
     Albumin: float = Field(default=3.1, description="Albumin in g/dL")
     Albumin_and_Globulin_Ratio: float = Field(default=0.85, description="A/G Ratio")
 
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info)
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "LiverILPDInput":
+        _validate_clinical_ranges(self, LIVER_ILPD_CLINICAL_RANGES)
+        _validate_discrete_fields(self, ("Gender",))
+        if self.Direct_Bilirubin > self.Total_Bilirubin:
+            raise ValueError(
+                f"Direct Bilirubin (Direct_Bilirubin={self.Direct_Bilirubin} mg/dL) cannot exceed Total Bilirubin (Total_Bilirubin={self.Total_Bilirubin} mg/dL)."
+            )
+        if self.Albumin > self.Total_Protiens:
+            raise ValueError(
+                f"Serum Albumin (Albumin={self.Albumin} g/dL) cannot exceed Total Proteins (Total_Protiens={self.Total_Protiens} g/dL)."
+            )
+        return self
+
 
 @router.post("/liver-ilpd", status_code=status.HTTP_200_OK)
 async def run_liver_ilpd_inference(payload: LiverILPDInput):
@@ -633,6 +884,15 @@ class NeurologicalInput(BaseModel):
     speech_shimmer_db: float = Field(default=0.18, description="Acoustic amplitude perturbation shimmer in dB (0.05 - 1.5)")
     cognitive_mmse: float = Field(default=29.0, description="Mini-Mental State Examination score (10 - 30)")
     age: float = Field(default=62.0, description="Patient age in years (30 - 90)")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info)
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "NeurologicalInput":
+        return _validate_clinical_ranges(self, NEUROLOGICAL_CLINICAL_RANGES)  # type: ignore[return-value]
 
 
 @router.post("/neurological", status_code=status.HTTP_200_OK)
@@ -665,6 +925,15 @@ class ChronicKidneyInput(BaseModel):
     blood_urea: float = Field(default=35.0, description="Blood urea nitrogen in mg/dL (10 - 250)")
     serum_creatinine: float = Field(default=1.1, description="Serum creatinine in mg/dL (0.3 - 15.0)")
     hemoglobin: float = Field(default=14.5, description="Hemoglobin in g/dL (3.0 - 20.0)")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_bools(cls, v: Any, info: Any) -> Any:
+        return _reject_boolean_value(v, info)
+
+    @model_validator(mode="after")
+    def check_clinical_ranges(self) -> "ChronicKidneyInput":
+        return _validate_clinical_ranges(self, CKD_CLINICAL_RANGES)  # type: ignore[return-value]
 
 
 @router.post("/chronic-kidney", status_code=status.HTTP_200_OK)

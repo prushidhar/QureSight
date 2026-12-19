@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
+import { validatePatientDemographics } from "@/lib/clinicalValidation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -17,6 +18,7 @@ function getBackendUrl(): string {
 export async function POST(req: NextRequest) {
   let filename = "ecg_upload.jpg";
   let imageBase64 = "";
+  let patientAge: unknown = undefined;
 
   try {
     const contentType = req.headers.get("content-type") || "";
@@ -25,9 +27,11 @@ export async function POST(req: NextRequest) {
       const body = await req.json();
       imageBase64 = body.image_base64 || "";
       filename = body.filename || "ecg_upload.jpg";
+      patientAge = body.patient_age;
     } else if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const file = formData.get("file");
+      patientAge = formData.get("patient_age") ?? undefined;
       if (file && typeof file !== "string" && "arrayBuffer" in file) {
         const arrayBuf = await file.arrayBuffer();
         imageBase64 = Buffer.from(arrayBuf).toString("base64");
@@ -35,6 +39,21 @@ export async function POST(req: NextRequest) {
       } else if (formData.get("image_base64")) {
         imageBase64 = String(formData.get("image_base64"));
         filename = String(formData.get("filename") || "ecg_upload.jpg");
+      }
+    }
+
+    if (patientAge !== undefined && patientAge !== null && patientAge !== "") {
+      const ageCheck = validatePatientDemographics({
+        age: patientAge as string | number,
+        minAge: 1,
+        maxAge: 110,
+        contextLabel: "12-lead ECG screening",
+      });
+      if (!ageCheck.valid) {
+        return NextResponse.json(
+          { success: false, detail: ageCheck.message, error: ageCheck.message, field_errors: ageCheck.errors },
+          { status: 422 }
+        );
       }
     }
 
@@ -61,6 +80,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           image_base64: cleanB64,
           filename: filename,
+          ...(patientAge !== undefined && patientAge !== "" ? { patient_age: Number(patientAge) } : {}),
         }),
         signal: AbortSignal.timeout(8000), // 8s timeout to avoid Vercel edge termination
       });
@@ -70,6 +90,11 @@ export async function POST(req: NextRequest) {
         if (liveData && liveData.success !== false) {
           return NextResponse.json(liveData);
         }
+      }
+      if (upstreamResp.status === 400 || upstreamResp.status === 422) {
+        const errJson = await upstreamResp.json().catch(() => ({}));
+        const detailMsg = errJson.detail || errJson.message || "Invalid cardiac ECG input.";
+        return NextResponse.json({ success: false, detail: detailMsg, error: detailMsg }, { status: upstreamResp.status });
       }
       console.warn(`[Cardiac ECG API] Upstream backend returned HTTP ${upstreamResp.status}. Activating autonomous edge engine.`);
     } catch (upstreamErr: any) {

@@ -140,9 +140,9 @@ class DonaireLiverQMLPipeline:
         x_std = np.array(vec, dtype=np.float64)
         if self.scaler is not None and self.pca is not None and self.minmax is not None:
             raw_v = [float(raw_data.get(k, self.REFERENCE_SCALER[k][0])) for k in self.FEATURE_KEYS]
-            x_s = self.scaler.transform([raw_v])
+            x_s = np.clip(self.scaler.transform([raw_v]), -3.5, 3.5)
             x_p = self.pca.transform(x_s)
-            angles = self.minmax.transform(x_p)[0]
+            angles = np.clip(self.minmax.transform(x_p)[0], 0.05, np.pi - 0.05)
             return x_std, angles
 
         # 2-component PCA projection fallback

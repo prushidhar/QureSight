@@ -34,16 +34,10 @@ import BatchResultsTable from "@/components/predict/BatchResultsTable";
 import { executeBatch, type BatchSession, type BatchRecord } from "@/services/batch.service";
 import { type BatchParseResult, extractEcgImageFromPdfFile } from "@/lib/batchFileProcessor";
 import { generateCardiacTelemetry } from "@/lib/cardiacInferenceEngine";
+import { validatePatientDemographics } from "@/lib/clinicalValidation";
+import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 
-const LANGUAGES = [
-  { code: "en", name: "English", flag: "🇺🇸" },
-  { code: "hi", name: "Hindi (हिंदी)", flag: "🇮🇳" },
-  { code: "es", name: "Spanish (Español)", flag: "🇪🇸" },
-  { code: "fr", name: "French (Français)", flag: "🇫🇷" },
-  { code: "de", name: "German (Deutsch)", flag: "🇩🇪" },
-  { code: "ja", name: "Japanese (日本語)", flag: "🇯🇵" },
-  { code: "ar", name: "Arabic (العربية)", flag: "🇸🇦" },
-];
+const LANGUAGES = AI_SUMMARY_LANGUAGES;
 
 interface ProbabilityDict {
   Normal: number;
@@ -627,6 +621,26 @@ export default function HeartDiseaseStudioPage() {
       return;
     }
 
+    const demoCheck = validatePatientDemographics({
+      name: patientName,
+      age: patientAge,
+      minAge: 18,
+      maxAge: 110,
+      requireName: false,
+      requireAge: true,
+      contextLabel: "12-lead ECG screening",
+    });
+    if (!demoCheck.valid) {
+      const msg = demoCheck.errorList[0] || "Please enter a valid patient age (18-110 years).";
+      setValidationError(msg);
+      showToast({
+        title: "Valid Patient Age Required",
+        message: msg,
+        type: "warning",
+      });
+      return;
+    }
+
     setValidationError(null);
     setIsProcessing(true);
     setTelemetry(null);
@@ -642,12 +656,16 @@ export default function HeartDiseaseStudioPage() {
           res = await fetch("/api/inference/cardiac-demo", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sample_type: selectedReferenceKey }),
+            body: JSON.stringify({
+              sample_type: selectedReferenceKey,
+              patient_age: Number(patientAge),
+            }),
           });
         } else if (imageFile) {
           // Real user uploaded file via FormData through Next.js API
           const formData = new FormData();
           formData.append("file", imageFile);
+          formData.append("patient_age", String(Number(patientAge)));
           res = await fetch("/api/inference/cardiac-ecg", {
             method: "POST",
             body: formData,
@@ -660,8 +678,22 @@ export default function HeartDiseaseStudioPage() {
             body: JSON.stringify({
               image_base64: uploadedImage,
               filename: imageMeta?.name || "patient_ecg.jpg",
+              patient_age: Number(patientAge),
             }),
           });
+        }
+
+        if (res && (res.status === 400 || res.status === 422)) {
+          const errJson = await res.json().catch(() => ({}));
+          const errMsg = errJson.detail || errJson.error || "Invalid patient demographics or ECG parameters.";
+          setValidationError(errMsg);
+          showToast({
+            title: "Clinical Validation Error",
+            message: errMsg,
+            type: "warning",
+          });
+          setIsProcessing(false);
+          return;
         }
 
         if (res && res.ok) {
@@ -1074,7 +1106,7 @@ export default function HeartDiseaseStudioPage() {
                 disabled={Boolean(telemetry)}
                 placeholder="e.g. 58"
                 min="18"
-                max="105"
+                max="110"
                 value={patientAge}
                 onChange={(e) => setPatientAge(e.target.value ? parseInt(e.target.value) : "")}
                 className={`w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/20 hover:bg-[#F7FAF9]/30 text-[#082827] text-xs font-mono focus:bg-white focus:outline-none focus:border-quantum ${telemetry ? "opacity-75 cursor-not-allowed bg-[#F7FAF9]/30" : ""

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { validateClinicalInputs, validatePatientDemographics } from "@/lib/clinicalValidation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -72,6 +73,30 @@ function computeDecoodtInference(body: any) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    if (body?.measured_ctr !== undefined) {
+      const ctrCheck = validateClinicalInputs("cardiomegaly-cxr", { measured_ctr: body.measured_ctr }, { requireAll: true });
+      if (!ctrCheck.valid) {
+        return NextResponse.json(
+          { success: false, detail: ctrCheck.message, error: ctrCheck.message, field_errors: ctrCheck.errors },
+          { status: 422 }
+        );
+      }
+    }
+    if (body?.patient_age !== undefined && body?.patient_age !== null && body?.patient_age !== "") {
+      const ageCheck = validatePatientDemographics({
+        age: body.patient_age,
+        minAge: 1,
+        maxAge: 110,
+        contextLabel: "chest radiography screening",
+      });
+      if (!ageCheck.valid) {
+        return NextResponse.json(
+          { success: false, detail: ageCheck.message, error: ageCheck.message, field_errors: ageCheck.errors },
+          { status: 422 }
+        );
+      }
+    }
+
     const backendUrl = getBackendUrl();
 
     try {
@@ -86,6 +111,15 @@ export async function POST(req: NextRequest) {
         const json = await res.json();
         return NextResponse.json(json);
       }
+
+      if (res.status === 400 || res.status === 422) {
+        const errJson = await res.json().catch(() => ({}));
+        const detailMsg = errJson.detail || errJson.message || "Invalid chest radiograph parameter input.";
+        return NextResponse.json(
+          { success: false, detail: detailMsg, error: detailMsg },
+          { status: res.status }
+        );
+      }
     } catch {
       // Backend unreachable or offline — use verified edge QML pipeline
     }
@@ -93,7 +127,9 @@ export async function POST(req: NextRequest) {
     const fallbackTelemetry = computeDecoodtInference(body);
     return NextResponse.json({ success: true, telemetry: fallbackTelemetry });
   } catch (err: any) {
-    const fallbackTelemetry = computeDecoodtInference({});
-    return NextResponse.json({ success: true, telemetry: fallbackTelemetry });
+    return NextResponse.json(
+      { success: false, detail: err?.message || "Invalid request payload.", error: err?.message || "Invalid request payload." },
+      { status: 400 }
+    );
   }
 }

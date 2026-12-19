@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { validateClinicalInputs } from "@/lib/clinicalValidation";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -98,6 +99,19 @@ function computeHepatitisCInference(body: any) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const validation = validateClinicalInputs("hepatitis-c", body ?? {}, { requireAll: true });
+    if (!validation.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          detail: validation.message,
+          error: validation.message,
+          field_errors: validation.errors,
+        },
+        { status: 422 }
+      );
+    }
+
     const backendUrl = getBackendUrl();
 
     try {
@@ -112,6 +126,15 @@ export async function POST(req: NextRequest) {
         const json = await res.json();
         return NextResponse.json(json);
       }
+
+      if (res.status === 400 || res.status === 422) {
+        const errJson = await res.json().catch(() => ({}));
+        const detailMsg = errJson.detail || errJson.message || "Invalid hepatology serum biomarker input.";
+        return NextResponse.json(
+          { success: false, detail: detailMsg, error: detailMsg },
+          { status: res.status }
+        );
+      }
     } catch {
       // Backend unreachable or offline — use verified edge QML pipeline
     }
@@ -119,7 +142,9 @@ export async function POST(req: NextRequest) {
     const fallbackTelemetry = computeHepatitisCInference(body);
     return NextResponse.json({ success: true, telemetry: fallbackTelemetry });
   } catch (err: any) {
-    const fallbackTelemetry = computeHepatitisCInference({});
-    return NextResponse.json({ success: true, telemetry: fallbackTelemetry });
+    return NextResponse.json(
+      { success: false, detail: err?.message || "Invalid request payload.", error: err?.message || "Invalid request payload." },
+      { status: 400 }
+    );
   }
 }

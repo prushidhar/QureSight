@@ -60,7 +60,29 @@ ${text}
       }
     }
 
-    // 2. Second Attempt: Real High-Precision Multi-Lingual Translation Engine
+    // 2. Second Attempt: Google Translate GTX Endpoint
+    if (!translatedOutput) {
+      try {
+        const gtxUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(
+          targetLanguage
+        )}&dt=t&q=${encodeURIComponent(text)}`;
+        const gtxRes = await fetch(gtxUrl, { signal: AbortSignal.timeout(6000) });
+        if (gtxRes.ok) {
+          const gtxData = await gtxRes.json();
+          if (Array.isArray(gtxData?.[0])) {
+            const joined = gtxData[0]
+              .map((part: any) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
+              .join("")
+              .trim();
+            if (joined) translatedOutput = joined;
+          }
+        }
+      } catch (gtxErr) {
+        console.warn("GTX translation fallback note:", gtxErr);
+      }
+    }
+
+    // 3. Third Attempt: Real High-Precision Multi-Lingual Translation Engine (MyMemory)
     if (!translatedOutput) {
       try {
         // Split text into coherent sentences to preserve translation quality

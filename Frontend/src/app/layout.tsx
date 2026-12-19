@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Newsreader, Geist, Geist_Mono } from "next/font/google";
 import BackendWarmer from "@/components/common/BackendWarmer";
+import { LanguageProvider } from "@/context/LanguageContext";
+import LanguageSwitcher from "@/components/common/LanguageSwitcher";
 import "./globals.css";
 import "katex/dist/katex.min.css";
 
@@ -163,8 +165,11 @@ export default function RootLayout({
       <body
         className={`${geist.variable} ${newsreader.variable} ${geistMono.variable} antialiased`}
       >
-        <BackendWarmer />
-        {children}
+        <LanguageProvider>
+          <BackendWarmer />
+          {children}
+          <LanguageSwitcher variant="floating" />
+        </LanguageProvider>
       </body>
     </html>
   );

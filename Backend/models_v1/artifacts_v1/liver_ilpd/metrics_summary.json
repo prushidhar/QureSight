@@ -2,8 +2,8 @@
   "module": "liver_ilpd",
   "architecture": "2-qubit Minimal VQC (StronglyEntangling 2 layers)",
   "n_samples": 583,
-  "accuracy": 0.8902229845626072,
-  "sensitivity": 0.16901408450704225,
-  "specificity": 0.990234375,
-  "auroc": 0.7354478433098592
+  "accuracy": 0.5951972555746141,
+  "sensitivity": 0.6338028169014085,
+  "specificity": 0.58984375,
+  "auroc": 0.6837312940140845
 }

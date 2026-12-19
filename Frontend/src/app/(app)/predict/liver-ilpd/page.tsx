@@ -24,6 +24,10 @@ import { showToast } from "@/components/common/ToastNotification";
 import { ScreeningService } from "@/services/screening.service";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import { PatientMetadata } from "@/lib/medicalReportParser";
+import {
+  validateClinicalInputs,
+  validatePatientDemographics,
+} from "@/lib/clinicalValidation";
 
 
 
@@ -45,6 +49,8 @@ export default function LiverILPDStudioPage() {
     Albumin_and_Globulin_Ratio: 0.85,
   });
 
+  const [ageInput, setAgeInput] = useState<string>("45");
+  const [validationBanner, setValidationBanner] = useState<string | null>(null);
   const [isEvaluating, setIsEvaluating] = useState<boolean>(false);
   const [telemetry, setTelemetry] = useState<any>(null);
 
@@ -58,6 +64,11 @@ export default function LiverILPDStudioPage() {
       });
       return updated;
     });
+    const impAge = extractedValues.Age ?? extractedValues.age;
+    if (typeof impAge === "number" && Number.isFinite(impAge)) {
+      setAgeInput(String(impAge));
+    }
+    setValidationBanner(null);
     if (metadata.patientName) setPatientName(metadata.patientName);
     if (metadata.patientId) setPatientId(metadata.patientId);
     showToast({
@@ -75,7 +86,10 @@ export default function LiverILPDStudioPage() {
         if (parsed.patientId) setPatientId(parsed.patientId);
         if (parsed.patientAge) {
           const numAge = parseInt(parsed.patientAge, 10);
-          if (!isNaN(numAge)) setValues((v) => ({ ...v, Age: numAge }));
+          if (!isNaN(numAge)) {
+            setValues((v) => ({ ...v, Age: numAge }));
+            setAgeInput(String(numAge));
+          }
         }
         if (parsed.patientGender) {
           setValues((v) => ({ ...v, Gender: parsed.patientGender.toLowerCase().startsWith("f") ? 0 : 1 }));
@@ -85,20 +99,47 @@ export default function LiverILPDStudioPage() {
   }, []);
 
   const handleValueChange = (key: string, val: number) => {
+    setValidationBanner(null);
     setValues((prev) => ({ ...prev, [key]: val }));
   };
 
   const runEvaluation = async () => {
+    const demoCheck = validatePatientDemographics({
+      name: patientName,
+      age: ageInput,
+      minAge: 10,
+      maxAge: 100,
+      requireName: false,
+      requireAge: true,
+      contextLabel: "hepatic ILPD screening",
+    });
+    const rangeCheck = validateClinicalInputs("liver-ilpd", { ...values, Age: ageInput }, { requireAll: true });
+    if (!demoCheck.valid || !rangeCheck.valid) {
+      const errList = [...demoCheck.errorList, ...rangeCheck.errorList];
+      const msg = errList.join(" ");
+      setValidationBanner(msg);
+      showToast({
+        title: "Invalid Clinical Input",
+        message: errList[0] || "Please correct highlighted values before evaluation.",
+        type: "warning",
+      });
+      return;
+    }
+
+    setValidationBanner(null);
     setIsEvaluating(true);
     setTelemetry(null);
     try {
       const res = await fetch("/api/inference/liver-ilpd", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, Age: Number(ageInput) }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || `Inference returned status ${res.status}`);
+      }
       if (data.success && data.telemetry) {
         setTelemetry(data.telemetry);
 
@@ -163,9 +204,10 @@ export default function LiverILPDStudioPage() {
           type: "quantum",
         });
       } else {
-        throw new Error(data.error || "Inference failed");
+        throw new Error(data.detail || data.error || "Inference failed");
       }
     } catch (err: any) {
+      setValidationBanner(err.message || "Failed to run diagnosis");
       showToast({
         title: "Evaluation Error",
         message: err.message || "Failed to run diagnosis",
@@ -295,8 +337,16 @@ export default function LiverILPDStudioPage() {
               type="number"
               min={10}
               max={100}
-              value={values.Age}
-              onChange={(e) => handleValueChange("Age", parseInt(e.target.value) || 0)}
+              value={ageInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setAgeInput(raw);
+                setValidationBanner(null);
+                const parsed = Number(raw);
+                if (raw.trim() !== "" && Number.isFinite(parsed)) {
+                  handleValueChange("Age", parsed);
+                }
+              }}
               className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-xs text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none"
             />
           </div>
@@ -313,6 +363,13 @@ export default function LiverILPDStudioPage() {
           </div>
         </div>
       </div>
+
+      {validationBanner && (
+        <div className="rounded-2xl border border-red-200 bg-red-50/90 px-4 py-3 text-xs text-red-700 flex items-start gap-2.5 shadow-2xs">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5 text-red-600" />
+          <span>{validationBanner}</span>
+        </div>
+      )}
 
 
 

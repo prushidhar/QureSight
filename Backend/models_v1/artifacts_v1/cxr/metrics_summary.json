@@ -1,9 +1,9 @@
 {
   "module": "cxr",
   "architecture": "6-qubit RX AngleEmbedding + StronglyEntanglingLayers(2)",
-  "n_samples": 350,
-  "accuracy": 0.7514285714285714,
-  "sensitivity": 0.7371428571428571,
-  "specificity": 0.7657142857142857,
-  "auroc": 0.8212571428571429
+  "n_samples": 1200,
+  "accuracy": 0.9491666666666667,
+  "sensitivity": 0.9523809523809523,
+  "specificity": 0.946078431372549,
+  "auroc": 0.9892401405006448
 }

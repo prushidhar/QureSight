@@ -19,6 +19,11 @@ import {
   Gauge,
   Layers,
   Info,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  Trash2,
 } from "lucide-react";
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
@@ -42,10 +47,16 @@ interface ClientHardwareInfo {
 }
 
 export default function HardwarePage() {
-  const { backend: activeBackend, setBackend: setActiveBackend } = useQuantumBackend();
+  const { backend: activeBackend, setBackend: setActiveBackend, ibmToken, setIbmToken } = useQuantumBackend();
   const [mitigationMode, setMitigationMode] = useState<"zne" | "m3" | "dd">("zne");
   const [clientInfo, setClientInfo] = useState<ClientHardwareInfo | null>(null);
   const [isBenchmarking, setIsBenchmarking] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [showToken, setShowToken] = useState(false);
+
+  useEffect(() => {
+    setTokenDraft(ibmToken || "");
+  }, [ibmToken]);
 
   // Real Client Hardware & Device Detection Engine
   const detectClientHardware = async () => {
@@ -395,12 +406,118 @@ export default function HardwarePage() {
             </div>
             <div>
               <span className="text-[9px] text-[#5A7470] uppercase flex items-center gap-0.5">
-                Gate Fidelity
-                <HelpTooltip text="Physical operation fidelity when entangling two superconducting qubits." />
+                Credentials
+                <HelpTooltip text="Status of your IBM Quantum Cloud API Token for live QPU job submission." />
               </span>
-              <span className="font-semibold text-quantum">99.16%</span>
+              <span className={`font-semibold ${ibmToken ? "text-emerald-700" : "text-amber-700"}`}>
+                {ibmToken ? "Token Saved" : "Not Set"}
+              </span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* IBM Quantum 127-Qubit API Token Gateway */}
+      <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#DFEBE8] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-700 flex items-center justify-center">
+              <KeyRound size={16} />
+            </div>
+            <div>
+              <h3 className="font-sans font-bold text-base text-[#082827]">IBM Quantum Cloud API Token</h3>
+              <p className="text-xs text-[#5A7470]">
+                Provide your personal IBM Quantum API key to dispatch live SamplerV2 circuits to 127-qubit superconducting QPUs (e.g. ibm_brisbane).
+              </p>
+            </div>
+          </div>
+          <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border self-start sm:self-auto flex items-center gap-1 ${
+            ibmToken
+              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+              : "bg-amber-50 text-amber-800 border-amber-200"
+          }`}>
+            {ibmToken ? <CheckCircle2 size={12} /> : <Lock size={12} />}
+            <span>{ibmToken ? "TOKEN CONFIGURED" : "SIMULATOR FALLBACK ACTIVE"}</span>
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <input
+              type={showToken ? "text" : "password"}
+              value={tokenDraft}
+              onChange={(e) => setTokenDraft(e.target.value)}
+              placeholder="Paste your IBM Quantum API token from quantum.ibm.com..."
+              className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/50 text-xs font-mono text-[#082827] placeholder:text-[#5A7470]/60 focus:outline-none focus:border-amber-500 focus:bg-white transition-all"
+            />
+            <button
+              type="button"
+              onClick={() => setShowToken(!showToken)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5A7470] hover:text-[#082827] cursor-pointer"
+              title={showToken ? "Hide API token" : "Show API token"}
+            >
+              {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              const trimmed = tokenDraft.trim();
+              if (!trimmed) {
+                showToast({
+                  title: "Token Required",
+                  message: "Please paste a valid IBM Quantum API token before saving.",
+                  type: "warning",
+                });
+                return;
+              }
+              setIbmToken(trimmed);
+              setActiveBackend("ibmq_eagle");
+              showToast({
+                title: "IBM Quantum Token Saved",
+                message: "127-Qubit IBM QPU target enabled. Hardware credentials will be used in supported screening studios.",
+                type: "quantum",
+              });
+            }}
+            className="px-4 py-2.5 rounded-xl bg-[#082827] hover:bg-[#082827]/90 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-2xs"
+          >
+            <CheckCircle2 size={14} className="text-[#00B489]" />
+            <span>Save &amp; Enable QPU</span>
+          </button>
+
+          {ibmToken && (
+            <button
+              type="button"
+              onClick={() => {
+                setIbmToken("");
+                setTokenDraft("");
+                setActiveBackend("gpu_simulator");
+                showToast({
+                  title: "IBM Token Cleared",
+                  message: "Reverted execution backend to verified local PennyLane statevector simulator.",
+                  type: "info",
+                });
+              }}
+              className="px-3.5 py-2.5 rounded-xl border border-[#DFEBE8] bg-white hover:bg-red-50 hover:border-red-200 text-[#5A7470] hover:text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
+            >
+              <Trash2 size={14} />
+              <span>Clear</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5A7470]">
+          <span>Stored locally in your browser session and sent only to your active QureSight inference backend when QPU mode is selected.</span>
+          <a
+            href="https://quantum.ibm.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[#006766] hover:underline font-semibold"
+          >
+            <span>Get API Token at quantum.ibm.com</span>
+            <ExternalLink size={12} />
+          </a>
         </div>
       </div>
 
