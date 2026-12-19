@@ -282,6 +282,69 @@ class CardiacDualEngineV2:
         
         logger.info("Cardiac Dual-Engine V2 successfully initialized.")
 
+    def _extract_ecg_grid_roi(self, img_bgr: np.ndarray) -> Tuple[np.ndarray, Dict[str, Any]]:
+        """
+        Automatically isolates the pink/red millimetric 12-lead ECG grid area from full
+        hospital ECG report pages (removing headers, white margins, and printed footer
+        measurements/interpretations). Leaves already-cropped or monochrome ECG strips untouched.
+        """
+        h, w = img_bgr.shape[:2]
+        meta: Dict[str, Any] = {
+            "auto_cropped_report_margins": False,
+            "original_size": [int(w), int(h)],
+            "roi_box": [0, 0, int(w), int(h)],
+        }
+        total_area = float(h * w)
+        if total_area <= 0:
+            return img_bgr, meta
+
+        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+        R, G, B = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+        intensity = (R + G + B) / 3.0
+        red_excess = np.clip(R - (G + B) / 2.0, 0, 255)
+        pink_mask = ((red_excess > 12) & (intensity > 110) & (R > G) & (R > B)).astype(np.uint8) * 255
+
+        if float(np.sum(pink_mask > 0)) / total_area < 0.08:
+            return img_bgr, meta
+
+        kernel_close = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
+        kernel_open = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+        closed = cv2.morphologyEx(pink_mask, cv2.MORPH_CLOSE, kernel_close)
+        closed = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel_open)
+
+        num_labels, _, stats, _ = cv2.connectedComponentsWithStats(closed)
+        best = None
+        for idx in range(1, num_labels):
+            area = int(stats[idx, cv2.CC_STAT_AREA])
+            if best is None or area > best[0]:
+                best = (
+                    area,
+                    int(stats[idx, cv2.CC_STAT_LEFT]),
+                    int(stats[idx, cv2.CC_STAT_TOP]),
+                    int(stats[idx, cv2.CC_STAT_WIDTH]),
+                    int(stats[idx, cv2.CC_STAT_HEIGHT]),
+                )
+        if best is None:
+            return img_bgr, meta
+
+        comp_area, x, y, rw, rh = best
+        area_ratio = comp_area / total_area
+        bbox_ar = rw / max(1.0, float(rh))
+        has_report_margins = (rw < 0.92 * w) or (rh < 0.88 * h)
+        if 0.25 <= area_ratio <= 0.90 and has_report_margins and 1.1 <= bbox_ar <= 3.5:
+            pad_x = int(round(w * 0.015))
+            pad_y = int(round(h * 0.015))
+            x0 = max(0, x - pad_x)
+            y0 = max(0, y - pad_y)
+            x1 = min(w, x + rw + pad_x)
+            y1 = min(h, y + rh + pad_y)
+            cropped = img_bgr[y0:y1, x0:x1]
+            if cropped.shape[1] >= 100 and cropped.shape[0] >= 60:
+                meta["auto_cropped_report_margins"] = True
+                meta["roi_box"] = [int(x0), int(y0), int(x1), int(y1)]
+                return cropped, meta
+        return img_bgr, meta
+
     def _evaluate_ecg_domain_features(self, img_bgr: np.ndarray) -> Tuple[bool, str]:
         h, w = img_bgr.shape[:2]
         if w < 100 or h < 60:
@@ -305,15 +368,24 @@ class CardiacDualEngineV2:
                     f"Non-Medical Graphic Detected: Image contains {active_sectors} distinct chromatic color bands. "
                     "Clinical ECG recordings must be standard monochrome, monitor, or red/pink millimetric grid paper."
                 )
-                
-        gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+
+        # Suppress faint pink/red millimetric grid lines before edge-density check
+        # so tightly cropped hospital ECG scans are not falsely flagged as dense noise.
+        rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB).astype(np.float32)
+        R, G, B = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+        intensity = (R + G + B) / 3.0
+        red_excess = np.clip(R - (G + B) / 2.0, 0, 255)
+        grid_mask = (red_excess > 8) & (intensity > 125) & (R > G) & (R > B)
+        rgb[grid_mask] = 255.0
+        gray = cv2.cvtColor(np.uint8(rgb), cv2.COLOR_RGB2GRAY)
+
         clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
         enhanced_gray = clahe.apply(gray)
         edges = cv2.Canny(enhanced_gray, 25, 90)
         edge_density = np.mean(edges > 0)
         if edge_density < 0.005:
             return False, "Insufficient Waveform Traces: No cardiac electrical signals or QRS complexes detected."
-        if edge_density > 0.40:
+        if edge_density > 0.45:
             return False, "Excessive Visual Noise: Image contains dense natural photographic texture."
 
         return True, "Valid 12-Lead Electrocardiogram Waveforms"
@@ -598,6 +670,9 @@ class CardiacDualEngineV2:
                 "details": "Uploaded file failed clinical ECG domain guardrail checks."
             }
 
+        # Isolate 12-lead pink-grid waveform ROI from full hospital ECG report pages
+        oriented_bgr, roi_meta = self._extract_ecg_grid_roi(oriented_bgr)
+
         # Cap maximum resolution to prevent high-res memory spikes
         h_orig, w_orig = oriented_bgr.shape[:2]
         if w_orig > 1200 or h_orig > 800:
@@ -698,6 +773,7 @@ class CardiacDualEngineV2:
         return {
             "success": True,
             "filename": filename,
+            "preprocessing_meta": roi_meta,
             "prediction": {
                 "class_name": pred_class,
                 "clinical_title": CLINICAL_TITLES[pred_class],
@@ -709,7 +785,7 @@ class CardiacDualEngineV2:
                     "qrs_duration_ms": qrs_duration,
                     "qtc_interval_ms": qtc_interval,
                     "st_elevation_mm": st_elevation_mm,
-                    "qtc_status": "Prolonged (> 460ms)" if qtc_interval > 460 else "Normal (≤ 440ms)",
+                    "qtc_status": "Prolonged (> 460ms)" if qtc_interval > 460 else ("Borderline (441–460ms)" if qtc_interval > 440 else "Normal (≤ 440ms)"),
                 }
             },
             "risk_stratification": {

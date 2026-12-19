@@ -437,6 +437,11 @@ async def run_cardiac_ecg_inference(
             engine = get_cardiac_engine()
             telemetry = engine.predict_image(image_bytes, filename=filename)
             if not telemetry or telemetry.get("success") is False:
+                if telemetry and telemetry.get("error_code") == "INVALID_IMAGE_DOMAIN":
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=telemetry.get("error") or "Uploaded image failed clinical ECG domain validation.",
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Trained cardiac ECG image model did not produce a valid prediction.",
