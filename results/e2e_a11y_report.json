@@ -1,0 +1,169 @@
+{
+  "timestampUtc": "2026-12-19T16:12:46.316Z",
+  "browser": "chrome.exe",
+  "viewport": "360x800",
+  "routes": [
+    {
+      "route": "/",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 23,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/login",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 25,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/register",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": false,
+      "hasH1": true,
+      "axePasses": 24,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/home",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 22,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/predict",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 25,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/predict/chronic-kidney",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 24,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/predict/breast-cancer",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 24,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/predict/heart-disease",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 25,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/history",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 24,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    },
+    {
+      "route": "/settings",
+      "viewport": "360x800",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "overflowPx": 0,
+      "horizontalOverflow": false,
+      "hasMain": true,
+      "hasH1": true,
+      "axePasses": 24,
+      "axeRuleScorePct": 100,
+      "criticalOrSeriousCount": 0,
+      "violations": []
+    }
+  ],
+  "e2eDemoFlow": {
+    "onboardingAutoShown": true,
+    "onboardingReplayed": true,
+    "onboardingSample": "QUICK GUIDE\nStep 1 of 5\nChoose Your Language\n\nSwitch the entire interface anytime between English, Telugu, and Hindi usi",
+    "teluguBeforeReload": {
+      "lang": "te",
+      "hasTeluguScript": true
+    },
+    "teluguAfterReload": {
+      "lang": "te",
+      "hasTeluguScript": true
+    },
+    "clickedEvaluateRenal": true,
+    "realResultAndVoiceRendered": true,
+    "overflowPxAfterResult360": 0,
+    "voiceStatusCueOrFallback": "ఈ పరికరంలో te-IN వాయిస్ అందుబాటులో లేదు. తెరపై టెక్స్ట్ సందేశం చూపబడుతోంది.",
+    "hindiSwitch": {
+      "lang": "hi",
+      "hasDevanagariScript": true
+    },
+    "passed": true
+  }
+}

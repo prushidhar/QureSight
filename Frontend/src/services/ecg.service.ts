@@ -159,12 +159,12 @@ export interface SavedEcgAnalysisItem {
 
 export const EcgService = {
   async getStatus(): Promise<EcgModuleStatus> {
-    const res = await apiClient.get<EcgModuleStatus>("/ecg/status");
+    const res = await apiClient.get<EcgModuleStatus>("/ecg/status", { timeout: 60000 });
     return res.data;
   },
 
   async getRecords(): Promise<{ success: boolean; dataset_cached: boolean; records: MitdbRecordMeta[] }> {
-    const res = await apiClient.get("/ecg/records");
+    const res = await apiClient.get("/ecg/records", { timeout: 60000 });
     return res.data;
   },
 
@@ -180,7 +180,7 @@ export const EcgService = {
     save_record?: boolean;
   }): Promise<EcgAnalyzeResponse> {
     const res = await apiClient.post<EcgAnalyzeResponse>("/ecg/analyze", payload, {
-      timeout: 30000,
+      timeout: 90000,
     });
     return res.data;
   },

@@ -8,24 +8,24 @@ import {
   CheckCircle2,
   AlertTriangle,
   Info,
-  Cpu,
   ArrowRight,
 } from "lucide-react";
 import Link from "next/link";
+import { useLanguage } from "@/context/LanguageContext";
 import { playQuantumCompletionSound } from "@/lib/sound";
+import { getSeverityLabel, type AlertSeverity } from "@/lib/voiceAndAudio";
 
 export interface ToastItem {
   id: string;
   title: string;
   message: string;
-  type?: "success" | "quantum" | "info" | "warning";
+  type?: "success" | "quantum" | "info" | "warning" | "error";
   actionUrl?: string;
   actionLabel?: string;
   duration?: number;
   playAudio?: boolean;
 }
 
-// Global Event Emitter for Toast Notifications
 const TOAST_EVENT = "quresight_show_toast";
 
 export function showToast(toast: Omit<ToastItem, "id">) {
@@ -41,6 +41,7 @@ export function showToast(toast: Omit<ToastItem, "id">) {
 }
 
 export default function ToastContainer() {
+  const { language, tKey } = useLanguage();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -50,12 +51,11 @@ export default function ToastContainer() {
         const newToast = customEvent.detail;
         setToasts((prev) => [newToast, ...prev].slice(0, 4));
 
-        // Play bespoke quantum audio cue for model completion notifications
-        if (newToast.type === "quantum" || newToast.playAudio) {
-          playQuantumCompletionSound();
+        // Optional audio cue (never autoplays before user gesture, respects mute & volume)
+        if (newToast.playAudio) {
+          playQuantumCompletionSound(false);
         }
 
-        // Auto dismiss
         const duration = newToast.duration || 5000;
         setTimeout(() => {
           removeToast(newToast.id);
@@ -71,78 +71,117 @@ export default function ToastContainer() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const getIcon = (type?: string) => {
+  const getVisuals = (type?: ToastItem["type"]) => {
     switch (type) {
       case "success":
-        return <CheckCircle2 size={16} className="text-[#00B489] shrink-0" />;
+        return {
+          icon: <CheckCircle2 size={16} className="text-emerald-800 shrink-0" aria-hidden={true} />,
+          bar: "bg-emerald-700",
+          badge: "bg-emerald-800 text-white",
+          severity: "success" as AlertSeverity,
+          role: "status" as const,
+          live: "polite" as const,
+        };
       case "quantum":
-        return <Sparkles size={16} className="text-[#006766] shrink-0" />;
+        return {
+          icon: <Sparkles size={16} className="text-[#006766] shrink-0" aria-hidden={true} />,
+          bar: "bg-[#006766]",
+          badge: "bg-[#006766] text-white",
+          severity: "quantum" as AlertSeverity,
+          role: "status" as const,
+          live: "polite" as const,
+        };
       case "warning":
-        return <AlertTriangle size={16} className="text-amber-500 shrink-0" />;
+        return {
+          icon: <AlertTriangle size={16} className="text-amber-800 shrink-0" aria-hidden={true} />,
+          bar: "bg-amber-600",
+          badge: "bg-amber-800 text-white",
+          severity: "warning" as AlertSeverity,
+          role: "alert" as const,
+          live: "assertive" as const,
+        };
+      case "error":
+        return {
+          icon: <AlertTriangle size={16} className="text-rose-800 shrink-0" aria-hidden={true} />,
+          bar: "bg-rose-700",
+          badge: "bg-rose-700 text-white",
+          severity: "error" as AlertSeverity,
+          role: "alert" as const,
+          live: "assertive" as const,
+        };
       case "info":
       default:
-        return <Cpu size={16} className="text-[#006766] shrink-0" />;
+        return {
+          icon: <Info size={16} className="text-slate-700 shrink-0" aria-hidden={true} />,
+          bar: "bg-slate-700",
+          badge: "bg-slate-700 text-white",
+          severity: "info" as AlertSeverity,
+          role: "status" as const,
+          live: "polite" as const,
+        };
     }
   };
 
   return (
-    <div className="fixed top-5 right-5 z-[99999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none font-sans">
+    <div
+      role="region"
+      aria-label={tKey("nav.notifications")}
+      className="fixed top-16 left-3 right-3 sm:left-auto sm:top-5 sm:right-5 sm:max-w-sm z-[99999] flex flex-col gap-2.5 pointer-events-none font-sans"
+    >
       <AnimatePresence>
-        {toasts.map((toast) => (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, x: 60, scale: 0.94 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 40, scale: 0.94 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-auto w-full bg-white/95 backdrop-blur-xl rounded-2xl border border-[#DFEBE8] shadow-[0_12px_40px_-10px_rgba(0,103,102,0.18)] p-3.5 pr-4 flex items-start gap-3 relative overflow-hidden"
-          >
-            {/* Left Accent Bar */}
-            <div
-              className={`w-1 self-stretch rounded-full shrink-0 ${
-                toast.type === "success"
-                  ? "bg-[#00B489]"
-                  : toast.type === "warning"
-                  ? "bg-amber-500"
-                  : "bg-[#006766]"
-              }`}
-            />
-
-            {/* Icon */}
-            <div className="mt-0.5">{getIcon(toast.type)}</div>
-
-            {/* Body */}
-            <div className="flex-1 min-w-0 pr-2">
-              <h4 className="font-sans text-xs font-bold text-[#082827] tracking-tight truncate">
-                {toast.title}
-              </h4>
-              <p className="text-[11.5px] text-[#5A7470] leading-snug mt-0.5 break-words">
-                {toast.message}
-              </p>
-
-              {toast.actionUrl && (
-                <Link
-                  href={toast.actionUrl}
-                  onClick={() => removeToast(toast.id)}
-                  className="inline-flex items-center gap-1 text-[10.5px] font-mono text-[#006766] hover:underline font-semibold mt-1.5 cursor-pointer"
-                >
-                  <span>{toast.actionLabel || "View Details"}</span>
-                  <ArrowRight size={10} />
-                </Link>
-              )}
-            </div>
-
-            {/* Top-Right Cross Button to dismiss */}
-            <button
-              type="button"
-              onClick={() => removeToast(toast.id)}
-              aria-label="Dismiss alert"
-              className="p-1 rounded-lg hover:bg-[#E6F7F4] text-[#5A7470] hover:text-[#082827] transition-colors cursor-pointer shrink-0 -mr-1 -mt-0.5 group"
+        {toasts.map((toast) => {
+          const vis = getVisuals(toast.type);
+          return (
+            <motion.div
+              key={toast.id}
+              role={vis.role}
+              aria-live={vis.live}
+              aria-atomic="true"
+              initial={{ opacity: 0, y: -12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="pointer-events-auto w-full bg-white rounded-2xl border border-[#CBE0DC] shadow-xl p-3.5 pr-4 flex items-start gap-3 relative overflow-hidden"
             >
-              <X size={14} className="group-hover:rotate-90 transition-transform duration-150" />
-            </button>
-          </motion.div>
-        ))}
+              <div className={`w-1 self-stretch rounded-full shrink-0 ${vis.bar}`} aria-hidden={true} />
+              <div className="mt-0.5">{vis.icon}</div>
+
+              <div className="flex-1 min-w-0 pr-1">
+                <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                  <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase ${vis.badge}`}>
+                    {getSeverityLabel(vis.severity, language)}
+                  </span>
+                  <h4 className="font-sans text-xs font-bold text-[#082827] tracking-tight break-words">
+                    {toast.title}
+                  </h4>
+                </div>
+                <p className="text-[11.5px] text-[#3E5854] leading-snug break-words">
+                  {toast.message}
+                </p>
+
+                {toast.actionUrl && (
+                  <Link
+                    href={toast.actionUrl}
+                    onClick={() => removeToast(toast.id)}
+                    className="inline-flex items-center gap-1 text-[11px] font-mono text-[#006766] hover:underline font-semibold mt-1.5 cursor-pointer"
+                  >
+                    <span>{toast.actionLabel || "View Details"}</span>
+                    <ArrowRight size={10} aria-hidden={true} />
+                  </Link>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => removeToast(toast.id)}
+                aria-label={tKey("state.dismiss")}
+                className="p-1 rounded-lg hover:bg-[#E6F7F4] text-[#3E5854] hover:text-[#082827] transition-colors cursor-pointer shrink-0 -mr-1 -mt-0.5 focus-visible:outline-2 focus-visible:outline-[#006766]"
+              >
+                <X size={14} aria-hidden={true} />
+              </button>
+            </motion.div>
+          );
+        })}
       </AnimatePresence>
     </div>
   );

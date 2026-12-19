@@ -191,7 +191,7 @@ function Hero() {
             </Reveal>
 
             <Reveal delay={0.12}>
-              <p className="mt-6 max-w-2xl text-[16px] sm:text-[17px] leading-[1.75] text-[#5A7470]">
+              <p className="mt-6 max-w-2xl text-[16px] sm:text-[17px] leading-[1.75] text-[#3E5955]">
                 QureSight assists healthcare professionals in evaluating clinical chemistry,
                 12-lead ECGs, thoracic radiographs, neurological rhythms, and biopsy biomarkers. By pairing
                 quantum-enhanced feature mapping with validated classical baselines, the platform delivers
@@ -902,7 +902,7 @@ function Footer() {
         </div>
 
         {/* Bottom Bar */}
-        <div className="mt-8 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-[10px] text-white/40 uppercase tracking-widest">
+        <div className="mt-8 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-[10px] text-white/75 uppercase tracking-widest">
           <div>
             © {new Date().getFullYear()} QURESIGHT · QUANTUM CLINICAL INSIGHTS SUITE
           </div>

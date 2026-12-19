@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -226,7 +226,11 @@ export default function PatientIntakePage() {
   const router = useRouter();
   const [selectedGroup, setSelectedGroup] = useState<CategoryGroup>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [patientId, setPatientId] = useState(() => `QS-2026-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [patientId, setPatientId] = useState("QS-2026-0000");
+
+  useEffect(() => {
+    setPatientId(`QS-2026-${Math.floor(1000 + Math.random() * 9000)}`);
+  }, []);
   const [patientAge, setPatientAge] = useState("");
   const [patientSex, setPatientSex] = useState<"Male" | "Female">("Male");
   const [triageUrgency, setTriageUrgency] = useState<"Routine" | "Expedited" | "STAT">("Routine");
@@ -317,6 +321,7 @@ export default function PatientIntakePage() {
                   type="button"
                   onClick={regeneratePatientId}
                   title="Generate new patient ID"
+                  aria-label="Generate new patient ID"
                   className="p-1 rounded-lg hover:bg-[#E6F4F1] text-[#5A7470] hover:text-[#006766] transition-colors cursor-pointer"
                 >
                   <RotateCcw size={13} />
@@ -331,6 +336,7 @@ export default function PatientIntakePage() {
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
+                  aria-label="Patient age in years"
                   value={patientAge}
                   onChange={(e) => {
                     setPatientAge(e.target.value);
@@ -344,6 +350,7 @@ export default function PatientIntakePage() {
                   max="110"
                 />
                 <select
+                  aria-label="Patient biological sex"
                   value={patientSex}
                   onChange={(e) => setPatientSex(e.target.value as "Male" | "Female")}
                   className="bg-white px-2 py-1 rounded-lg border border-[#DFEBE8] font-semibold text-[#082827]"

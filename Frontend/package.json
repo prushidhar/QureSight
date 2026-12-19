@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "test:unit": "node --test scripts/test-r5-logic.mjs",
+    "test:e2e": "node scripts/e2e-and-a11y.mjs"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",

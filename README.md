@@ -345,3 +345,64 @@ This project is licensed under the **Apache License 2.0**. This allows for permi
 - **Privacy-Conscious Audit Logging (`audit_logs`):** Logs metadata (`event_type`, `actor_user_id`, `actor_role`, `organization_id`, `resource_type`, `resource_id`, `outcome`, `status_code`, redacted summary) for inference, screenings, ECG reads/exports, denied access (`403`), and admin changes while strictly omitting raw ECG signals, lab values, Bearer tokens, and patient names.
 - **Frontend Cache Isolation:** Removed cross-user `localStorage` scanning and hardcoded cohort seeding; active cache is isolated by user key and wiped on `clearAuth()`.
 
+---
+
+## R5 — Localization (EN / TE / HI), Accessible Voice Alerts, Mobile 360px & Onboarding
+
+- **Multilingual Catalog (`Frontend/src/lib/i18n/translations.ts`):** Canonical `UI_MESSAGES` catalog across **English (`en`)**, **Telugu (`te`)**, and **Hindi (`hi`)** with `190` verified keys covering navigation, auth, dashboards, clinical studios, forms, results, reports, history, settings, notifications, alerts, voice controls, loading/empty/error states, and onboarding. Derived `INSTANT_TRANSLATIONS` powers 0ms switching across routes without waiting on an AI translation API. Language choice persists in `localStorage("quresight_language")` and updates `<html lang="...">`.
+- **Key-Parity Check:** `cd Frontend && npm run check:i18n` verifies zero missing/empty keys, placeholder-token parity, and Telugu/Devanagari script coverage.
+- **Accessible Alerts & Privacy-Safe Voice (`Frontend/src/lib/voiceAndAudio.ts`, `AccessibleAlertBanner.tsx`, `VoiceStatusControls.tsx`):**
+  - Alert severity never relies on color alone — every banner and toast includes an icon, explicit text severity label, and `role="alert"` / `role="status"` with `aria-live`.
+  - Uses Web Speech API with `te-IN`, `hi-IN`, and `en-IN` locales and displays a clear text fallback if the browser lacks that voice.
+  - **Privacy by default:** Clicking **Speak Status** speaks only a non-sensitive priority cue (no patient names, MRNs, lab values, or ECG readings). Detailed readouts require clicking the separate **Read Result Details** button.
+  - Optional high-priority audio cue never autoplays before user interaction; mute and volume controls persist in `localStorage` and are available on result cards and `/settings`.
+- **Mobile 360px & Accessibility:** Clean 360px header/drawers/toasts, `prefers-reduced-motion: reduce` support (`MotionConfig reducedMotion="user"` + CSS media query), visible `:focus-visible` outlines, and keyboard **Skip to main content** link.
+- **Localized 5-Step Onboarding (`OnboardingTour.tsx`):** Non-blocking first-run tour localized in EN/TE/HI with **Skip**, **Back**, **Next**, **Escape** close, and replay anytime via the **Guide** button (desktop header, mobile header/drawer) or `/settings`.
+
+### R5 Demo Acceptance Steps
+1. Open the app, complete or skip onboarding, then click **Guide** to replay the 5-step tour.
+2. Switch the header selector to **తెలుగు (Telugu)** and confirm the interface updates immediately and persists after reload.
+3. Open **Chronic Kidney Disease (CKD) Studio** (`/predict/chronic-kidney`) and click **మూత్రపిండ పరీక్ష విశ్లేషించండి (Evaluate Renal Panel)** to run the real backend model.
+4. Click **స్థితిని వినిపించు (Speak Status)** to trigger the non-sensitive `te-IN` status cue (or honest fallback message if no `te-IN` voice is installed).
+5. Test at **360px** mobile width with zero horizontal page scrolling.
+
+---
+
+## NFR — One-Command Setup, Testing, Coverage & Performance
+
+### One-Command Startup (Docker Compose)
+```bash
+cp .env.example .env
+# Edit .env and set a strong JWT_SECRET_KEY (and optional Firebase/OAuth values)
+docker compose up --build
+```
+- **Backend:** `http://localhost:8000` (health check: `GET /health`)
+- **Frontend:** `http://localhost:3000` (health check: `GET /api/health`, waits for healthy backend)
+- Data is stored in the named Docker volume `quresight_storage` (`/app/storage/quresight.db`), leaving local dev databases untouched. Production auth, RBAC, and ownership checks remain fully enforced.
+
+### Single Test & Coverage Command
+```powershell
+# Backend pytest + coverage (>= 60% gate) + i18n parity + R5 unit tests + TypeScript check
+.\scripts\run-tests.ps1
+
+# Include headless Chrome 360px mobile overflow, axe-core WCAG scan, and R5 E2E flow
+.\scripts\run-tests.ps1 -IncludeE2E
+```
+- Install backend dev/test dependencies once if setting up from scratch: `pip install -r Backend/requirements-dev.txt`.
+- Tests run inside an isolated temporary SQLite DB (`Backend/tests/conftest.py`) and never mutate `Backend/quresight.db` or require external credentials.
+
+### Performance Benchmark Command & Measured Results
+```powershell
+cd Backend
+.\.venv\Scripts\python.exe scripts/benchmark_performance.py --warmup 3 --samples 20 --concurrency 4 --output ../results/performance_benchmark.json
+```
+Measured on Windows 11, Python 3.12.10, 12 CPUs, 15.73 GB RAM (isolated SQLite DB, real trained models, `0` failures):
+
+| Workload | p50 | p95 | Wall / Throughput | Target | Met? |
+| --- | --- | --- | --- | --- | --- |
+| Breast Cancer (`cx_01` + `transfinite_1` mix, `n=20`) | `187.88 ms` | `305.28 ms` | `5.13 req/s` | `< 2,000 ms` | **Yes** |
+| Chronic Kidney Disease (Classical + 4-Qubit VQC, `n=20`) | `172.24 ms` | `203.69 ms` | `5.66 req/s` | `< 2,000 ms` | **Yes** |
+| 12-Lead ECG (`CardiacDualEngineONNX` INT8 + 8-Qubit VQC, `n=10`) | `213.29 ms` | `217.34 ms` | `4.73 req/s` | `< 2,000 ms` | **Yes** |
+| **Batch of 100 Mixed Patients** (`50` BC + `50` CKD, concurrency=`4`) | `591.85 ms` | `1,737.27 ms` | **`18.55 s`** (`5.39 req/s`) | **`< 30.0 s`** | **Yes** |
+
+

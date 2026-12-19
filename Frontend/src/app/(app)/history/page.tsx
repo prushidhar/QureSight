@@ -641,7 +641,7 @@ export default function HistoryPage() {
             <div className="font-sans text-xl font-bold text-red-800">
               {highRiskCount} ({predictions.length > 0 ? Math.round((highRiskCount / predictions.length) * 100) : 0}%)
             </div>
-            <p className="text-[11px] text-red-600/80">Immediate clinical triage</p>
+            <p className="text-[11px] text-red-700">Immediate clinical triage</p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 space-y-1">
@@ -652,7 +652,7 @@ export default function HistoryPage() {
             <div className="font-sans text-xl font-bold text-emerald-800">
               {lowRiskCount} ({predictions.length > 0 ? Math.round((lowRiskCount / predictions.length) * 100) : 0}%)
             </div>
-            <p className="text-[11px] text-emerald-600/80">Physiological baseline</p>
+            <p className="text-[11px] text-emerald-700">Physiological baseline</p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-[#E6F7F4]/70 border border-[#00B489]/30 space-y-1">

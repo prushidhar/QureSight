@@ -36,8 +36,10 @@ import { NotificationService, type NotificationItem } from "@/services/notificat
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import QuantumChatbot from "@/components/chat/QuantumChatbot";
 import WelcomeModal from "@/components/common/WelcomeModal";
+import OnboardingTour, { replayOnboarding } from "@/components/common/OnboardingTour";
 import ToastContainer, { showToast } from "@/components/common/ToastNotification";
 import LanguageSwitcher from "@/components/common/LanguageSwitcher";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -111,6 +113,7 @@ const NAV_SECTIONS: NavSection[] = [
 export default function AppLayout({ children }: AppLayoutProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { tKey } = useLanguage();
 
   // Sidebar toggle state (persisted across refreshes)
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -282,6 +285,13 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
   return (
     <div className="min-h-screen w-full bg-[#F2F7F6] text-[#082827] font-sans selection:bg-[#006766] selection:text-white flex flex-col">
+      {/* Skip Link for Keyboard / Screen-Reader Accessibility */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100000] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#006766] focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        {tKey("nav.skipToMain")}
+      </a>
       {/* Hidden File Input for Avatar Upload */}
       <input
         type="file"
@@ -362,6 +372,19 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
             {/* Global Language Switcher (English · Telugu · Hindi) */}
             <LanguageSwitcher variant="header" />
+
+            {/* Replay Onboarding Guide Button */}
+            <button
+              type="button"
+              onClick={replayOnboarding}
+              data-testid="header-replay-onboarding-btn"
+              aria-label={tKey("nav.replayTour")}
+              title={tKey("nav.replayTour")}
+              className="h-8 px-2.5 rounded-xl bg-white hover:bg-[#E6F7F4] border border-[#CBE0DC] flex items-center gap-1 text-[#006766] text-xs font-semibold cursor-pointer transition-colors shadow-2xs focus-visible:outline-2 focus-visible:outline-[#006766]"
+            >
+              <HelpCircle size={14} aria-hidden={true} />
+              <span className="hidden xl:inline">{tKey("nav.guide")}</span>
+            </button>
 
             {/* Notification Icon (Left of Account) */}
             <div className="relative">
@@ -524,50 +547,22 @@ export default function AppLayout({ children }: AppLayoutProps) {
             </Link>
           </div>
 
-          {/* Right: Toggleable Model Selector (Simulator / IBM QPU) + Notifications + Account */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Mobile Model Toggle Selector */}
-            <div className="flex items-center p-0.5 bg-[#F2F7F6] rounded-xl border border-[#DFEBE8] text-[10px] font-mono shrink-0">
-              {/* Quantum Simulator Active */}
-              <button
-                type="button"
-                onClick={() => handleBackendChange("gpu_simulator")}
-                className={`px-2 py-0.5 rounded-lg transition-all flex items-center gap-1 font-semibold cursor-pointer ${
-                  quantumBackend === "gpu_simulator"
-                    ? "bg-white text-[#006766] shadow-2xs border border-[#DFEBE8] font-bold"
-                    : "text-[#5A7470] hover:text-[#082827]"
-                }`}
-                title="Quantum Simulator (PennyLane Active)"
-              >
-                <Sparkles size={10} className="text-[#00B489] shrink-0" />
-                <span className="hidden xs:inline">Simulator</span>
-                <span className="xs:hidden">Sim</span>
-              </button>
-
-              {/* IBM Quantum QPU - Locked */}
-              <button
-                type="button"
-                onClick={() => {
-                  showToast({
-                    title: "Hardware QPU Locked",
-                    message: "IBM Quantum hardware access is locked. Requires authenticated API token in Settings.",
-                    type: "warning",
-                  });
-                }}
-                className="px-1.5 py-0.5 rounded-lg transition-all flex items-center gap-1 font-medium cursor-pointer text-[#5A7470] hover:text-[#082827] opacity-80"
-                title="IBM Quantum Eagle QPU — Hardware Locked"
-              >
-                <Cpu size={10} className="text-amber-500 shrink-0" />
-                <span>IBM QPU</span>
-                <span className="hidden xs:inline text-[8px] font-mono text-amber-800 bg-amber-50 px-1 py-0.2 rounded border border-amber-300 flex items-center gap-0.5">
-                  <Lock size={7} />
-                  Locked
-                </span>
-              </button>
-            </div>
-
+          {/* Right: Language Switcher + Guide + Notifications + Account (fits 360px cleanly) */}
+          <div className="flex items-center gap-1.5 min-w-0">
             {/* Compact Mobile Language Switcher */}
             <LanguageSwitcher variant="compact" />
+
+            {/* Replay Onboarding Guide Button (Mobile) */}
+            <button
+              type="button"
+              onClick={replayOnboarding}
+              data-testid="mobile-replay-onboarding-btn"
+              aria-label={tKey("nav.replayTour")}
+              title={tKey("nav.replayTour")}
+              className="w-8 h-8 rounded-full bg-white hover:bg-[#E6F7F4] border border-[#CBE0DC] flex items-center justify-center text-[#006766] cursor-pointer transition-colors shrink-0 shadow-2xs focus-visible:outline-2 focus-visible:outline-[#006766]"
+            >
+              <HelpCircle size={14} aria-hidden={true} />
+            </button>
 
             {/* Mobile Notification Bell */}
             <div className="relative">
@@ -691,10 +686,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
               className="w-8 h-8 rounded-full bg-[#006766] text-white border border-[#00B489]/40 flex items-center justify-center cursor-pointer overflow-hidden shadow-2xs hover:ring-2 hover:ring-[#00B489]/40 transition-all shrink-0"
             >
               {userAvatar ? (
-                <img src={userAvatar} alt={userName} className="w-full h-full object-cover" />
+                <img src={userAvatar} alt={userName || "Account"} className="w-full h-full object-cover" />
               ) : (
                 <span className="font-sans font-bold text-xs">
-                  {userName.charAt(0).toUpperCase()}
+                  {(userName || "U").charAt(0).toUpperCase()}
                 </span>
               )}
             </Link>
@@ -1000,6 +995,18 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     </div>
                   </Link>
 
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      replayOnboarding();
+                    }}
+                    className="w-full flex items-center justify-start gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#006766] hover:bg-[#E6F7F4] transition-colors cursor-pointer"
+                  >
+                    <HelpCircle size={15} aria-hidden={true} />
+                    <span>{tKey("nav.replayTour")}</span>
+                  </button>
+
                   <Link
                     href="/settings"
                     onClick={() => setMobileMenuOpen(false)}
@@ -1032,10 +1039,12 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
         {/* MAIN CONTENT CANVAS (Smooth margin offset) */}
         <motion.main
+          id="main-content"
+          tabIndex={-1}
           initial={false}
           animate={{ marginLeft: sidebarOpen ? 240 : 64 }}
           transition={sidebarTransition}
-          className="flex-1 min-w-0 max-w-full min-h-[calc(100vh-3.5rem)] px-4 sm:px-6 lg:px-8 py-5 max-md:!ml-0 overflow-x-hidden"
+          className="flex-1 min-w-0 max-w-full min-h-[calc(100vh-3.5rem)] px-3 sm:px-6 lg:px-8 py-5 max-md:!ml-0 overflow-x-clip focus:outline-none"
         >
           {children}
         </motion.main>
@@ -1299,6 +1308,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
       {/* New User Registration & Onboarding Welcome Modal */}
       <WelcomeModal />
+
+      {/* First-Run Localized 5-Step Onboarding Tour (Replayable via Guide button) */}
+      <OnboardingTour />
 
       {/* Top-Right Floating Popup Toast Notifications */}
       <ToastContainer />

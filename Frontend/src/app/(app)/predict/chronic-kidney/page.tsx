@@ -26,6 +26,9 @@ import { ScreeningService } from "@/services/screening.service";
 import { authFetch } from "@/lib/api";
 import BiomarkerUploadModal from "@/components/predict/BiomarkerUploadModal";
 import StudioDiagnosticInsights from "@/components/predict/StudioDiagnosticInsights";
+import VoiceStatusControls from "@/components/common/VoiceStatusControls";
+import AccessibleAlertBanner from "@/components/common/AccessibleAlertBanner";
+import { normalizeSeverity } from "@/lib/voiceAndAudio";
 import { buildStudioInsightsProps, toConfidencePct } from "@/lib/studioInsightsAdapter";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import {
@@ -347,8 +350,9 @@ export default function ChronicKidneyStudioPage() {
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Full Name</label>
+            <label htmlFor="ckd-patient-name" className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Full Name</label>
             <input
+              id="ckd-patient-name"
               type="text"
               placeholder="Enter patient name (optional)"
               value={patientName}
@@ -357,8 +361,9 @@ export default function ChronicKidneyStudioPage() {
             />
           </div>
           <div>
-            <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient ID / MRN</label>
+            <label htmlFor="ckd-patient-id" className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient ID / MRN</label>
             <input
+              id="ckd-patient-id"
               type="text"
               placeholder="Enter patient ID / MRN"
               value={patientId}
@@ -367,8 +372,9 @@ export default function ChronicKidneyStudioPage() {
             />
           </div>
           <div>
-            <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Age (10–100 Years)</label>
+            <label htmlFor="ckd-patient-age" className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Age (10–100 Years)</label>
             <input
+              id="ckd-patient-age"
               type="number"
               min={10}
               max={100}
@@ -421,10 +427,11 @@ export default function ChronicKidneyStudioPage() {
                 const err = fieldErrors[cfg.key];
                 return (
                   <div key={cfg.key}>
-                    <label className="block text-xs font-medium text-[#5A7470] mb-1">
+                    <label htmlFor={`ckd-field-${cfg.key}`} className="block text-xs font-medium text-[#5A7470] mb-1">
                       {cfg.label}
                     </label>
                     <input
+                      id={`ckd-field-${cfg.key}`}
                       type="number"
                       step={cfg.step}
                       min={rule.min}
@@ -740,7 +747,16 @@ export default function ChronicKidneyStudioPage() {
       </div>
 
       {telemetry && (
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+          <AccessibleAlertBanner
+            severity={normalizeSeverity(telemetry.risk_category || telemetry.prediction_label)}
+            title={String(telemetry.prediction_label || "Renal Screening Result")}
+            message={String(telemetry.clinical_action || "Review renal screening metrics with a qualified clinician.")}
+          />
+          <VoiceStatusControls
+            severity={normalizeSeverity(telemetry.risk_category || telemetry.prediction_label)}
+            detailedReadoutText={`${telemetry.prediction_label || "Renal assessment"}. Risk score ${telemetry.risk_score ?? 0} out of 100. eGFR ${telemetry.egfr_value ?? "not available"}. ${telemetry.clinical_action || ""}`}
+          />
           <StudioDiagnosticInsights
             {...buildStudioInsightsProps({
               moduleKey: "chronic-kidney",

@@ -34,6 +34,9 @@ import { type BatchParseResult, extractEcgImageFromPdfFile } from "@/lib/batchFi
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
 import { AI_SUMMARY_LANGUAGES } from "@/lib/i18n/translations";
 import { downloadOnePageClinicianReport } from "@/lib/pdfReportGenerator";
+import VoiceStatusControls from "@/components/common/VoiceStatusControls";
+import AccessibleAlertBanner from "@/components/common/AccessibleAlertBanner";
+import { normalizeSeverity } from "@/lib/voiceAndAudio";
 
 const LANGUAGES = AI_SUMMARY_LANGUAGES;
 
@@ -930,7 +933,7 @@ export default function HeartDiseaseStudioPage() {
               </p>
             </div>
           </div>
-          <span className="text-xs font-mono text-quantum font-semibold">
+          <span className="text-xs font-mono text-[#006766] font-semibold">
             {isPatientIntakeOpen ? "Collapse −" : "Expand +"}
           </span>
         </button>
@@ -963,6 +966,7 @@ export default function HeartDiseaseStudioPage() {
               </div>
               <input
                 type="text"
+                aria-label="Patient ID"
                 value={patientId}
                 readOnly
                 className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/40 text-[#082827] text-xs font-mono font-bold cursor-not-allowed select-all"
@@ -991,6 +995,7 @@ export default function HeartDiseaseStudioPage() {
             <div className="space-y-1">
               <label className="text-[11px] font-mono text-[#5A7470] font-medium block">Gender</label>
               <select
+                aria-label="Patient gender"
                 disabled={Boolean(telemetry)}
                 value={patientGender}
                 onChange={(e) => setPatientGender(e.target.value)}
@@ -1021,46 +1026,23 @@ export default function HeartDiseaseStudioPage() {
             </div>
           </div>
 
-          {/* ERROR / VALIDATION BANNER */}
+          {/* ERROR / VALIDATION BANNER (Icon + Text Severity Label + Screen-Reader Role) */}
           {validationError && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`p-4 rounded-2xl border-2 text-[#082827] space-y-2 relative overflow-hidden shadow-xs ${
+            <AccessibleAlertBanner
+              severity={errorKind === "unavailable" ? "error" : "warning"}
+              title={
                 errorKind === "unavailable"
-                  ? "bg-rose-50 border-rose-300"
-                  : "bg-amber-50 border-amber-300"
-              }`}
+                  ? "Cardiac Inference Server Unavailable"
+                  : "ECG Validation Error"
+              }
+              message={validationError}
             >
-              <div className="flex items-start gap-3">
-                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                  errorKind === "unavailable"
-                    ? "bg-rose-500/15 text-rose-700"
-                    : "bg-amber-500/20 text-amber-800"
-                }`}>
-                  <AlertTriangle size={18} />
-                </div>
-                <div className="space-y-1 text-xs">
-                  <h4 className={`font-bold text-sm flex items-center gap-2 ${
-                    errorKind === "unavailable" ? "text-rose-950" : "text-amber-950"
-                  }`}>
-                    {errorKind === "unavailable"
-                      ? "Cardiac Inference Server Unavailable"
-                      : "ECG Validation Error"}
-                  </h4>
-                  <p className={`leading-relaxed font-sans ${
-                    errorKind === "unavailable" ? "text-rose-900" : "text-amber-900"
-                  }`}>
-                    {validationError}
-                  </p>
-                  <p className="text-[#5A7470] text-[11px] pt-1">
-                    {errorKind === "unavailable"
-                      ? "No mock or simulated prediction is returned. Wait a few seconds and click Run Quantum-Classical Dual Screening again."
-                      : "Upload a clear, upright 12-lead ECG image or hospital ECG PDF report with visible waveforms."}
-                  </p>
-                </div>
-              </div>
-            </motion.div>
+              <p className="text-[11px] opacity-90 pt-0.5">
+                {errorKind === "unavailable"
+                  ? "No mock or simulated prediction is returned. Wait a few seconds and click Run Quantum-Classical Dual Screening again."
+                  : "Upload a clear, upright 12-lead ECG image or hospital ECG PDF report with visible waveforms."}
+              </p>
+            </AccessibleAlertBanner>
           )}
 
           {/* Upload Dropzone OR Image Viewport */}
@@ -1625,6 +1607,7 @@ export default function HeartDiseaseStudioPage() {
 
                   {/* Language Dropdown (auto-translates on selection) */}
                   <select
+                    aria-label="AI summary language"
                     value={selectedLanguage}
                     onChange={(e) => {
                       const lang = e.target.value;
@@ -1670,7 +1653,13 @@ export default function HeartDiseaseStudioPage() {
               )}
             </div>
 
-            {/* 4. NAVIGATION & ACTION BUTTONS */}
+            {/* 4. ACCESSIBLE VOICE & ALERT AUDIO CONTROLS */}
+            <VoiceStatusControls
+              severity={normalizeSeverity(telemetry.risk_stratification.severity_tier)}
+              detailedReadoutText={`${telemetry.prediction.clinical_title || telemetry.prediction.class_name}. Risk score ${telemetry.risk_stratification.cardiac_risk_score} out of 100. Localized to ${telemetry.pinpointing_gradcam.lead_detected}. ${telemetry.risk_stratification.clinical_recommendation}`}
+            />
+
+            {/* 5. NAVIGATION & ACTION BUTTONS */}
             <div className="pt-2 space-y-2">
               <button
                 type="button"

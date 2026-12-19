@@ -1,0 +1,14 @@
+[run]
+source = app,models_v1
+omit =
+    */__pycache__/*
+    */tests/*
+    */scripts/*
+    models_v1/artifacts_v1/*
+    models_v1/heart_v1/artifacts/*
+    models_v1/heart_v2/artifacts/*
+
+[report]
+show_missing = true
+precision = 1
+skip_covered = false

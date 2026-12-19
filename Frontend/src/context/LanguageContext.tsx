@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   type SupportedLanguage,
   lookupInstantTranslation,
+  translateByKey,
 } from "@/lib/i18n/translations";
 
 interface LanguageContextValue {
@@ -12,6 +13,7 @@ interface LanguageContextValue {
   setLanguage: (lang: SupportedLanguage) => void;
   isTranslatingPage: boolean;
   t: (englishText: string) => string;
+  tKey: (key: string, params?: Record<string, string | number>, fallback?: string) => string;
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
@@ -19,6 +21,7 @@ const LanguageContext = createContext<LanguageContextValue>({
   setLanguage: () => {},
   isTranslatingPage: false,
   t: (s) => s,
+  tKey: (k, _p, fallback) => fallback ?? k,
 });
 
 const STORAGE_KEY = "quresight_language";
@@ -280,8 +283,15 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     [language, translateStringImmediate]
   );
 
+  const tKey = useCallback(
+    (key: string, params?: Record<string, string | number>, fallback?: string): string => {
+      return translateByKey(key, language, params, fallback);
+    },
+    [language]
+  );
+
   return (
-    <LanguageContext.Provider value={{ language, setLanguage, isTranslatingPage, t }}>
+    <LanguageContext.Provider value={{ language, setLanguage, isTranslatingPage, t, tKey }}>
       {children}
     </LanguageContext.Provider>
   );

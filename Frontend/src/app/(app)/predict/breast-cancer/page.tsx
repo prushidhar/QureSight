@@ -54,6 +54,8 @@ import BatchUploadPanel from "@/components/predict/BatchUploadPanel";
 import BatchResultsTable from "@/components/predict/BatchResultsTable";
 import { PatientMetadata } from "@/lib/medicalReportParser";
 import { showToast } from "@/components/common/ToastNotification";
+import VoiceStatusControls from "@/components/common/VoiceStatusControls";
+import { normalizeSeverity } from "@/lib/voiceAndAudio";
 import { useQuantumBackend } from "@/hooks/useQuantumBackend";
 import { ScreeningService } from "@/services/screening.service";
 import { authFetch } from "@/lib/api";
@@ -1045,7 +1047,7 @@ export default function BreastCancerDetailPage() {
               </p>
             </div>
           </div>
-          <span className="text-xs font-mono text-quantum font-semibold">
+          <span className="text-xs font-mono text-[#006766] font-semibold">
             {isPatientIntakeOpen ? "Collapse −" : "Expand +"}
           </span>
         </button>
@@ -1077,6 +1079,7 @@ export default function BreastCancerDetailPage() {
               </div>
               <input
                 type="text"
+                aria-label="Patient ID"
                 value={patientId}
                 readOnly
                 className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/40 text-[#082827] text-xs font-mono font-bold cursor-not-allowed select-all"
@@ -1205,6 +1208,7 @@ export default function BreastCancerDetailPage() {
                     <div className="flex items-center gap-1 shrink-0">
                       <input
                         type="number"
+                        aria-label={`${field.label} value`}
                         step={field.step}
                         min={rule?.min ?? field.min}
                         max={rule?.max ?? field.max}
@@ -1212,7 +1216,7 @@ export default function BreastCancerDetailPage() {
                         value={rawInputs[field.key] ?? String(val)}
                         onChange={(e) => handleNumericFieldInput(field.key, e.target.value)}
                         className={`w-18 text-right text-xs font-mono font-bold px-1.5 py-0.5 rounded-md border ${
-                          err ? "border-rose-500 text-rose-700 bg-white" : "border-[#DFEBE8] text-quantum bg-white"
+                          err ? "border-rose-500 text-rose-700 bg-white" : "border-[#DFEBE8] text-[#006766] bg-white"
                         } focus:outline-none focus:ring-1 focus:ring-quantum`}
                       />
                       <span className="text-[10px] font-mono text-[#5A7470]">{field.unit}</span>
@@ -1220,6 +1224,7 @@ export default function BreastCancerDetailPage() {
                   </div>
                   <input
                     type="range"
+                    aria-label={`${field.label} slider`}
                     min={field.min}
                     max={field.max}
                     step={field.step}
@@ -1719,6 +1724,12 @@ export default function BreastCancerDetailPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Accessible Voice & Alert Audio Controls */}
+                <VoiceStatusControls
+                  severity={normalizeSeverity(screeningResult?.risk_tier || screeningResult?.prediction_label)}
+                  detailedReadoutText={`${screeningResult?.prediction_label || "Screening result"}. Risk score ${screeningResult?.risk_score ?? 0} out of 100.`}
+                />
 
                 {/* Navigation and Action Buttons */}
                 <div className="pt-3 space-y-2.5">

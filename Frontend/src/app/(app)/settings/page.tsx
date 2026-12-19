@@ -21,18 +21,23 @@ import {
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { showToast } from "@/components/common/ToastNotification";
 import LanguageSwitcher from "@/components/common/LanguageSwitcher";
+import { replayOnboarding } from "@/components/common/OnboardingTour";
+import { getAudioPreferences, setAudioPreferences } from "@/lib/voiceAndAudio";
+import { useLanguage } from "@/context/LanguageContext";
 import { AuthService } from "@/services/auth.service";
 import { ScreeningService } from "@/services/screening.service";
 import { playQuantumCompletionSound } from "@/lib/sound";
 
 export default function SettingsPage() {
   const router = useRouter();
+  const { tKey } = useLanguage();
 
   // Settings State (Persisted)
   const [autoSaveHistory, setAutoSaveHistory] = useState(true);
   const [autoDownloadReport, setAutoDownloadReport] = useState(false);
   const [highContrastMode, setHighContrastMode] = useState(false);
   const [soundEffects, setSoundEffects] = useState(false);
+  const [alertVolume, setAlertVolume] = useState(0.5);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [historyCount, setHistoryCount] = useState(0);
 
@@ -65,6 +70,9 @@ export default function SettingsPage() {
         applyHighContrast(isHigh);
       }
       if (savedAudio !== null) setSoundEffects(savedAudio === "true");
+      const aPrefs = getAudioPreferences();
+      setSoundEffects(!aPrefs.muted);
+      setAlertVolume(aPrefs.volume);
 
       const cached = AuthService.getCachedUser();
       if (cached) {
@@ -128,11 +136,15 @@ export default function SettingsPage() {
 
   const handleToggleAudio = (val: boolean) => {
     setSoundEffects(val);
+    setAudioPreferences({ muted: !val, volume: alertVolume });
     if (val) playQuantumCompletionSound(true);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("quresight_setting_audio", String(val));
-    }
     triggerAutoSaveFeedback("Audio Feedback", val ? "Enabled" : "Muted");
+  };
+
+  const handleVolumeChange = (val: number) => {
+    setAlertVolume(val);
+    setSoundEffects(val > 0);
+    setAudioPreferences({ volume: val, muted: val === 0 });
   };
 
   const handleExportAllData = async () => {
@@ -296,6 +308,7 @@ export default function SettingsPage() {
               <input
                 type="checkbox"
                 checked={autoSaveHistory}
+                aria-label="Auto-Save Screening Cases"
                 onChange={(e) => handleToggleAutoSave(e.target.checked)}
                 className="w-4 h-4 accent-[#006766] cursor-pointer rounded"
               />
@@ -314,6 +327,7 @@ export default function SettingsPage() {
               <input
                 type="checkbox"
                 checked={autoDownloadReport}
+                aria-label="Auto-Generate Report File"
                 onChange={(e) => handleToggleAutoDownload(e.target.checked)}
                 className="w-4 h-4 accent-[#006766] cursor-pointer rounded"
               />
@@ -347,34 +361,69 @@ export default function SettingsPage() {
               <input
                 type="checkbox"
                 checked={highContrastMode}
+                aria-label="High-Contrast Medical Mode"
                 onChange={(e) => handleToggleHighContrast(e.target.checked)}
                 className="w-4 h-4 accent-[#006766] cursor-pointer rounded"
               />
             </div>
 
-            <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#F7FAF9] border border-[#DFEBE8]">
-              <div className="space-y-0.5 max-w-[280px]">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-[#082827]">Interactive Audio Feedback</span>
-                  <button
-                    type="button"
-                    onClick={() => playQuantumCompletionSound(true)}
-                    title="Test Completion Sound"
-                    className="inline-flex items-center gap-1 text-[10px] font-mono text-[#006766] hover:underline cursor-pointer font-bold"
-                  >
-                    <Volume2 size={11} /> Test Sound
-                  </button>
+            <div className="space-y-2 p-3.5 rounded-xl bg-[#F7FAF9] border border-[#DFEBE8]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="space-y-0.5 max-w-[280px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#082827]">Interactive Audio Feedback</span>
+                    <button
+                      type="button"
+                      onClick={() => playQuantumCompletionSound(true)}
+                      title="Test Completion Sound"
+                      className="inline-flex items-center gap-1 text-[10px] font-mono text-[#006766] hover:underline cursor-pointer font-bold"
+                    >
+                      <Volume2 size={11} aria-hidden={true} /> Test Sound
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#5A7470] font-normal">
+                    Optional audio cue after user interaction. Respects mute and volume.
+                  </p>
                 </div>
+                <input
+                  type="checkbox"
+                  checked={soundEffects}
+                  aria-label={soundEffects ? tKey("settings.muteAudio") : tKey("settings.unmuteAudio")}
+                  onChange={(e) => handleToggleAudio(e.target.checked)}
+                  className="w-4 h-4 accent-[#006766] cursor-pointer rounded shrink-0"
+                />
+              </div>
+              <label className="flex items-center gap-3 text-[11px] font-mono text-[#3E5854] pt-1">
+                <span>{tKey("settings.volume")}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.1}
+                  value={soundEffects ? alertVolume : 0}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  aria-label={tKey("settings.volume")}
+                  className="flex-1 accent-[#006766] cursor-pointer"
+                />
+                <span className="w-9 text-right">{Math.round((soundEffects ? alertVolume : 0) * 100)}%</span>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-xl bg-[#F7FAF9] border border-[#DFEBE8]">
+              <div className="space-y-0.5 min-w-0">
+                <span className="font-bold text-[#082827] block">{tKey("settings.replayOnboarding")}</span>
                 <p className="text-[11px] text-[#5A7470] font-normal">
-                  Plays an audio chime when a screening completes.
+                  {tKey("settings.replayOnboardingDesc")}
                 </p>
               </div>
-              <input
-                type="checkbox"
-                checked={soundEffects}
-                onChange={(e) => handleToggleAudio(e.target.checked)}
-                className="w-4 h-4 accent-[#006766] cursor-pointer rounded"
-              />
+              <button
+                type="button"
+                onClick={replayOnboarding}
+                data-testid="settings-replay-onboarding-btn"
+                className="px-3 py-1.5 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold cursor-pointer shrink-0"
+              >
+                {tKey("nav.replayTour")}
+              </button>
             </div>
           </div>
         </div>
@@ -400,7 +449,7 @@ export default function SettingsPage() {
             All screening data is stored securely in your database. You can export the raw audit trail or clear records at any time.
           </p>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handleExportAllData}
