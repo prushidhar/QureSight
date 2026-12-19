@@ -1,5 +1,5 @@
 {
-  "timestampUtc": "2026-12-19T20:10:36.321Z",
+  "timestampUtc": "2026-12-19T20:18:22.941Z",
   "browser": "chrome.exe",
   "viewport": "360x800",
   "routes": [
@@ -38,7 +38,7 @@
       "innerWidth": 360,
       "overflowPx": 0,
       "horizontalOverflow": false,
-      "hasMain": false,
+      "hasMain": true,
       "hasH1": true,
       "axePasses": 24,
       "axeRuleScorePct": 100,

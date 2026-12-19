@@ -1,12 +1,13 @@
 {
-  "timestamp_utc": "2026-12-19T20:07:17.217195+00:00",
+  "timestamp_utc": "2026-12-19T20:17:11.420026+00:00",
   "environment": {
     "os": "Windows-11-10.0.26300-SP0",
     "python": "3.12.10",
     "cpu_count": 12,
     "total_ram_gb": 15.73,
-    "rss_start_mb": 92.0,
-    "rss_end_mb": 355.8
+    "rss_start_mb": 92.2,
+    "rss_after_warmup_mb": 333.9,
+    "rss_end_mb": 348.8
   },
   "protocol": {
     "warmup_per_endpoint": 3,
@@ -14,68 +15,92 @@
     "batch_size": 100,
     "batch_concurrency": 4,
     "isolated_sqlite_db": true,
+    "enable_startup_warmup": true,
     "default_rate_limit_inference_per_min": 60,
     "benchmark_rate_limit_override_per_min": 500
   },
-  "cold_start_ms": {
-    "breast_cancer_first_call_ms": 2735.23,
+  "cold_unwarmed_ms": {
+    "breast_cancer_cx01_ms": 2018.86,
     "breast_cancer_status": 200,
-    "chronic_kidney_first_call_ms": 2218.69,
+    "chronic_kidney_ms": 1737.1,
     "chronic_kidney_status": 200,
-    "cardiac_ecg_onnx_first_call_ms": 751.51
+    "cardiac_ecg_onnx_ms": 530.93,
+    "cardiac_ecg_status": 200
+  },
+  "startup_warmup": {
+    "total_warmup_ms": 3883.99,
+    "models_ms": {
+      "breast_cancer_cx_01": 1948.87,
+      "breast_cancer_transfinite_1": 1655.24,
+      "chronic_kidney": 43.56,
+      "cardiac_ecg_onnx_load": 157.65
+    },
+    "errors": {}
+  },
+  "first_production_request_ms": {
+    "breast_cancer_cx01_ms": 164.33,
+    "breast_cancer_cx01_status": 200,
+    "breast_cancer_transfinite1_ms": 239.05,
+    "breast_cancer_transfinite1_status": 200,
+    "chronic_kidney_ms": 167.98,
+    "chronic_kidney_status": 200,
+    "cardiac_ecg_onnx_ms": 208.28,
+    "cardiac_ecg_status": 200
   },
   "single_patient": {
     "breast_cancer": {
       "count": 20,
       "failures": 0,
-      "wall_sec": 3.9368,
-      "throughput_per_sec": 5.08,
-      "min_ms": 113.39,
-      "mean_ms": 196.84,
-      "p50_ms": 213.29,
-      "p95_ms": 295.43,
-      "max_ms": 307.65
+      "wall_sec": 3.6769,
+      "throughput_per_sec": 5.44,
+      "min_ms": 103.18,
+      "mean_ms": 183.85,
+      "p50_ms": 181.38,
+      "p95_ms": 306.79,
+      "max_ms": 327.97
     },
     "chronic_kidney": {
       "count": 20,
       "failures": 0,
-      "wall_sec": 3.0104,
-      "throughput_per_sec": 6.64,
-      "min_ms": 129.21,
-      "mean_ms": 150.52,
-      "p50_ms": 152.41,
-      "p95_ms": 166.75,
-      "max_ms": 169.74
+      "wall_sec": 2.976,
+      "throughput_per_sec": 6.72,
+      "min_ms": 132.89,
+      "mean_ms": 148.8,
+      "p50_ms": 145.71,
+      "p95_ms": 168.57,
+      "max_ms": 172.1
     },
     "cardiac_ecg_onnx": {
       "count": 10,
       "failures": 0,
-      "wall_sec": 2.0881,
-      "throughput_per_sec": 4.79,
-      "min_ms": 192.91,
-      "mean_ms": 208.81,
-      "p50_ms": 207.02,
-      "p95_ms": 230.81,
-      "max_ms": 236.32
+      "wall_sec": 2.1719,
+      "throughput_per_sec": 4.6,
+      "min_ms": 195.92,
+      "mean_ms": 217.19,
+      "p50_ms": 209.72,
+      "p95_ms": 251.54,
+      "max_ms": 254.9
     }
   },
   "batch_100_mixed": {
     "count": 100,
     "failures": 0,
-    "wall_sec": 17.0829,
-    "throughput_per_sec": 5.85,
-    "min_ms": 153.26,
-    "mean_ms": 672.25,
-    "p50_ms": 675.94,
-    "p95_ms": 747.03,
-    "max_ms": 854.03
+    "wall_sec": 15.4101,
+    "throughput_per_sec": 6.49,
+    "min_ms": 170.01,
+    "mean_ms": 606.56,
+    "p50_ms": 611.22,
+    "p95_ms": 653.66,
+    "max_ms": 698.98
   },
   "targets": {
     "single_patient_limit_ms": 2000.0,
-    "single_patient_worst_p95_ms": 295.43,
+    "first_production_request_worst_ms": 239.05,
+    "first_production_request_target_met": true,
+    "single_patient_worst_p95_ms": 306.79,
     "single_patient_target_met": true,
     "batch_100_limit_sec": 30.0,
-    "batch_100_wall_sec": 17.0829,
+    "batch_100_wall_sec": 15.4101,
     "batch_100_target_met": true
   }
 }

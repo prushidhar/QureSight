@@ -3,17 +3,21 @@
 ================================================================================
 QureSight Reproducible Performance & Throughput Benchmark (NFR)
 ================================================================================
-Measures real end-to-end FastAPI + trained model latency and batch-of-100
-throughput inside an isolated temporary SQLite database (zero production data,
-zero mocks, zero hard-coded numbers).
+Measures real end-to-end FastAPI + trained model latency inside isolated
+temporary SQLite databases (zero production data, zero mocks, zero hard-coded
+numbers), reporting THREE distinct phases separately:
+
+  1. cold_unwarmed_ms:           True un-warmed cold load in a fresh subprocess
+                                 with ENABLE_STARTUP_WARMUP=false.
+  2. startup_warmup:             Real FastAPI lifespan warm-up duration & RSS.
+  3. first_production_request_ms: First HTTP request immediately after server
+                                 startup warm-up completes (acceptance < 2.0 s).
+  4. single_patient / batch_100: Warmed steady-state latency and batch-of-100
+                                 wall time (acceptance < 2.0 s & < 30.0 s).
 
 Usage:
   cd Backend
   .\\.venv\\Scripts\\python.exe scripts/benchmark_performance.py --output ../results/performance_benchmark.json
-
-Acceptance targets:
-  - Single-patient screening latency: < 2.0 s (p95 & mean)
-  - Batch of 100 patients throughput: < 30.0 s total wall time
 ================================================================================
 """
 
@@ -27,6 +31,7 @@ import os
 import platform
 import shutil
 import statistics
+import subprocess
 import sys
 import tempfile
 import time
@@ -121,16 +126,102 @@ def _build_ckd_payloads(n: int) -> List[Dict[str, Any]]:
     return payloads
 
 
-async def _run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
-    tmp_dir = Path(tempfile.mkdtemp(prefix="quresight_perf_"))
-    db_path = tmp_dir / "perf.db"
+async def _measure_cold_unwarmed_only() -> Dict[str, Any]:
+    """Executed in an isolated subprocess with ENABLE_STARTUP_WARMUP=false."""
+    tmp_dir = Path(tempfile.mkdtemp(prefix="quresight_cold_"))
+    db_path = tmp_dir / "cold.db"
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{db_path.as_posix()}"
+    os.environ["APP_ENV"] = "development"
+    os.environ["ENABLE_STARTUP_WARMUP"] = "false"
 
     from httpx import ASGITransport, AsyncClient
-    from app.core.config import settings
     from app.core.database import AsyncSessionLocal, engine, init_db
     from app.core.security import create_access_token, hash_password
     from app.main import app
+    from app.models.user import User
+
+    try:
+        await init_db()
+        suffix = uuid.uuid4().hex[:8]
+        async with AsyncSessionLocal() as db:
+            user = User(
+                username=f"cold_{suffix}",
+                full_name="Cold Benchmark Clinician",
+                email=f"cold_{suffix}@example.org",
+                password_hash=hash_password("PerfPass!2026"),
+                role="CLINICIAN",
+                organization_id="org-perf",
+                auth_provider="LOCAL",
+                is_active=True,
+                is_email_verified=True,
+            )
+            db.add(user)
+            await db.commit()
+            await db.refresh(user)
+        token = create_access_token(subject=str(user.id), role=user.role, organization_id=user.organization_id)
+        headers = {"Authorization": f"Bearer {token}"}
+        bc_sample = _build_breast_cancer_payloads(1)[0]
+        ckd_sample = _build_ckd_payloads(1)[0]
+        ecg_sample_path = BACKEND_DIR / "samples" / "ecg" / "sample-mi.jpg"
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://cold", timeout=30.0) as client:
+            t0 = time.perf_counter()
+            r_bc = await client.post("/inference/breast-cancer", json=bc_sample, headers=headers)
+            bc_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+            t0 = time.perf_counter()
+            r_ckd = await client.post("/inference/chronic-kidney", json=ckd_sample, headers=headers)
+            ckd_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+            ecg_ms = None
+            ecg_status = None
+            if ecg_sample_path.exists():
+                t0 = time.perf_counter()
+                r_ecg = await client.post("/inference/cardiac-demo", json={"sample_type": "mi"}, headers=headers)
+                ecg_ms = round((time.perf_counter() - t0) * 1000, 2)
+                ecg_status = r_ecg.status_code
+
+        return {
+            "breast_cancer_cx01_ms": bc_ms,
+            "breast_cancer_status": r_bc.status_code,
+            "chronic_kidney_ms": ckd_ms,
+            "chronic_kidney_status": r_ckd.status_code,
+            "cardiac_ecg_onnx_ms": ecg_ms,
+            "cardiac_ecg_status": ecg_status,
+        }
+    finally:
+        await engine.dispose()
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _capture_cold_subprocess() -> Dict[str, Any]:
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--cold-only"]
+    proc = subprocess.run(cmd, cwd=str(BACKEND_DIR), capture_output=True, text=True, timeout=120)
+    if proc.returncode != 0:
+        raise RuntimeError(f"Cold-only subprocess failed: {proc.stderr[-500:]}")
+    for line in reversed(proc.stdout.strip().splitlines()):
+        if line.startswith("COLD_JSON:"):
+            return json.loads(line[len("COLD_JSON:"):])
+    raise RuntimeError("Cold-only subprocess did not emit COLD_JSON output.")
+
+
+async def _run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
+    # Phase 1: True un-warmed cold latency in a clean subprocess (ENABLE_STARTUP_WARMUP=false)
+    cold_unwarmed = _capture_cold_subprocess()
+
+    # Phase 2+: Fresh isolated DB + real FastAPI lifespan startup warm-up (ENABLE_STARTUP_WARMUP=true)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="quresight_perf_"))
+    db_path = tmp_dir / "perf.db"
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{db_path.as_posix()}"
+    os.environ["APP_ENV"] = "development"
+    os.environ["ENABLE_STARTUP_WARMUP"] = "true"
+    os.environ["WARMUP_CARDIAC_ONNX"] = "true"
+
+    from httpx import ASGITransport, AsyncClient
+    from app.core.config import settings
+    from app.core.database import AsyncSessionLocal, engine
+    from app.core.security import create_access_token, hash_password
+    from app.main import app, lifespan
     from app.models.user import User
 
     default_rate_limit = settings.RATE_LIMIT_INFERENCE_PER_MIN
@@ -139,167 +230,208 @@ async def _run_benchmark(args: argparse.Namespace) -> Dict[str, Any]:
     proc = psutil.Process(os.getpid())
     rss_start_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
 
-    await init_db()
-    suffix = uuid.uuid4().hex[:8]
-    async with AsyncSessionLocal() as db:
-        user = User(
-            username=f"perf_{suffix}",
-            full_name="Perf Benchmark Clinician",
-            email=f"perf_{suffix}@example.org",
-            password_hash=hash_password("PerfPass!2026"),
-            role="CLINICIAN",
-            organization_id="org-perf",
-            auth_provider="LOCAL",
-            is_active=True,
-            is_email_verified=True,
-        )
-        db.add(user)
-        await db.commit()
-        await db.refresh(user)
-    token = create_access_token(subject=str(user.id), role=user.role, organization_id=user.organization_id)
-    headers = {"Authorization": f"Bearer {token}"}
-
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://perf", timeout=30.0) as client:
-            bc_sample = _build_breast_cancer_payloads(1)[0]
-            ckd_sample = _build_ckd_payloads(1)[0]
-            ecg_sample_path = BACKEND_DIR / "samples" / "ecg" / "sample-mi.jpg"
+        async with lifespan(app):
+            rss_after_warmup_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
+            warmup_summary = getattr(app.state, "warmup_summary", None) or {}
 
-            # 1. Cold-start (first request includes lazy model load)
-            t0 = time.perf_counter()
-            cold_bc = await client.post("/inference/breast-cancer", json=bc_sample, headers=headers)
-            cold_bc_ms = round((time.perf_counter() - t0) * 1000, 2)
+            suffix = uuid.uuid4().hex[:8]
+            async with AsyncSessionLocal() as db:
+                user = User(
+                    username=f"perf_{suffix}",
+                    full_name="Perf Benchmark Clinician",
+                    email=f"perf_{suffix}@example.org",
+                    password_hash=hash_password("PerfPass!2026"),
+                    role="CLINICIAN",
+                    organization_id="org-perf",
+                    auth_provider="LOCAL",
+                    is_active=True,
+                    is_email_verified=True,
+                )
+                db.add(user)
+                await db.commit()
+                await db.refresh(user)
+            token = create_access_token(subject=str(user.id), role=user.role, organization_id=user.organization_id)
+            headers = {"Authorization": f"Bearer {token}"}
 
-            t0 = time.perf_counter()
-            cold_ckd = await client.post("/inference/chronic-kidney", json=ckd_sample, headers=headers)
-            cold_ckd_ms = round((time.perf_counter() - t0) * 1000, 2)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://perf", timeout=30.0) as client:
+                bc_cx01_sample = {**_build_breast_cancer_payloads(1)[0], "model_name": "cx_01"}
+                bc_tf1_sample = {**_build_breast_cancer_payloads(1)[0], "model_name": "transfinite_1"}
+                ckd_sample = _build_ckd_payloads(1)[0]
+                ecg_sample_path = BACKEND_DIR / "samples" / "ecg" / "sample-mi.jpg"
 
-            cold_ecg_ms = None
-            if ecg_sample_path.exists():
+                # Phase 3: Very first production HTTP requests immediately post-startup warm-up
                 t0 = time.perf_counter()
-                cold_ecg = await client.post("/inference/cardiac-demo", json={"sample_type": "mi"}, headers=headers)
-                cold_ecg_ms = round((time.perf_counter() - t0) * 1000, 2) if cold_ecg.status_code == 200 else None
+                r1_cx = await client.post("/inference/breast-cancer", json=bc_cx01_sample, headers=headers)
+                first_cx_ms = round((time.perf_counter() - t0) * 1000, 2)
 
-            # 2. Warm-up iterations
-            for _ in range(args.warmup):
-                await client.post("/inference/breast-cancer", json=bc_sample, headers=headers)
-                await client.post("/inference/chronic-kidney", json=ckd_sample, headers=headers)
+                t0 = time.perf_counter()
+                r1_tf = await client.post("/inference/breast-cancer", json=bc_tf1_sample, headers=headers)
+                first_tf_ms = round((time.perf_counter() - t0) * 1000, 2)
 
-            # 3. Single-patient steady-state latencies
-            async def bench_endpoint(path: str, payloads: List[Dict[str, Any]]) -> Dict[str, Any]:
-                lats: List[float] = []
-                fails = 0
-                w0 = time.perf_counter()
-                for body in payloads:
-                    s = time.perf_counter()
-                    r = await client.post(path, json=body, headers=headers)
-                    ms = (time.perf_counter() - s) * 1000
-                    if r.status_code == 200:
-                        lats.append(ms)
-                    else:
-                        fails += 1
-                return summarize_latencies_ms(lats, time.perf_counter() - w0, fails)
+                t0 = time.perf_counter()
+                r1_ckd = await client.post("/inference/chronic-kidney", json=ckd_sample, headers=headers)
+                first_ckd_ms = round((time.perf_counter() - t0) * 1000, 2)
 
-            bc_single = await bench_endpoint("/inference/breast-cancer", _build_breast_cancer_payloads(args.samples))
-            ckd_single = await bench_endpoint("/inference/chronic-kidney", _build_ckd_payloads(args.samples))
-            ecg_single = (
-                await bench_endpoint("/inference/cardiac-demo", [{"sample_type": "mi"} for _ in range(min(args.samples, 10))])
-                if ecg_sample_path.exists()
-                else None
-            )
+                first_ecg_ms = None
+                first_ecg_status = None
+                if ecg_sample_path.exists():
+                    t0 = time.perf_counter()
+                    r1_ecg = await client.post("/inference/cardiac-demo", json={"sample_type": "mi"}, headers=headers)
+                    first_ecg_ms = round((time.perf_counter() - t0) * 1000, 2)
+                    first_ecg_status = r1_ecg.status_code
 
-            # 4. Batch of 100 patients (50 Breast Cancer + 50 CKD, bounded concurrency)
-            batch_jobs: List[tuple[str, Dict[str, Any]]] = []
-            bc_100 = _build_breast_cancer_payloads(50)
-            ckd_100 = _build_ckd_payloads(50)
-            for i in range(50):
-                batch_jobs.append(("/inference/breast-cancer", bc_100[i]))
-                batch_jobs.append(("/inference/chronic-kidney", ckd_100[i]))
+                first_prod = {
+                    "breast_cancer_cx01_ms": first_cx_ms,
+                    "breast_cancer_cx01_status": r1_cx.status_code,
+                    "breast_cancer_transfinite1_ms": first_tf_ms,
+                    "breast_cancer_transfinite1_status": r1_tf.status_code,
+                    "chronic_kidney_ms": first_ckd_ms,
+                    "chronic_kidney_status": r1_ckd.status_code,
+                    "cardiac_ecg_onnx_ms": first_ecg_ms,
+                    "cardiac_ecg_status": first_ecg_status,
+                }
 
-            sem = asyncio.Semaphore(args.concurrency)
-            batch_lats: List[float] = []
-            batch_fails = 0
+                # Extra explicit warm-up loops before steady-state measurement
+                for _ in range(args.warmup):
+                    await client.post("/inference/breast-cancer", json=bc_cx01_sample, headers=headers)
+                    await client.post("/inference/chronic-kidney", json=ckd_sample, headers=headers)
 
-            async def run_one(path: str, body: Dict[str, Any]) -> None:
-                nonlocal batch_fails
-                async with sem:
-                    s = time.perf_counter()
-                    try:
+                # Phase 4: Warmed single-patient steady-state latencies
+                async def bench_endpoint(path: str, payloads: List[Dict[str, Any]]) -> Dict[str, Any]:
+                    lats: List[float] = []
+                    fails = 0
+                    w0 = time.perf_counter()
+                    for body in payloads:
+                        s = time.perf_counter()
                         r = await client.post(path, json=body, headers=headers)
                         ms = (time.perf_counter() - s) * 1000
                         if r.status_code == 200:
-                            batch_lats.append(ms)
+                            lats.append(ms)
                         else:
+                            fails += 1
+                    return summarize_latencies_ms(lats, time.perf_counter() - w0, fails)
+
+                bc_single = await bench_endpoint("/inference/breast-cancer", _build_breast_cancer_payloads(args.samples))
+                ckd_single = await bench_endpoint("/inference/chronic-kidney", _build_ckd_payloads(args.samples))
+                ecg_single = (
+                    await bench_endpoint(
+                        "/inference/cardiac-demo",
+                        [{"sample_type": "mi"} for _ in range(min(args.samples, 10))],
+                    )
+                    if ecg_sample_path.exists()
+                    else None
+                )
+
+                # Phase 5: Batch of 100 patients (50 Breast Cancer + 50 CKD, bounded concurrency)
+                batch_jobs: List[tuple[str, Dict[str, Any]]] = []
+                bc_100 = _build_breast_cancer_payloads(50)
+                ckd_100 = _build_ckd_payloads(50)
+                for i in range(50):
+                    batch_jobs.append(("/inference/breast-cancer", bc_100[i]))
+                    batch_jobs.append(("/inference/chronic-kidney", ckd_100[i]))
+
+                sem = asyncio.Semaphore(args.concurrency)
+                batch_lats: List[float] = []
+                batch_fails = 0
+
+                async def run_one(path: str, body: Dict[str, Any]) -> None:
+                    nonlocal batch_fails
+                    async with sem:
+                        s = time.perf_counter()
+                        try:
+                            r = await client.post(path, json=body, headers=headers)
+                            ms = (time.perf_counter() - s) * 1000
+                            if r.status_code == 200:
+                                batch_lats.append(ms)
+                            else:
+                                batch_fails += 1
+                        except Exception:
                             batch_fails += 1
-                    except Exception:
-                        batch_fails += 1
 
-            bw0 = time.perf_counter()
-            await asyncio.gather(*(run_one(p, b) for p, b in batch_jobs))
-            batch_wall = time.perf_counter() - bw0
-            batch_summary = summarize_latencies_ms(batch_lats, batch_wall, batch_fails)
+                bw0 = time.perf_counter()
+                await asyncio.gather(*(run_one(p, b) for p, b in batch_jobs))
+                batch_wall = time.perf_counter() - bw0
+                batch_summary = summarize_latencies_ms(batch_lats, batch_wall, batch_fails)
 
-        rss_end_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
-        single_p95_max_ms = max(
-            bc_single["p95_ms"],
-            ckd_single["p95_ms"],
-            ecg_single["p95_ms"] if ecg_single else 0.0,
-        )
+                rss_end_mb = round(proc.memory_info().rss / (1024 * 1024), 1)
+                single_p95_max_ms = max(
+                    bc_single["p95_ms"],
+                    ckd_single["p95_ms"],
+                    ecg_single["p95_ms"] if ecg_single else 0.0,
+                )
+                first_req_max_ms = max(
+                    first_cx_ms,
+                    first_tf_ms,
+                    first_ckd_ms,
+                    first_ecg_ms or 0.0,
+                )
 
-        report = {
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-            "environment": {
-                "os": platform.platform(),
-                "python": platform.python_version(),
-                "cpu_count": os.cpu_count(),
-                "total_ram_gb": round(psutil.virtual_memory().total / (1024 ** 3), 2),
-                "rss_start_mb": rss_start_mb,
-                "rss_end_mb": rss_end_mb,
-            },
-            "protocol": {
-                "warmup_per_endpoint": args.warmup,
-                "single_sample_count": args.samples,
-                "batch_size": 100,
-                "batch_concurrency": args.concurrency,
-                "isolated_sqlite_db": True,
-                "default_rate_limit_inference_per_min": default_rate_limit,
-                "benchmark_rate_limit_override_per_min": settings.RATE_LIMIT_INFERENCE_PER_MIN,
-            },
-            "cold_start_ms": {
-                "breast_cancer_first_call_ms": cold_bc_ms,
-                "breast_cancer_status": cold_bc.status_code,
-                "chronic_kidney_first_call_ms": cold_ckd_ms,
-                "chronic_kidney_status": cold_ckd.status_code,
-                "cardiac_ecg_onnx_first_call_ms": cold_ecg_ms,
-            },
-            "single_patient": {
-                "breast_cancer": bc_single,
-                "chronic_kidney": ckd_single,
-                "cardiac_ecg_onnx": ecg_single,
-            },
-            "batch_100_mixed": batch_summary,
-            "targets": {
-                "single_patient_limit_ms": 2000.0,
-                "single_patient_worst_p95_ms": round(single_p95_max_ms, 2),
-                "single_patient_target_met": single_p95_max_ms < 2000.0 and bc_single["failures"] == 0 and ckd_single["failures"] == 0,
-                "batch_100_limit_sec": 30.0,
-                "batch_100_wall_sec": batch_summary["wall_sec"],
-                "batch_100_target_met": batch_summary["wall_sec"] < 30.0 and batch_summary["failures"] == 0,
-            },
-        }
-        return report
+                return {
+                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                    "environment": {
+                        "os": platform.platform(),
+                        "python": platform.python_version(),
+                        "cpu_count": os.cpu_count(),
+                        "total_ram_gb": round(psutil.virtual_memory().total / (1024 ** 3), 2),
+                        "rss_start_mb": rss_start_mb,
+                        "rss_after_warmup_mb": rss_after_warmup_mb,
+                        "rss_end_mb": rss_end_mb,
+                    },
+                    "protocol": {
+                        "warmup_per_endpoint": args.warmup,
+                        "single_sample_count": args.samples,
+                        "batch_size": 100,
+                        "batch_concurrency": args.concurrency,
+                        "isolated_sqlite_db": True,
+                        "enable_startup_warmup": True,
+                        "default_rate_limit_inference_per_min": default_rate_limit,
+                        "benchmark_rate_limit_override_per_min": settings.RATE_LIMIT_INFERENCE_PER_MIN,
+                    },
+                    "cold_unwarmed_ms": cold_unwarmed,
+                    "startup_warmup": warmup_summary,
+                    "first_production_request_ms": first_prod,
+                    "single_patient": {
+                        "breast_cancer": bc_single,
+                        "chronic_kidney": ckd_single,
+                        "cardiac_ecg_onnx": ecg_single,
+                    },
+                    "batch_100_mixed": batch_summary,
+                    "targets": {
+                        "single_patient_limit_ms": 2000.0,
+                        "first_production_request_worst_ms": round(first_req_max_ms, 2),
+                        "first_production_request_target_met": (
+                            first_req_max_ms < 2000.0
+                            and r1_cx.status_code == 200
+                            and r1_tf.status_code == 200
+                            and r1_ckd.status_code == 200
+                            and (first_ecg_status is None or first_ecg_status == 200)
+                        ),
+                        "single_patient_worst_p95_ms": round(single_p95_max_ms, 2),
+                        "single_patient_target_met": single_p95_max_ms < 2000.0 and bc_single["failures"] == 0 and ckd_single["failures"] == 0,
+                        "batch_100_limit_sec": 30.0,
+                        "batch_100_wall_sec": batch_summary["wall_sec"],
+                        "batch_100_target_met": batch_summary["wall_sec"] < 30.0 and batch_summary["failures"] == 0,
+                    },
+                }
     finally:
         await engine.dispose()
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Measure QureSight real inference latency and batch-100 throughput.")
+    parser = argparse.ArgumentParser(description="Measure QureSight cold, first-request, warmed, and batch-100 performance.")
+    parser.add_argument("--cold-only", action="store_true", help="Internal flag: measure un-warmed cold load only.")
     parser.add_argument("--warmup", type=int, default=3)
     parser.add_argument("--samples", type=int, default=20)
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--output", type=str, default=str(BACKEND_DIR.parent / "results" / "performance_benchmark.json"))
     args = parser.parse_args()
+
+    if args.cold_only:
+        res = asyncio.run(_measure_cold_unwarmed_only())
+        print("COLD_JSON:" + json.dumps(res))
+        return 0
 
     report = asyncio.run(_run_benchmark(args))
     out_path = Path(args.output)
@@ -308,7 +440,13 @@ def main() -> int:
 
     print(json.dumps(report, indent=2))
     print(f"\nSaved performance report to: {out_path}")
-    return 0 if (report["targets"]["single_patient_target_met"] and report["targets"]["batch_100_target_met"]) else 1
+
+    ok = (
+        report["targets"]["first_production_request_target_met"]
+        and report["targets"]["single_patient_target_met"]
+        and report["targets"]["batch_100_target_met"]
+    )
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

@@ -91,6 +91,19 @@ async def lifespan(app: FastAPI):
     # Initialize all database tables on startup
     await init_db()
     print("[QureSight Backend] Database Initialized & Connected.")
+    app.state.warmup_summary = None
+    env_name = (settings.APP_ENV or "").strip().lower()
+    if settings.ENABLE_STARTUP_WARMUP and env_name != "test":
+        from app.api.routes.inference import warmup_core_models
+
+        summary = warmup_core_models(include_cardiac_onnx=settings.WARMUP_CARDIAC_ONNX)
+        app.state.warmup_summary = summary
+        logger.info(
+            "Startup model warm-up finished in %.1f ms (models=%s, errors=%s)",
+            summary["total_warmup_ms"],
+            list(summary["models_ms"].keys()),
+            summary["errors"],
+        )
     yield
 
 

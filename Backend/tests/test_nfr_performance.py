@@ -45,5 +45,17 @@ def test_measured_performance_report_exists_and_meets_targets():
     assert report["single_patient"]["breast_cancer"]["failures"] == 0
     assert report["single_patient"]["chronic_kidney"]["failures"] == 0
     assert report["batch_100_mixed"]["failures"] == 0
+    assert report["targets"]["first_production_request_target_met"] is True
     assert report["targets"]["single_patient_target_met"] is True
     assert report["targets"]["batch_100_target_met"] is True
+
+
+def test_warmup_core_models_succeeds_without_errors():
+    from app.api.routes.inference import warmup_core_models
+
+    summary = warmup_core_models(include_cardiac_onnx=True)
+    assert summary["errors"] == {}
+    assert "breast_cancer_cx_01" in summary["models_ms"]
+    assert "breast_cancer_transfinite_1" in summary["models_ms"]
+    assert "chronic_kidney" in summary["models_ms"]
+    assert summary["total_warmup_ms"] >= 0.0

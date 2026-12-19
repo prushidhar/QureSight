@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     MAX_UPLOAD_FILE_BYTES: int = 5 * 1024 * 1024  # 5 MB for ECG/CSV uploads
 
     # =========================================================
+    # STARTUP MODEL WARM-UP (Sub-2s First Production Request)
+    # =========================================================
+
+    ENABLE_STARTUP_WARMUP: bool = True
+    WARMUP_CARDIAC_ONNX: bool = True
+
+    # =========================================================
     # COOKIE SECURITY
     # =========================================================
 

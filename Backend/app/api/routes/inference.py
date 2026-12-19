@@ -190,6 +190,84 @@ def get_cardiac_engine():
     return _pipeline_cache["cardiac"]
 
 
+def warmup_core_models(*, include_cardiac_onnx: bool = True) -> Dict[str, Any]:
+    """
+    Pre-imports and warms core diagnostic pipelines on server startup (in-memory only,
+    never writes to the database or touches patient records) so the first production
+    request executes well under 2 seconds. Safely non-fatal if any artifact is absent.
+    """
+    import time as _time
+
+    t0 = _time.perf_counter()
+    timings_ms: Dict[str, float] = {}
+    errors: Dict[str, str] = {}
+
+    bc_probe = {
+        "radius_mean": 12.2,
+        "texture_mean": 17.4,
+        "perimeter_mean": 78.2,
+        "area_mean": 458.7,
+        "smoothness_mean": 0.09,
+        "compactness_mean": 0.065,
+        "concavity_mean": 0.037,
+        "concave_points_mean": 0.023,
+    }
+    ckd_probe = {
+        "age": 52.0,
+        "blood_pressure": 80.0,
+        "specific_gravity": 1.020,
+        "albumin": 0.0,
+        "blood_glucose_random": 115.0,
+        "blood_urea": 36.0,
+        "serum_creatinine": 1.1,
+        "hemoglobin": 14.8,
+    }
+
+    try:
+        s = _time.perf_counter()
+        pipe = get_cx_01()
+        pipe.predict(bc_probe)
+        timings_ms["breast_cancer_cx_01"] = round((_time.perf_counter() - s) * 1000, 2)
+    except Exception as exc:
+        errors["breast_cancer_cx_01"] = type(exc).__name__
+
+    try:
+        s = _time.perf_counter()
+        pipe = get_transfinite_1()
+        pipe.predict(bc_probe)
+        timings_ms["breast_cancer_transfinite_1"] = round((_time.perf_counter() - s) * 1000, 2)
+    except Exception as exc:
+        errors["breast_cancer_transfinite_1"] = type(exc).__name__
+
+    try:
+        s = _time.perf_counter()
+        pipe = get_ckd_pipeline()
+        pipe.predict(ckd_probe)
+        timings_ms["chronic_kidney"] = round((_time.perf_counter() - s) * 1000, 2)
+    except Exception as exc:
+        errors["chronic_kidney"] = type(exc).__name__
+
+    if include_cardiac_onnx:
+        try:
+            from models_v1.heart_v2.cardiac_engine_onnx import (
+                get_cardiac_onnx_engine,
+                onnx_artifacts_available,
+            )
+
+            if onnx_artifacts_available():
+                s = _time.perf_counter()
+                _pipeline_cache["cardiac"] = get_cardiac_onnx_engine()
+                timings_ms["cardiac_ecg_onnx_load"] = round((_time.perf_counter() - s) * 1000, 2)
+        except Exception as exc:
+            errors["cardiac_ecg_onnx_load"] = type(exc).__name__
+
+    return {
+        "total_warmup_ms": round((_time.perf_counter() - t0) * 1000, 2),
+        "models_ms": timings_ms,
+        "errors": errors,
+    }
+
+
 router = APIRouter(
     prefix="/inference",
     tags=["Model Inference Pipelines"],

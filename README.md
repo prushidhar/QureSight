@@ -399,13 +399,26 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\run-tests.ps1 -IncludeE2E
 cd Backend
 .\.venv\Scripts\python.exe scripts/benchmark_performance.py --warmup 3 --samples 20 --concurrency 4 --output ../results/performance_benchmark.json
 ```
-Measured on Windows 11, Python 3.12.10, 12 CPUs, 15.73 GB RAM (post-R4 merge, isolated SQLite DB, real trained models, RSS `92.0 MB -> 355.8 MB`, `0` failures; isolated benchmark overrides `RATE_LIMIT_INFERENCE_PER_MIN` `60 -> 500` to measure engine throughput without HTTP `429`):
+Measured on Windows 11, Python 3.12.10, 12 CPUs, 15.73 GB RAM (isolated SQLite DB, real trained models, RSS `92.2 MB -> 333.9 MB after warm-up -> 348.8 MB end`, `0` failures; isolated benchmark overrides `RATE_LIMIT_INFERENCE_PER_MIN` `60 -> 500` to measure engine throughput without HTTP `429`):
+
+#### Cold (Un-warmed) vs. Startup Warm-up vs. First Production Request
+Enabled by default via `ENABLE_STARTUP_WARMUP=true` and `WARMUP_CARDIAC_ONNX=true` in FastAPI `lifespan()` (in-memory only, zero DB writes, opt-out cleanly for ultra-low-memory hosts; skipped automatically when `APP_ENV=test`):
+
+| Model | Un-warmed Cold (`ENABLE_STARTUP_WARMUP=false`) | Startup Warm-up (`lifespan`) | First Production Request (Post-Warm-up) | Target (`< 2,000 ms`) |
+| --- | ---: | ---: | ---: | --- |
+| Breast Cancer (`cx_01`) | `2,018.86 ms` | `1,948.87 ms` | **`164.33 ms`** | **Yes** |
+| Breast Cancer (`transfinite_1` 8-qubit) | *(loaded in warm-up)* | `1,655.24 ms` | **`239.05 ms`** | **Yes** |
+| Chronic Kidney Disease (4-qubit VQC) | `1,737.10 ms` | `43.56 ms` | **`167.98 ms`** | **Yes** |
+| 12-Lead ECG (`CardiacDualEngineONNX`) | `530.93 ms` | `157.65 ms` | **`208.28 ms`** | **Yes** |
+| *Total Startup Warm-up* | — | `3,883.99 ms` (`errors: {}`) | **Worst: `239.05 ms`** | **Yes** |
+
+#### Warmed Steady-State & Batch-of-100 Throughput
 
 | Workload | p50 | p95 | Wall / Throughput | Target | Met? |
 | --- | --- | --- | --- | --- | --- |
-| Breast Cancer (`cx_01` + `transfinite_1` mix, `n=20`) | `213.29 ms` | `295.43 ms` | `5.08 req/s` | `< 2,000 ms` | **Yes** |
-| Chronic Kidney Disease (Classical + 4-Qubit VQC, `n=20`) | `152.41 ms` | `166.75 ms` | `6.64 req/s` | `< 2,000 ms` | **Yes** |
-| 12-Lead ECG (`CardiacDualEngineONNX` INT8 + 8-Qubit VQC, `n=10`) | `207.02 ms` | `230.81 ms` | `4.79 req/s` | `< 2,000 ms` | **Yes** |
-| **Batch of 100 Mixed Patients** (`50` BC + `50` CKD, concurrency=`4`) | `675.94 ms` | `747.03 ms` | **`17.08 s`** (`5.85 req/s`) | **`< 30.0 s`** | **Yes** |
+| Breast Cancer (`cx_01` + `transfinite_1` mix, `n=20`) | `181.38 ms` | `306.79 ms` | `5.44 req/s` | `< 2,000 ms` | **Yes** |
+| Chronic Kidney Disease (Classical + 4-Qubit VQC, `n=20`) | `145.71 ms` | `168.57 ms` | `6.72 req/s` | `< 2,000 ms` | **Yes** |
+| 12-Lead ECG (`CardiacDualEngineONNX` INT8 + 8-Qubit VQC, `n=10`) | `209.72 ms` | `251.54 ms` | `4.60 req/s` | `< 2,000 ms` | **Yes** |
+| **Batch of 100 Mixed Patients** (`50` BC + `50` CKD, concurrency=`4`) | `611.22 ms` | `653.66 ms` | **`15.41 s`** (`6.49 req/s`) | **`< 30.0 s`** | **Yes** |
 
 

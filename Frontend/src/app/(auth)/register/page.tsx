@@ -247,7 +247,7 @@ export default function RegisterPage() {
   }, [completeFirebaseRegistration]);
 
   return (
-    <div className="min-h-screen w-full bg-[#F2F7F6] flex items-center justify-center p-4 sm:p-6 md:p-8 py-8 sm:py-12 font-sans selection:bg-[#006766] selection:text-white overflow-y-auto relative">
+    <main className="min-h-screen w-full bg-[#F2F7F6] flex items-center justify-center p-4 sm:p-6 md:p-8 py-8 sm:py-12 font-sans selection:bg-[#006766] selection:text-white overflow-y-auto relative">
       {/* Top-Right Cross Button to Landing (Outside Card) */}
       <Link
         href="/"
@@ -615,6 +615,6 @@ export default function RegisterPage() {
         </motion.div>
 
       </motion.div>
-    </div>
+    </main>
   );
 }
