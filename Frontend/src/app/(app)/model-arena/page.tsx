@@ -36,33 +36,33 @@ export default function ModelArenaPage() {
         },
         {
           id: "densenet_vqc_6q",
-          name: "Hybrid DenseNet + Quantum",
+          name: "DenseNet-121 + 6-Qubit Hybrid VQC (Archival)",
           family: "quantum",
-          architecture: "DenseNet Features + Quantum Circuit (6-Qubit)",
-          accuracy: "87.00 ± 1.10%",
-          auroc: 0.9300,
-          f1_score: 0.8650,
-          sensitivity: "86.20%",
-          specificity: "87.80%",
-          runtime_ms: 38.5,
-          resource_cost: "6 Qubits • 36 Quantum Params",
-          provenance: "PennyLane / Qiskit Hybrid",
-          badge: "Quantum Hybrid Champion",
+          architecture: "6-qubit RX AngleEmbedding + StronglyEntanglingLayers(2) (single-model summary committed)",
+          accuracy: "94.92% (single artifact; no matched baseline)",
+          auroc: 0.9892,
+          f1_score: null,
+          sensitivity: "95.24%",
+          specificity: "94.61%",
+          runtime_ms: null,
+          resource_cost: "6 Qubits (Noiseless Sim)",
+          provenance: "cxr/metrics_summary.json (no CV/baseline JSON)",
+          badge: "Unverified — No Baseline JSON",
         },
         {
           id: "resnet_vqc_4q",
-          name: "ResNet-18 + 4-Qubit Hybrid VQC",
+          name: "ResNet-18 + 4-Qubit Hybrid VQC (Archival)",
           family: "quantum",
-          architecture: "ResNet-18 Backbone + PennyLane 4-Qubit StronglyEntangling (L=4)",
-          accuracy: "85.20 ± 1.40%",
-          auroc: 0.9180,
-          f1_score: 0.8460,
-          sensitivity: "84.00%",
-          specificity: "86.40%",
-          runtime_ms: 29.1,
-          resource_cost: "4 Qubits • 24 Quantum Params",
-          provenance: "PennyLane VQC",
-          badge: "Compact Quantum Hybrid",
+          architecture: "ResNet-18 Backbone + 4-Qubit VQC (no committed artifact)",
+          accuracy: "N/A (Unverified)",
+          auroc: null,
+          f1_score: null,
+          sensitivity: "N/A",
+          specificity: "N/A",
+          runtime_ms: null,
+          resource_cost: "4 Qubits (Noiseless Sim)",
+          provenance: "No committed artifact",
+          badge: "Archival / Unverified",
         },
       ];
     }
@@ -70,63 +70,63 @@ export default function ModelArenaPage() {
       return [
         {
           id: "rf_ilpd",
-          name: "Random Forest (Classical)",
+          name: "Random Forest (Classical — No Artifact)",
           family: "classical",
           architecture: "100 Gini Trees (max_depth=6) • Standardized 10 Features",
-          accuracy: "75.40 ± 2.80%",
-          auroc: 0.7850,
-          f1_score: 0.7420,
-          sensitivity: "76.80%",
-          specificity: "72.10%",
-          runtime_ms: 1.9,
-          resource_cost: "CPU / 450 KB",
-          provenance: "Liver Baseline Benchmark",
-          badge: "Classical Leader",
+          accuracy: "N/A (No committed baseline JSON)",
+          auroc: null,
+          f1_score: null,
+          sensitivity: "N/A",
+          specificity: "N/A",
+          runtime_ms: null,
+          resource_cost: "CPU",
+          provenance: "No ILPD baseline JSON committed",
+          badge: "Archival / Unverified",
         },
         {
           id: "lr_ilpd",
-          name: "Logistic Regression (L2)",
+          name: "Logistic Regression (L2 — No Artifact)",
           family: "classical",
           architecture: "Convex Sigmoidal Estimator (C=1.0)",
-          accuracy: "74.20 ± 2.40%",
-          auroc: 0.7780,
-          f1_score: 0.7350,
-          sensitivity: "75.10%",
-          specificity: "71.90%",
-          runtime_ms: 0.8,
-          resource_cost: "CPU / 2 KB",
-          provenance: "Scikit-Learn 5-Fold CV",
-          badge: "Linear Baseline",
+          accuracy: "N/A (No committed baseline JSON)",
+          auroc: null,
+          f1_score: null,
+          sensitivity: "N/A",
+          specificity: "N/A",
+          runtime_ms: null,
+          resource_cost: "CPU",
+          provenance: "No ILPD baseline JSON committed",
+          badge: "Archival / Unverified",
         },
         {
           id: "vqc_2q_minimal",
-          name: "2-Qubit Minimal VQC",
+          name: "2-Qubit Minimal VQC (Committed Artifact)",
           family: "quantum",
-          architecture: "2 Qubits • AngleEmbedding + StronglyEntanglingLayers (2 Layers)",
-          accuracy: "73.80 ± 2.20%",
-          auroc: 0.7720,
-          f1_score: 0.7310,
-          sensitivity: "74.50%",
-          specificity: "71.80%",
-          runtime_ms: 16.4,
-          resource_cost: "2 Qubits • 12 Quantum Params",
-          provenance: "PennyLane default.qubit",
-          badge: "Minimal Qubit Footprint",
+          architecture: "2 Qubits • StronglyEntanglingLayers (2 Layers)",
+          accuracy: "59.52%",
+          auroc: 0.6837,
+          f1_score: null,
+          sensitivity: "63.38%",
+          specificity: "58.98%",
+          runtime_ms: null,
+          resource_cost: "2 Qubits (Noiseless Sim)",
+          provenance: "liver_ilpd/metrics_summary.json (n=583)",
+          badge: "Committed Single Artifact",
         },
         {
           id: "vqc_4q_hybrid",
-          name: "4-Qubit Hybrid VQC",
+          name: "4-Qubit Hybrid VQC (Archival)",
           family: "quantum",
           architecture: "4 Qubits • PCA Projection + StronglyEntanglingLayers (3 Layers)",
-          accuracy: "75.20 ± 2.10%",
-          auroc: 0.7840,
-          f1_score: 0.7410,
-          sensitivity: "76.20%",
-          specificity: "72.80%",
-          runtime_ms: 27.8,
-          resource_cost: "4 Qubits • 24 Quantum Params",
-          provenance: "PennyLane default.qubit",
-          badge: "High-Fidelity Quantum",
+          accuracy: "N/A (No committed artifact)",
+          auroc: null,
+          f1_score: null,
+          sensitivity: "N/A",
+          specificity: "N/A",
+          runtime_ms: null,
+          resource_cost: "4 Qubits (Noiseless Sim)",
+          provenance: "No committed artifact",
+          badge: "Archival / Unverified",
         },
       ];
     }
@@ -257,18 +257,18 @@ export default function ModelArenaPage() {
       },
       {
         id: "aleph_1_ibm",
-        name: "IBM Quantum (QPU)",
+        name: "External QPU Target (Unverified — No Job Receipt)",
         family: "quantum",
-        architecture: "IBM Quantum Eagle r3 (127-Qubit Superconducting)",
-        accuracy: "82.50 ± 2.40%",
-        auroc: 0.9410,
-        f1_score: 0.7920,
-        sensitivity: "76.40%",
-        specificity: "86.80%",
-        runtime_ms: 1240.0,
-        resource_cost: "1024 Shots",
-        provenance: "Hardware Run Receipt",
-        badge: "Physical QPU",
+        architecture: "Not executed in committed R2 benchmarks (noiseless simulator only)",
+        accuracy: "N/A (No Committed Receipt)",
+        auroc: null,
+        f1_score: null,
+        sensitivity: "N/A",
+        specificity: "N/A",
+        runtime_ms: null,
+        resource_cost: "No verifiable QPU job evidence in repo",
+        provenance: "No QPU job artifact committed",
+        badge: "Unverified — No Job Receipt",
       },
     ];
   };
@@ -393,8 +393,8 @@ export default function ModelArenaPage() {
               <div className="text-xs text-[#5A7470]">{candA.architecture}</div>
               <div className="mt-3 font-mono text-xs space-y-1">
                 <div>Accuracy: <strong className="text-[#082827]">{candA.accuracy}</strong></div>
-                <div>AUROC: <strong className="text-[#082827]">{candA.auroc.toFixed(4)}</strong></div>
-                <div>Runtime: <strong className="text-[#082827]">{candA.runtime_ms} ms</strong></div>
+                <div>AUROC: <strong className="text-[#082827]">{candA.auroc !== null ? candA.auroc.toFixed(4) : "N/A"}</strong></div>
+                <div>Runtime: <strong className="text-[#082827]">{candA.runtime_ms !== null ? `${candA.runtime_ms} ms` : "N/A"}</strong></div>
               </div>
             </div>
 
@@ -403,14 +403,17 @@ export default function ModelArenaPage() {
               <span className="text-[10px] text-[#5A7470] uppercase tracking-wider">AUROC Differential</span>
               <div
                 className={`text-xl font-bold ${
-                  candA.auroc >= candB.auroc ? "text-stone-900" : "text-quantum"
+                  candA.auroc !== null && candB.auroc !== null && candA.auroc >= candB.auroc ? "text-stone-900" : "text-quantum"
                 }`}
               >
-                {(candA.auroc - candB.auroc >= 0 ? "+" : "")}
-                {(candA.auroc - candB.auroc).toFixed(4)}
+                {candA.auroc !== null && candB.auroc !== null
+                  ? `${candA.auroc - candB.auroc >= 0 ? "+" : ""}${(candA.auroc - candB.auroc).toFixed(4)}`
+                  : "N/A"}
               </div>
               <span className="text-[11px] text-[#5A7470]">
-                Latency: {(candB.runtime_ms / (candA.runtime_ms || 1)).toFixed(1)}x difference
+                {candA.runtime_ms !== null && candB.runtime_ms !== null
+                  ? `Latency: ${(candB.runtime_ms / (candA.runtime_ms || 1)).toFixed(1)}x difference`
+                  : "Latency: N/A"}
               </span>
             </div>
 
@@ -421,8 +424,8 @@ export default function ModelArenaPage() {
               <div className="text-xs text-[#5A7470]">{candB.architecture}</div>
               <div className="mt-3 font-mono text-xs space-y-1">
                 <div>Accuracy: <strong className="text-[#082827]">{candB.accuracy}</strong></div>
-                <div>AUROC: <strong className="text-[#082827]">{candB.auroc.toFixed(4)}</strong></div>
-                <div>Runtime: <strong className="text-[#082827]">{candB.runtime_ms} ms</strong></div>
+                <div>AUROC: <strong className="text-[#082827]">{candB.auroc !== null ? candB.auroc.toFixed(4) : "N/A"}</strong></div>
+                <div>Runtime: <strong className="text-[#082827]">{candB.runtime_ms !== null ? `${candB.runtime_ms} ms` : "N/A"}</strong></div>
               </div>
             </div>
           </div>

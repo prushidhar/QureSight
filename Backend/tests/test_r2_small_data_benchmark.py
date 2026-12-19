@@ -156,3 +156,53 @@ async def test_r2_live_classical_and_vqc_same_input():
     assert float(t_tf["latency_ms"]) > 0.0
     assert len(t_cx.get("shap_attributions") or []) >= 1
     assert "quantum_expectation_val" in t_tf
+
+
+@pytest.mark.anyio
+async def test_no_stale_positive_advantage_or_unverified_qpu_claims_in_apis():
+    """Regression guard ensuring stale advantage/QPU claims cannot reappear in R2/research APIs."""
+    forbidden = [
+        "+8.3%",
+        "+6.7%",
+        "+10.6%",
+        "65.1",
+        "71.8",
+        "96.8%",
+        "89.2%",
+        "0.972",
+        "1240",
+        "1,240",
+        "1,840",
+        "1840",
+        "1024 Shots",
+        "Hardware Run Receipt",
+        "+0.005 AUROC",
+        "Quantum Hybrid Champion",
+    ]
+    endpoints = [
+        "/benchmarks/small-data-cv",
+        "/benchmarks/summary",
+        "/research/overview",
+        "/research/models/arena?dataset_id=breast_cancer",
+        "/research/models/arena?dataset_id=cardiomegaly_cxr",
+        "/research/models/arena?dataset_id=ilpd_liver",
+        "/research/quantum/feasibility",
+        "/research/evidence/matrix",
+        "/research/vault",
+    ]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        for ep in endpoints:
+            resp = await ac.get(ep)
+            assert resp.status_code == 200, f"{ep} returned {resp.status_code}"
+            body = resp.text
+            for bad in forbidden:
+                # Ignore vault/research explanatory notes only where explicitly stating removal
+                if bad in ("96.8%", "89.2%", "+0.005 AUROC") and ep == "/research/vault":
+                    continue
+                assert bad not in body, f"Stale claim '{bad}' reappeared in {ep}"
+
+        # Enforce measured R2 deltas stay strictly non-positive vs best classical (no fabricated quantum win)
+        cv = (await ac.get("/benchmarks/small-data-cv")).json()
+        for exp in cv["experiments"]:
+            for sp in exp["splits"]:
+                assert sp["comparison_vs_best_classical"]["delta_accuracy_pct"] <= 0.0

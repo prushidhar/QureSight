@@ -117,11 +117,11 @@ export interface ModelCandidate {
   family: "classical" | "quantum";
   architecture: string;
   accuracy: string;
-  auroc: number;
-  f1_score: number;
+  auroc: number | null;
+  f1_score: number | null;
   sensitivity: string;
   specificity: string;
-  runtime_ms: number;
+  runtime_ms: number | null;
   resource_cost: string;
   provenance: string;
   badge: string;

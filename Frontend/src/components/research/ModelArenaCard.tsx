@@ -80,13 +80,13 @@ export default function ModelArenaCard({
         <div>
           <div className="text-[9.5px] font-mono text-[#5A7470] uppercase font-bold tracking-wider">AUROC</div>
           <div className="text-base font-sans font-bold text-[#082827] mt-0.5">
-            {candidate.auroc.toFixed(4)}
+            {candidate.auroc !== null ? candidate.auroc.toFixed(4) : "N/A"}
           </div>
         </div>
         <div>
           <div className="text-[9.5px] font-mono text-[#5A7470] uppercase font-bold tracking-wider">F1-Score</div>
           <div className="text-base font-sans font-bold text-[#082827] mt-0.5">
-            {candidate.f1_score.toFixed(4)}
+            {candidate.f1_score !== null ? candidate.f1_score.toFixed(4) : "N/A"}
           </div>
         </div>
       </div>
@@ -107,7 +107,7 @@ export default function ModelArenaCard({
       <div className="pt-3 border-t border-[#DFEBE8] flex items-center justify-between text-xs text-[#5A7470] font-mono">
         <div className="flex items-center gap-1.5">
           <Clock className="w-3.5 h-3.5 text-[#006766]" />
-          <span>{candidate.runtime_ms} ms</span>
+          <span>{candidate.runtime_ms !== null ? `${candidate.runtime_ms} ms` : "N/A"}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <Server className="w-3.5 h-3.5 text-[#006766]" />

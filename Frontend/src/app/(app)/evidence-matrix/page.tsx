@@ -30,9 +30,9 @@ export default function EvidenceMatrixPage() {
           { dimension: "Diagnostic Sensitivity", lr: "91.2%", rf: "93.41%", xgb: "92.48%", svm: "96.21%", q_vqc: "80.19%", unit: "Percentage (%)", leading_family: "Classical (SVM-RBF)" },
           { dimension: "Diagnostic Specificity", lr: "95.3%", rf: "96.60%", xgb: "97.50%", svm: "99.40%", q_vqc: "92.50%", unit: "Percentage (%)", leading_family: "Classical (SVM-RBF)" },
           { dimension: "15% Scarce-Data CV (Same 8 Features)", lr: "93.68% (F1 0.916)", rf: "91.92% (F1 0.889)", xgb: "90.52% (F1 0.869)", svm: "92.45% (F1 0.895)", q_vqc: "90.34% (F1 0.865 · 2.89s)", unit: "5-Fold CV Accuracy / F1", leading_family: "Classical (Logistic Regression)" },
-          { dimension: "Inference Latency", lr: "0.4 ms", rf: "1.85 ms", xgb: "2.10 ms", svm: "1.18 ms", q_vqc: "46.5 ms (Sim) / 1240 ms (QPU)", unit: "Milliseconds (ms)", leading_family: "Classical (Logistic Regression)" },
+          { dimension: "Inference Latency (Measured Local CPU)", lr: "N/A (see CV train time)", rf: "N/A (see CV train time)", xgb: "N/A (see CV train time)", svm: "164.33 ms first req (cx_01)", q_vqc: "239.05 ms first req / 306.79 ms p95 (Sim; no QPU receipt)", unit: "Milliseconds (ms)", leading_family: "Classical (cx_01)" },
           { dimension: "Resource Footprint", lr: "1 KB", rf: "557 KB", xgb: "118 KB", svm: "26 KB", q_vqc: "8 Qubits • 48 Gates", unit: "Parameters / Qubits", leading_family: "Classical (Logistic Regression)" },
-          { dimension: "Robustness to Noise", lr: "High (Deterministic)", rf: "High (Deterministic)", xgb: "High (Deterministic)", svm: "High (Deterministic)", q_vqc: "Moderate (with error correction)", unit: "Qualitative", leading_family: "Classical" },
+          { dimension: "Robustness to Noise", lr: "High (Deterministic)", rf: "High (Deterministic)", xgb: "High (Deterministic)", svm: "High (Deterministic)", q_vqc: "Noiseless simulator only (no QPU receipt committed)", unit: "Qualitative", leading_family: "Classical" },
           { dimension: "Explainability Mechanism", lr: "Coefficients", rf: "TreeSHAP", xgb: "TreeSHAP", svm: "KernelSHAP", q_vqc: "Gradient-based attribution", unit: "Attribution Mode", leading_family: "Dual Concordance" },
         ],
       });
@@ -107,9 +107,9 @@ export default function EvidenceMatrixPage() {
             />
             <FindingPanel
               title="Speed Comparison"
-              finding="Classical Logistic Regression infers in 0.4 ms; PennyLane simulator runs in 46.5 ms; IBM Quantum takes ~1240ms due to cloud processing."
-              significance="Sub-millisecond vs Cloud QPU"
-              sourceNote="Hardware Run Latency Registry"
+              finding="Measured local post-warmup CPU inference: Classical cx_01 first request 164.33 ms; PennyLane simulator transfinite_1 first request 239.05 ms (steady-state p95 306.79 ms). No verifiable physical QPU job receipt is committed in this repository."
+              significance="Noiseless Simulator Only (No QPU Receipt)"
+              sourceNote="results/performance_benchmark.json"
               badge="DEPLOYMENT COST"
             />
           </div>
