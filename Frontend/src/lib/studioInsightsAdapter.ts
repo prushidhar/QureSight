@@ -100,16 +100,72 @@ function formatMeasured(value: number, rule: ClinicalRangeRule): string {
     : formatted;
 }
 
-function toConfidencePct(explicitVal: unknown, prob: number): number {
-  if (explicitVal !== null && explicitVal !== undefined && explicitVal !== "") {
-    const raw = Number(explicitVal);
-    if (Number.isFinite(raw) && raw > 0) {
-      const scaled = raw <= 1.0001 ? raw * 100 : raw;
-      return Number(Math.max(0.5, Math.min(99.9, scaled)).toFixed(1));
+function toConfidencePct(prob: number): number {
+  const calibratedClassProb = Math.max(prob, 1 - prob) * 100;
+  return Number(Math.max(50.0, Math.min(99.9, calibratedClassProb)).toFixed(1));
+}
+
+const AXIS_BIOMARKER_GROUPS: { pattern: RegExp; keys: string[] }[] = [
+  // Heart Tabular
+  { pattern: /exercise|stress/i, keys: ["thalach", "oldpeak", "exang"] },
+  { pattern: /coronary|anatomy|angina/i, keys: ["ca", "cp", "slope", "thal"] },
+  { pattern: /baseline|vitals/i, keys: ["trestbps", "chol", "age"] },
+  { pattern: /conduction|glycemic/i, keys: ["restecg", "fbs"] },
+
+  // Liver ILPD
+  { pattern: /transaminase|injury|bilirubin/i, keys: ["Alamine_Aminotransferase", "Aspartate_Aminotransferase", "Total_Bilirubin", "Direct_Bilirubin", "Alkaline_Phosphotase"] },
+  { pattern: /protein|synthesis/i, keys: ["Albumin", "Total_Protiens", "Albumin_and_Globulin_Ratio"] },
+
+  // Hepatitis C
+  { pattern: /enzymatic|ast|alt|ggt/i, keys: ["AST", "ALT", "GGT"] },
+  { pattern: /synthetic|alb|che/i, keys: ["ALB", "CHE"] },
+  { pattern: /clearance|crea|alp|bil/i, keys: ["CREA", "ALP", "BIL"] },
+  { pattern: /immune|prot/i, keys: ["PROT", "Age", "CHOL"] },
+
+  // Neurological
+  { pattern: /eeg|spectral/i, keys: ["eeg_alpha_beta_ratio", "eeg_theta_power"] },
+  { pattern: /motor|tremor/i, keys: ["motor_tremor_hz"] },
+  { pattern: /speech|acoustic|jitter|shimmer/i, keys: ["speech_jitter_pct", "speech_shimmer_db"] },
+  { pattern: /psychomotor|cognitive|mmse|reserve/i, keys: ["reaction_time_ms", "cognitive_mmse"] },
+];
+
+function isFieldAbnormal(key: string, values: Record<string, any>, fallbackRanges?: Record<string, ClinicalRangeRule>): boolean | null {
+  let raw = values[key];
+  const rule = fallbackRanges?.[key];
+  if (raw === undefined && rule?.aliases) {
+    for (const alias of rule.aliases) {
+      if (values[alias] !== undefined) {
+        raw = values[alias];
+        break;
+      }
     }
   }
-  const margin = Math.abs(prob - 0.5) * 200;
-  return Number(Math.max(0.5, Math.min(99.9, margin)).toFixed(1));
+  if (raw === undefined || raw === null || raw === "") return null;
+  const val = Number(raw);
+  if (!Number.isFinite(val)) return null;
+  const bounds = PHYSIOLOGICAL_TARGETS[key] ?? (rule ? [rule.min, rule.max] : null);
+  if (!bounds) return null;
+  return val < bounds[0] - 1e-6 || val > bounds[1] + 1e-6;
+}
+
+function resolveAxisDirection(
+  moduleKey: ClinicalModuleKey,
+  axisLabel: string,
+  values: Record<string, any>,
+  fallbackProb: number
+): "risk_elevating" | "protective" {
+  const rules = CLINICAL_RANGE_MAP[moduleKey];
+  for (const group of AXIS_BIOMARKER_GROUPS) {
+    if (group.pattern.test(axisLabel)) {
+      const checks = group.keys
+        .map((k) => isFieldAbnormal(k, values, rules))
+        .filter((res): res is boolean => res !== null);
+      if (checks.length > 0) {
+        return checks.some(Boolean) ? "risk_elevating" : "protective";
+      }
+    }
+  }
+  return fallbackProb >= 0.5 ? "risk_elevating" : "protective";
 }
 
 function classifyConsensus(cProb: number, qProb: number, explicit?: string): "Concordant" | "Discordant" {
@@ -248,19 +304,12 @@ export function buildStudioInsightsProps(
     const qFactors: StudioFactorItem[] =
       qGradRaw.length > 0
         ? qGradRaw.slice(0, 3).map((g, i): StudioFactorItem => {
-            const gradPct = Math.min(95, Math.max(8, Math.abs(safeNum(g.sensitivity_gradient, 0.15)) * 180));
-            const fallbackDir: "risk_elevating" | "protective" =
-              drivers[i]?.direction === "risk_elevating"
-                ? "risk_elevating"
-                : drivers[i]?.direction === "protective"
-                  ? "protective"
-                  : qProb >= 0.5
-                    ? "risk_elevating"
-                    : "protective";
+            const label = String(g.component ?? `Qubit q[${i}] Axis`).replace(/^PC\d+:\s*/, "");
+            const gradPct = Math.min(68.0, Math.max(7.5, Math.abs(safeNum(g.sensitivity_gradient, 0.15)) * 125));
             return {
-              label: String(g.component ?? `Qubit q[${i}] Axis`).replace(/^PC\d+:\s*/, ""),
+              label,
               impactPercentage: Number(gradPct.toFixed(1)),
-              direction: fallbackDir,
+              direction: resolveAxisDirection("heart-tabular", String(g.component ?? label), values, qProb),
               statusLabel: g.qubit_wire || `q[${i}]`,
             };
           })
@@ -273,25 +322,25 @@ export function buildStudioInsightsProps(
       overallPrediction: telemetry.prediction_label || (overallProb >= 0.5 ? "Significant CAD Risk" : "No Significant CAD Detected"),
       riskScore: overallRisk,
       riskTier: computeRiskTierFromScore(overallRisk, telemetry.risk_stratification?.risk_tier),
-      confidencePercentage: toConfidencePct(telemetry.confidence_percentage, overallProb),
+      confidencePercentage: toConfidencePct(overallProb),
       consensusStatus: classifyConsensus(cProb, qProb, telemetry.router_decision?.consensus_status),
       classicalEngine: {
         modelName: cRes.model || "Random Forest + L2 Logistic Regression",
         prediction: cRes.prediction || (cProb >= 0.5 ? "CAD Risk" : "No CAD"),
         riskScore: Number((cProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(cRes.confidence, cProb),
+        confidencePct: toConfidencePct(cProb),
         latencyMs: Number(safeNum(cRes.latency_ms, 8.4).toFixed(1)),
         keyFactors: driversToFactors(drivers, 3),
-        footerLabel: "Engine: RF + L2 Ensemble",
+        footerLabel: "RF + L2 Logistic Ensemble",
       },
       quantumEngine: {
         modelName: `Quantum Model (${qRes.qubits ?? 4}-Qubit VQC)`,
         prediction: qRes.prediction || (qProb >= 0.5 ? "CAD Risk" : "No CAD"),
         riskScore: Number((qProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(qRes.confidence, qProb),
+        confidencePct: toConfidencePct(qProb),
         latencyMs: Number(safeNum(qRes.latency_ms, 28.5).toFixed(1)),
         keyFactors: qFactors,
-        footerLabel: `Engine: ${qRes.qubits ?? 4}-Qubit PennyLane VQC`,
+        footerLabel: `${qRes.qubits ?? 4}-Qubit PennyLane VQC`,
       },
       clinicalMetrics: [
         ...(telemetry.duke_treadmill_score
@@ -329,15 +378,16 @@ export function buildStudioInsightsProps(
     const qFactors: StudioFactorItem[] =
       latentRaw.length > 0
         ? [
-            ...latentRaw.slice(0, 2).map((g, i) => ({
-              label: String(g.latent_axis ?? `Qubit q[${i}]`).replace(/^PC\d+:\s*/, ""),
-              impactPercentage: Number(
-                Math.min(90, Math.max(8, Math.abs(safeNum(g.sensitivity ?? g.gradient_magnitude, 0.12)) * 220)).toFixed(1)
-              ),
-              direction: (drivers[i]?.direction ?? (qProb >= 0.5 ? "risk_elevating" : "protective")) as
-                | "risk_elevating"
-                | "protective",
-            })),
+            ...latentRaw.slice(0, 2).map((g, i): StudioFactorItem => {
+              const rawAxis = String(g.latent_axis ?? `Qubit q[${i}]`);
+              return {
+                label: rawAxis.replace(/^PC\d+:\s*/, ""),
+                impactPercentage: Number(
+                  Math.min(68, Math.max(8, Math.abs(safeNum(g.sensitivity ?? g.gradient_magnitude, 0.12)) * 160)).toFixed(1)
+                ),
+                direction: resolveAxisDirection("liver-ilpd", rawAxis, values, qProb),
+              };
+            }),
             ...driversToFactors(drivers.slice(0, 1), 1),
           ].slice(0, 3)
         : driversToFactors(drivers, 3);
@@ -351,25 +401,25 @@ export function buildStudioInsightsProps(
         (overallProb >= 0.5 ? "Hepatic Dysfunction Indicated" : "Normal Liver Biomarkers"),
       riskScore: overallRisk,
       riskTier: computeRiskTierFromScore(overallRisk, telemetry.risk_tier),
-      confidencePercentage: toConfidencePct(telemetry.confidence_percentage, overallProb),
+      confidencePercentage: toConfidencePct(overallProb),
       consensusStatus: classifyConsensus(cProb, qProb, telemetry.router_telemetry?.consensus_status),
       classicalEngine: {
         modelName: "Classical Baseline (XGBoost / LR)",
         prediction: cProb >= 0.5 ? "Hepatic Risk" : "Normal Hepatic",
         riskScore: Number((cProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(telemetry.router_telemetry?.telemetry?.classical?.confidence, cProb),
+        confidencePct: toConfidencePct(cProb),
         latencyMs: Number(safeNum(telemetry.latency?.classical_ms, 1.5).toFixed(1)),
         keyFactors: driversToFactors(drivers, 3),
-        footerLabel: "Engine: Tabular Hepatic Classifier",
+        footerLabel: "Tabular Hepatic Classifier",
       },
       quantumEngine: {
         modelName: "Quantum Model (2-Qubit Minimal VQC)",
         prediction: qProb >= 0.5 ? "Hepatic Risk" : "Normal Hepatic",
         riskScore: Number((qProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(telemetry.router_telemetry?.telemetry?.quantum?.confidence, qProb),
+        confidencePct: toConfidencePct(qProb),
         latencyMs: Number(safeNum(telemetry.latency?.quantum_ms, 8.2).toFixed(1)),
         keyFactors: qFactors,
-        footerLabel: "Engine: 2-Qubit NISQ StronglyEntangling",
+        footerLabel: "2-Qubit NISQ VQC",
       },
       clinicalMetrics: [
         ...(telemetry.de_ritis_clinical_marker
@@ -402,15 +452,16 @@ export function buildStudioInsightsProps(
     const qGradRaw: any[] = Array.isArray(qRes.qml_sensitivity_analysis) ? qRes.qml_sensitivity_analysis : [];
     const qFactors: StudioFactorItem[] =
       qGradRaw.length > 0
-        ? qGradRaw.slice(0, 3).map((g, i) => ({
-            label: String(g.component ?? `Qubit q[${i}]`),
-            impactPercentage: Number(
-              Math.min(95, Math.max(8, Math.abs(safeNum(g.sensitivity_gradient, 0.15)) * 180)).toFixed(1)
-            ),
-            direction: (drivers[i]?.direction ?? (qProb >= 0.5 ? "risk_elevating" : "protective")) as
-              | "risk_elevating"
-              | "protective",
-          }))
+        ? qGradRaw.slice(0, 3).map((g, i): StudioFactorItem => {
+            const rawLabel = String(g.component ?? `Qubit q[${i}]`);
+            return {
+              label: rawLabel,
+              impactPercentage: Number(
+                Math.min(68, Math.max(8, Math.abs(safeNum(g.sensitivity_gradient, 0.15)) * 125)).toFixed(1)
+              ),
+              direction: resolveAxisDirection("hepatitis-c", rawLabel, values, qProb),
+            };
+          })
         : driversToFactors(drivers, 3);
 
     return {
@@ -423,25 +474,25 @@ export function buildStudioInsightsProps(
         (overallProb >= 0.5 ? "Active Hepatitis / Fibrosis Suspected" : "Normal Liver Panel"),
       riskScore: overallRisk,
       riskTier: computeRiskTierFromScore(overallRisk, telemetry.clinical_summary?.risk_tier),
-      confidencePercentage: toConfidencePct(telemetry.confidence_percentage, overallProb),
+      confidencePercentage: toConfidencePct(overallProb),
       consensusStatus: classifyConsensus(cProb, qProb, telemetry.router_decision?.consensus_status),
       classicalEngine: {
         modelName: cRes.model || "Classical Liver Ensemble (XGBoost/LR)",
         prediction: cRes.prediction || (cProb >= 0.5 ? "Fibrosis Risk" : "Normal Panel"),
         riskScore: Number((cProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(cRes.confidence, cProb),
+        confidencePct: toConfidencePct(cProb),
         latencyMs: Number(Math.max(0.5, safeNum(cRes.latency_ms, 1.2)).toFixed(1)),
         keyFactors: driversToFactors(drivers, 3),
-        footerLabel: "Engine: Classical Liver Ensemble",
+        footerLabel: "Classical Liver Ensemble",
       },
       quantumEngine: {
         modelName: `Quantum Model (${qRes.qubits ?? 4}-Qubit Ring VQC)`,
         prediction: qRes.prediction || (qProb >= 0.5 ? "Fibrosis Risk" : "Normal Panel"),
         riskScore: Number((qProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(qRes.confidence, qProb),
+        confidencePct: toConfidencePct(qProb),
         latencyMs: Number(safeNum(qRes.latency_ms ?? telemetry.execution_time_ms, 27.0).toFixed(1)),
         keyFactors: qFactors,
-        footerLabel: "Engine: 4-Qubit Ring-CNOT VQC",
+        footerLabel: "4-Qubit Ring-CNOT VQC",
       },
       clinicalMetrics: [
         ...(telemetry.apri_clinical_index
@@ -477,15 +528,16 @@ export function buildStudioInsightsProps(
     const sensRaw: any[] = Array.isArray(telemetry.sensitivities) ? telemetry.sensitivities : [];
     const qFactors: StudioFactorItem[] =
       sensRaw.length > 0
-        ? sensRaw.slice(0, 3).map((s, i) => ({
-            label: String(s.component ?? s.marker ?? `Qubit q[${i}]`).replace(/^PC\d+:\s*/, ""),
-            impactPercentage: Number(
-              Math.min(95, Math.max(8, Math.abs(safeNum(s.sensitivity_gradient, 0.16)) * 180)).toFixed(1)
-            ),
-            direction: (drivers[i]?.direction ?? (qProb >= 0.5 ? "risk_elevating" : "protective")) as
-              | "risk_elevating"
-              | "protective",
-          }))
+        ? sensRaw.slice(0, 3).map((s, i): StudioFactorItem => {
+            const rawAxis = String(s.component ?? s.marker ?? `Qubit q[${i}]`);
+            return {
+              label: rawAxis.replace(/^PC\d+:\s*/, ""),
+              impactPercentage: Number(
+                Math.min(68, Math.max(8, Math.abs(safeNum(s.sensitivity_gradient, 0.16)) * 125)).toFixed(1)
+              ),
+              direction: resolveAxisDirection("neurological", rawAxis, values, qProb),
+            };
+          })
         : driversToFactors(drivers, 3);
 
     return {
@@ -497,25 +549,25 @@ export function buildStudioInsightsProps(
         (overallProb >= 0.5 ? "Elevated Neurodegenerative Risk Profile" : "Low Risk / Physiological Baseline"),
       riskScore: overallRisk,
       riskTier: computeRiskTierFromScore(overallRisk, telemetry.risk_tier),
-      confidencePercentage: toConfidencePct(telemetry.confidence_percentage, overallProb),
+      confidencePercentage: toConfidencePct(overallProb),
       consensusStatus: classifyConsensus(cProb, qProb),
       classicalEngine: {
         modelName: "Classical Baseline (Logistic / RF)",
         prediction: cProb >= 0.5 ? "Cognitive / Motor Risk" : "Normal Baseline",
         riskScore: Number((cProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(undefined, cProb),
+        confidencePct: toConfidencePct(cProb),
         latencyMs: Number(Math.max(0.4, safeNum(telemetry.latency?.classical_ms, 0.8)).toFixed(1)),
         keyFactors: driversToFactors(drivers, 3),
-        footerLabel: "Engine: Classical Neuro Baseline",
+        footerLabel: "Classical Neuro Baseline",
       },
       quantumEngine: {
         modelName: "Quantum Model (4-Qubit RY VQC)",
         prediction: qProb >= 0.5 ? "Cognitive / Motor Risk" : "Normal Baseline",
         riskScore: Number((qProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(undefined, qProb),
+        confidencePct: toConfidencePct(qProb),
         latencyMs: Number(safeNum(telemetry.latency?.quantum_ms, 24.5).toFixed(1)),
         keyFactors: qFactors,
-        footerLabel: "Engine: 4-Qubit PennyLane RY VQC",
+        footerLabel: "4-Qubit PennyLane RY VQC",
       },
       clinicalMetrics: [
         ...(telemetry.cognitive_mmse_staging
@@ -580,25 +632,25 @@ export function buildStudioInsightsProps(
         telemetry.diagnosis || (overallProb >= 0.5 ? "Cardiomegaly Detected" : "Normal Cardiac Silhouette"),
       riskScore: overallRisk,
       riskTier: computeRiskTierFromScore(overallRisk, telemetry.cardiothoracic_ratio?.status),
-      confidencePercentage: toConfidencePct(telemetry.confidence_percentage, overallProb),
+      confidencePercentage: toConfidencePct(overallProb),
       consensusStatus: classifyConsensus(cProb, qProb, telemetry.router_telemetry?.consensus_status),
       classicalEngine: {
         modelName: "Classical Transfer Head (1,025 params)",
         prediction: cProb >= 0.5 ? "Cardiomegaly" : "Normal CXR",
         riskScore: Number((cProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(cTelemetry.confidence, cProb),
+        confidencePct: toConfidencePct(cProb),
         latencyMs: Number(safeNum(telemetry.latency?.classical_ms ?? cTelemetry.latency_ms, 2.4).toFixed(1)),
         keyFactors: driversToFactors(drivers, 3),
-        footerLabel: "Engine: DenseNet-121 Linear Head",
+        footerLabel: "DenseNet-121 Linear Head",
       },
       quantumEngine: {
         modelName: "Quantum Transfer VQC (6 Qubits · 36 params)",
         prediction: qProb >= 0.5 ? "Cardiomegaly" : "Normal CXR",
         riskScore: Number((qProb * 100).toFixed(1)),
-        confidencePct: toConfidencePct(qTelemetry.confidence, qProb),
+        confidencePct: toConfidencePct(qProb),
         latencyMs: Number(safeNum(telemetry.latency?.quantum_ms ?? qTelemetry.latency_ms, 6.5).toFixed(1)),
         keyFactors: driversToFactors(drivers.slice(1).length > 0 ? drivers.slice(1) : drivers, 3),
-        footerLabel: "Engine: 6-Qubit Transfer VQC",
+        footerLabel: "6-Qubit Transfer VQC",
       },
       clinicalMetrics: [
         { label: "Measured CTR", value: `${ctrVal.toFixed(2)} (${telemetry.cardiothoracic_ratio?.status || "Threshold 0.50"})` },
@@ -631,13 +683,13 @@ export function buildStudioInsightsProps(
     overallPrediction: telemetry.prediction_label || (overallRisk >= 50 ? "CKD Indicated" : "Normal Kidney Function"),
     riskScore: overallRisk,
     riskTier: telemetry.risk_category || computeRiskTierFromScore(overallRisk),
-    confidencePercentage: toConfidencePct(telemetry.confidence_percentage, overallRisk / 100),
+    confidencePercentage: toConfidencePct(overallRisk / 100),
     consensusStatus: classifyConsensus(cProb, qProb, telemetry.consensus_status),
     classicalEngine: {
       modelName: cRes.model || "L2 Logistic Regression",
       prediction: cRes.prediction || (cProb >= 0.5 ? "CKD" : "Non-CKD"),
       riskScore: Number((cProb * 100).toFixed(1)),
-      confidencePct: toConfidencePct(cRes.confidence, cProb),
+      confidencePct: toConfidencePct(cProb),
       latencyMs: Number(safeNum(cRes.latency_ms, 1.2).toFixed(1)),
       keyFactors: driversToFactors(ckdDrivers, 3),
     },
@@ -645,7 +697,7 @@ export function buildStudioInsightsProps(
       modelName: qRes.model || "4-Qubit VQC (PennyLane)",
       prediction: qRes.prediction || (qProb >= 0.5 ? "CKD" : "Non-CKD"),
       riskScore: Number((qProb * 100).toFixed(1)),
-      confidencePct: toConfidencePct(qRes.confidence, qProb),
+      confidencePct: toConfidencePct(qProb),
       latencyMs: Number(safeNum(qRes.latency_ms, 18.0).toFixed(1)),
       keyFactors: driversToFactors(ckdDrivers, 3),
     },

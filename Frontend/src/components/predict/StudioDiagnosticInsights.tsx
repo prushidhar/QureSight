@@ -352,8 +352,8 @@ export default function StudioDiagnosticInsights({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#DFEBE8] flex items-center justify-between text-[10px] font-mono text-[#5A7470]">
-              <span className="truncate max-w-[130px]">{quantumEngine.footerLabel || quantumEngine.modelName}</span>
+            <div className="pt-2 border-t border-[#DFEBE8] flex items-center justify-between gap-2 text-[10px] font-mono text-[#5A7470]">
+              <span className="truncate min-w-0 flex-1">{quantumEngine.footerLabel || quantumEngine.modelName}</span>
               <span className="text-emerald-700 font-bold shrink-0">Simulator Active</span>
             </div>
           </div>
@@ -406,8 +406,8 @@ export default function StudioDiagnosticInsights({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#DFEBE8] flex items-center justify-between text-[10px] font-mono text-[#5A7470]">
-              <span className="truncate max-w-[130px]">{classicalEngine.footerLabel || classicalEngine.modelName}</span>
+            <div className="pt-2 border-t border-[#DFEBE8] flex items-center justify-between gap-2 text-[10px] font-mono text-[#5A7470]">
+              <span className="truncate min-w-0 flex-1">{classicalEngine.footerLabel || classicalEngine.modelName}</span>
               <span className="text-blue-700 font-bold shrink-0">Classical Baseline</span>
             </div>
           </div>
