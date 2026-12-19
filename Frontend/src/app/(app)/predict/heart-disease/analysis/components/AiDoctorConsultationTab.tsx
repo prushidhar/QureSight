@@ -8,7 +8,7 @@ interface AiDoctorConsultationTabProps {
   patientInfo: {
     name: string;
     patient_id: string;
-    age: number;
+    age: number | string | null;
     gender: string;
   };
   telemetry: any;

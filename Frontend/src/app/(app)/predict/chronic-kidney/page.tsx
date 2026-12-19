@@ -350,7 +350,7 @@ export default function ChronicKidneyStudioPage() {
             <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Full Name</label>
             <input
               type="text"
-              placeholder="e.g. Anand Sharma"
+              placeholder="Enter patient name (optional)"
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
               className="w-full text-xs px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none font-mono"
@@ -360,7 +360,7 @@ export default function ChronicKidneyStudioPage() {
             <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient ID / MRN</label>
             <input
               type="text"
-              placeholder="e.g. MRN-39104"
+              placeholder="Enter patient ID / MRN"
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
               className="w-full text-xs px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none font-mono"

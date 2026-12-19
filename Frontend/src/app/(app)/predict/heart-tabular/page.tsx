@@ -314,7 +314,7 @@ export default function HeartTabularStudioPage() {
             <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Full Name</label>
             <input
               type="text"
-              placeholder="e.g. Devendra Rao"
+              placeholder="Enter patient name (optional)"
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
               className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-xs text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none"
@@ -324,7 +324,7 @@ export default function HeartTabularStudioPage() {
             <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient ID / MRN</label>
             <input
               type="text"
-              placeholder="e.g. MRN-82914"
+              placeholder="Enter patient ID / MRN"
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
               className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-xs text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none"

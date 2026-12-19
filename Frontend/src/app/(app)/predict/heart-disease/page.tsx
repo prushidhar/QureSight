@@ -3,9 +3,8 @@
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 import {
-  Heart,
   ArrowLeft,
   UploadCloud,
   Sparkles,
@@ -16,16 +15,12 @@ import {
   FileText,
   Crosshair,
   User,
-  Lock,
   ChevronRight,
-  X,
   FileCheck2,
-  Languages,
   Loader2,
   Microscope,
   AlertTriangle,
   Users,
-  Cpu,
   Download,
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
@@ -112,55 +107,16 @@ interface CardiacTelemetry {
   };
 }
 
-const REFERENCE_CASES = [
-  {
-    key: "mi",
-    name: "Reference Case 1: Acute STEMI (Anterior / Lateral)",
-    patientName: "Devendra Rao",
-    patientAge: 62,
-    patientGender: "Male",
-    path: "/samples/ecg/sample-mi.jpg",
-  },
-  {
-    key: "normal",
-    name: "Reference Case 2: Normal Sinus Rhythm (Physiological)",
-    patientName: "Sunita Verma",
-    patientAge: 34,
-    patientGender: "Female",
-    path: "/samples/ecg/sample-normal.jpg",
-  },
-  {
-    key: "history_mi",
-    name: "Reference Case 3: Prior Infarction (Old Ischemic Scar)",
-    patientName: "Harish Chandra",
-    patientAge: 68,
-    patientGender: "Male",
-    path: "/samples/ecg/sample-history-mi.jpg",
-  },
-  {
-    key: "arrhythmia",
-    name: "Reference Case 4: Conduction Arrhythmia (Disturbance)",
-    patientName: "Meenakshi Iyer",
-    patientAge: 51,
-    patientGender: "Female",
-    path: "/samples/ecg/sample-arrhythmia.jpg",
-  },
-];
-
 export default function HeartDiseaseStudioPage() {
   const router = useRouter();
 
-  // Patient Demographics State (clean, inputable)
+  // Patient Demographics State (blank until entered)
   const [patientName, setPatientName] = useState("");
   const [patientId, setPatientId] = useState("");
   const [patientAge, setPatientAge] = useState<number | "">("");
-  const [patientGender, setPatientGender] = useState("Male");
+  const [patientGender, setPatientGender] = useState("");
   const [intakeDate, setIntakeDate] = useState("");
   const [isPatientIntakeOpen, setIsPatientIntakeOpen] = useState(true);
-
-  // Hardware & Execution Mode
-  const [executionMode, setExecutionMode] = useState<"simulator" | "real_ibm_qpu">("simulator");
-  const [isIbmModalOpen, setIsIbmModalOpen] = useState(false);
 
   // Image Upload State
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
@@ -168,7 +124,6 @@ export default function HeartDiseaseStudioPage() {
   const [imageMeta, setImageMeta] = useState<{ name: string; size: string; dimensions?: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [selectedReferenceKey, setSelectedReferenceKey] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   // Results State
@@ -341,72 +296,19 @@ export default function HeartDiseaseStudioPage() {
       const full = record.fullResult || {};
       const activeCardiacPayload = {
         patientInfo: {
-          name: record.patientName,
-          patient_id: record.patientId,
-          age: 55,
+          name: record.patientName || "Unspecified",
+          patient_id: record.patientId || "",
+          age: null,
           gender: "Not Specified",
           intake_date: new Date().toISOString().split("T")[0],
         },
         uploadedImage: record.imageBase64 || null,
         imageMeta: {
-          name: record.imageName || `${record.patientId}.jpg`,
+          name: record.imageName || record.patientId || "ECG Batch Record",
           size: "Batch Record",
           dimensions: "12-Lead ECG",
         },
-        telemetry: full.prediction ? full : {
-          prediction: {
-            class_name: record.quantumPrediction || "Normal",
-            clinical_title: record.quantumPrediction || "Normal Sinus Rhythm",
-            confidence_pct: record.quantumConfidence || 95.0,
-            probabilities: {
-              Normal: record.quantumPrediction === "Normal" ? 0.95 : 0.05,
-              "Myocardial Infarction": record.quantumPrediction?.includes("Infarction") ? 0.92 : 0.02,
-              "History of MI": record.quantumPrediction?.includes("History") ? 0.88 : 0.03,
-              "Abnormal Heartbeat": record.quantumPrediction?.includes("Abnormal") ? 0.85 : 0.04,
-            },
-          },
-          risk_stratification: {
-            cardiac_risk_score: record.quantumRiskScore ?? 15.0,
-            score_scale: "0 - 100",
-            severity_tier: record.riskTier || (record.riskLevel === "High" ? "CRITICAL EMERGENCY" : "LOW RISK"),
-            clinical_recommendation: record.riskLevel === "High"
-              ? "Acute ischemic elevation detected. Immediate cardiology consultation and serial troponin assay recommended."
-              : "Normal cardiac rhythm. Routine preventative check-up in 12 months.",
-            primary_driver: record.topDriver || "Lead V2 (Septal)",
-          },
-          pinpointing_gradcam: {
-            heatmap_image_base64: full.pinpointing_gradcam?.heatmap_image_base64 || "",
-            lead_detected: full.pinpointing_gradcam?.lead_detected || "Lead V2 (Septal)",
-            anatomical_region: full.pinpointing_gradcam?.anatomical_region || "Anteroseptal Junction (LAD)",
-            activation_peak_score: full.pinpointing_gradcam?.activation_peak_score || 0.95,
-            coordinates: full.pinpointing_gradcam?.coordinates || { peak_x: 650, peak_y: 420, rel_x: 0.29, rel_y: 0.35 },
-          },
-          quantum_engine: {
-            signature: full.quantum_engine?.signature || "QureSight-VQC (Hybrid Quantum)",
-            qubits: full.quantum_engine?.qubits ?? 8,
-            ansatz: full.quantum_engine?.ansatz || "8-Qubit AngleEmbedding + StronglyEntanglingLayers",
-            statevector_backend: full.quantum_engine?.statevector_backend || "PennyLane default.qubit",
-            quantum_prediction: record.quantumPrediction || full.quantum_engine?.quantum_prediction || "Unavailable",
-            quantum_confidence_pct: record.quantumConfidence ?? full.quantum_engine?.quantum_confidence_pct ?? 0,
-            quantum_probabilities: full.quantum_engine?.quantum_probabilities || full.prediction?.probabilities || {},
-            variational_parameters: full.quantum_engine?.variational_parameters ?? 0,
-            latency_ms: full.quantum_engine?.latency_ms ?? record.latencyMs ?? 0,
-          },
-          classical_engine: {
-            name: full.classical_engine?.name || "QureSight-Classical (ResNet-34 Ensemble)",
-            architecture: full.classical_engine?.architecture || "ResNet-34 ECGConVT",
-            prediction: record.classicalPrediction || full.classical_engine?.prediction || "Unavailable",
-            confidence_pct: record.classicalConfidence ?? full.classical_engine?.confidence_pct ?? 0,
-            total_parameters: full.classical_engine?.total_parameters ?? 0,
-            latency_ms: full.classical_engine?.latency_ms ?? 0,
-          },
-          dual_engine_consensus: {
-            status: record.consensusStatus || full.dual_engine_consensus?.status || "Unavailable",
-            is_concordant: (record.consensusStatus || "").includes("Concordant"),
-            consensus_confidence: record.quantumConfidence ?? full.dual_engine_consensus?.consensus_confidence ?? 0,
-            total_latency_ms: full.dual_engine_consensus?.total_latency_ms ?? record.latencyMs ?? 0,
-          },
-        },
+        telemetry: full.prediction ? full : null,
       };
       sessionStorage.setItem("quresight_active_cardiac_analysis", JSON.stringify(activeCardiacPayload));
       router.push("/predict/heart-disease/analysis");
@@ -419,17 +321,16 @@ export default function HeartDiseaseStudioPage() {
     try {
       const payload = {
         patientInfo: {
-          name: patientName.trim() || "Patient",
+          name: patientName.trim() || "Unspecified",
           patient_id: patientId,
-          age: patientAge || 55,
-          gender: patientGender,
+          age: patientAge || null,
+          gender: patientGender || "Unspecified",
           intake_date: intakeDate,
         },
         telemetry: telemetry,
         uploadedImage: uploadedImage,
         imageMeta: imageMeta,
         aiSynthesis: aiSynthesis,
-        selectedReferenceKey: selectedReferenceKey,
       };
       sessionStorage.setItem("quresight_active_cardiac_analysis", JSON.stringify(payload));
     } catch (e) {
@@ -481,7 +382,6 @@ export default function HeartDiseaseStudioPage() {
         if (ecgDataUrl) {
           setUploadedImage(ecgDataUrl);
           setImageFile(null);
-          setSelectedReferenceKey(null);
           setTelemetry(null);
           setValidationError(null);
           const sizeStr =
@@ -533,7 +433,6 @@ export default function HeartDiseaseStudioPage() {
     }
 
     // Accept real 12-lead ECG images & extracted PDF strips for live Classical + Quantum analysis
-    setSelectedReferenceKey(null);
     setImageFile(file);
     setTelemetry(null);
     setAiSynthesis(null);
@@ -589,22 +488,6 @@ export default function HeartDiseaseStudioPage() {
     }
   };
 
-  const handleSelectReferenceCase = (refCase: typeof REFERENCE_CASES[0]) => {
-    setSelectedReferenceKey(refCase.key);
-    setImageFile(null);
-    setUploadedImage(refCase.path);
-    setImageMeta({
-      name: `${refCase.key.toUpperCase()}_12Lead_ECG.jpg`,
-      size: "695 KB",
-      dimensions: "2200 × 1200 px",
-    });
-    setPatientName(refCase.patientName);
-    setPatientAge(refCase.patientAge);
-    setPatientGender(refCase.patientGender);
-    setTelemetry(null);
-    setValidationError(null);
-  };
-
   const executeScreening = async () => {
     if (!uploadedImage) {
       showToast({
@@ -645,17 +528,7 @@ export default function HeartDiseaseStudioPage() {
       try {
         let res: Response | null = null;
 
-        if (selectedReferenceKey) {
-          // Direct reference sample route through Next.js API
-          res = await authFetch("/api/inference/cardiac-demo", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              sample_type: selectedReferenceKey,
-              patient_age: Number(patientAge),
-            }),
-          });
-        } else if (imageFile) {
+        if (imageFile) {
           // Real user uploaded file via FormData through Next.js API
           const formData = new FormData();
           formData.append("file", imageFile);
@@ -731,14 +604,14 @@ export default function HeartDiseaseStudioPage() {
         ScreeningService.createScreening({
           id: patientId || `QS-ECG-${Math.floor(1000 + Math.random() * 9000)}`,
           patientId: patientId || `QS-ECG-${Math.floor(1000 + Math.random() * 9000)}`,
-          patientName: patientName.trim() || "Patient",
-          patientAge: typeof patientAge === "number" ? patientAge : 55,
-          patientGender: patientGender || "Male",
+          patientName: patientName.trim() || "Unspecified",
+          patientAge: Number(patientAge),
+          patientGender: patientGender || "Unspecified",
           diseaseType: "12-Lead Electrocardiogram (Cardiac Rhythm)",
           disease: "Heart Disease Screening",
           cohort: "12-Lead Clinical ECG (PTB-XL)",
           modelFamily: "cardiac_dual_engine_v1",
-          executionMode: executionMode === "real_ibm_qpu" ? "real_ibm_qpu" : "simulator",
+          executionMode: "simulator",
           quantumPrediction: qEng?.quantum_prediction || data.prediction.class_name,
           quantumRiskScore: qEng?.risk_score ?? rStrat.cardiac_risk_score,
           quantumConfidence: qEng?.quantum_confidence_pct ?? data.prediction.confidence_pct,
@@ -749,15 +622,11 @@ export default function HeartDiseaseStudioPage() {
           topDriver: `${gCam.lead_detected} (${gCam.anatomical_region})`,
           topDriverImpact: Math.round(gCam.activation_peak_score * 100),
           consensusStatus: data.dual_engine_consensus?.status?.includes("CONCORDANT") ? "Concordant" : "Discordant",
-          quantumExecutionTimeMs: qEng?.latency_ms ?? 35.0,
-          classicalExecutionTimeMs: cEng?.latency_ms ?? 10.0,
+          quantumExecutionTimeMs: qEng?.latency_ms ?? 0,
+          classicalExecutionTimeMs: cEng?.latency_ms ?? 0,
           clinicalNote: rStrat.clinical_recommendation,
-          imageUrl: uploadedImage || (selectedReferenceKey ? REFERENCE_CASES.find(c => c.key === selectedReferenceKey)?.path : "/samples/ecg/sample-mi.jpg"),
-          imageMeta: imageMeta || {
-            name: "Patient_12Lead_ECG.jpg",
-            size: "695 KB",
-            dimensions: "2200 × 1200 px",
-          },
+          imageUrl: uploadedImage || undefined,
+          imageMeta: imageMeta || undefined,
           telemetryJson: data,
         }).catch((e) => console.warn("Failed to persist cardiac screening record:", e));
       } catch (err) {
@@ -780,12 +649,12 @@ export default function HeartDiseaseStudioPage() {
           anatomical_region: data.pinpointing_gradcam.anatomical_region,
           clinical_recommendation: data.risk_stratification.clinical_recommendation,
           model_engine: data.quantum_engine.signature || "QureSight-VQC (Hybrid Quantum)",
-          execution_mode: executionMode,
+          execution_mode: "simulator",
           patient_info: {
-            name: patientName.trim() || "Patient",
+            name: patientName.trim() || "Unspecified",
             patient_id: patientId,
-            age: patientAge || 55,
-            gender: patientGender,
+            age: Number(patientAge),
+            gender: patientGender || "Unspecified",
           },
         }),
       })
@@ -822,7 +691,6 @@ export default function HeartDiseaseStudioPage() {
     setUploadedImage(null);
     setImageFile(null);
     setImageMeta(null);
-    setSelectedReferenceKey(null);
     setTelemetry(null);
     setAiSynthesis(null);
     setTypedSummaryText("");
@@ -831,6 +699,7 @@ export default function HeartDiseaseStudioPage() {
     setSelectedLanguage("en");
     setPatientName("");
     setPatientAge("");
+    setPatientGender("");
     generateNewPatientId();
     setIsPatientIntakeOpen(true);
     showToast({
@@ -911,7 +780,7 @@ export default function HeartDiseaseStudioPage() {
             </div>
           </div>
 
-          {/* Hardware Selector & Switch to CAD Action */}
+          {/* Navigation & Reset Actions */}
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/predict/heart-tabular"
@@ -921,20 +790,6 @@ export default function HeartDiseaseStudioPage() {
               <span>Switch to Verified CAD Studio</span>
               <ChevronRight size={13} />
             </Link>
-
-            <div className="inline-flex p-1 rounded-xl bg-white border border-[#DFEBE8] shadow-2xs">
-              <button
-                onClick={() => setExecutionMode("simulator")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                  executionMode === "simulator"
-                    ? "bg-[#006766] text-white shadow-xs font-bold"
-                    : "text-[#5A7470] hover:text-[#082827]"
-                } cursor-pointer`}
-              >
-                <Sparkles size={13} className="text-[#00B489]" />
-                <span>Quantum Simulator</span>
-              </button>
-            </div>
 
             {telemetry && (
               <button
@@ -1067,7 +922,7 @@ export default function HeartDiseaseStudioPage() {
               </h3>
               <p className="text-[11px] font-mono text-[#5A7470]">
                 {patientName ? `${patientName} (${patientId})` : "Patient Not Specified"} •{" "}
-                {patientAge ? `Age: ${patientAge}` : "Age: Not Specified"} • Gender: {patientGender}
+                {patientAge ? `Age: ${patientAge}` : "Age: Not Specified"} • Gender: {patientGender || "Not Specified"}
               </p>
             </div>
           </div>
@@ -1086,7 +941,7 @@ export default function HeartDiseaseStudioPage() {
               <input
                 type="text"
                 disabled={Boolean(telemetry)}
-                placeholder="e.g. Ramesh Patel"
+                placeholder="Enter patient name (optional)"
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
                 className={`w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/20 hover:bg-[#F7FAF9]/30 text-[#082827] text-xs font-medium focus:bg-white focus:outline-none focus:border-quantum ${telemetry ? "opacity-75 cursor-not-allowed bg-[#F7FAF9]/30" : ""
@@ -1118,7 +973,7 @@ export default function HeartDiseaseStudioPage() {
               <input
                 type="number"
                 disabled={Boolean(telemetry)}
-                placeholder="e.g. 58"
+                placeholder="Enter age (18–110)"
                 min="18"
                 max="110"
                 value={patientAge}
@@ -1138,6 +993,7 @@ export default function HeartDiseaseStudioPage() {
                 className={`w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9]/20 hover:bg-[#F7FAF9]/30 text-[#082827] text-xs font-medium focus:bg-white focus:outline-none focus:border-quantum ${telemetry ? "opacity-75 cursor-not-allowed bg-[#F7FAF9]/30" : ""
                   }`}
               >
+                <option value="">Select gender</option>
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
               </select>
@@ -1156,36 +1012,8 @@ export default function HeartDiseaseStudioPage() {
                 12-Lead ECG Acquisition &amp; Ingestion
               </h2>
               <p className="text-xs text-[#5A7470]">
-                Upload your patient&apos;s physical paper ECG rhythm strip or digital image scan
+                Upload a 12-lead paper ECG strip, hospital ECG report, or PDF scan
               </p>
-            </div>
-
-            {/* Optional reference dropdown (subtle, non-excessive) */}
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-[#5A7470]">Reference Benchmark:</span>
-              <select
-                disabled={Boolean(telemetry)}
-                value={selectedReferenceKey || ""}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (!val) {
-                    setSelectedReferenceKey(null);
-                    setUploadedImage(null);
-                    setImageMeta(null);
-                  } else {
-                    const match = REFERENCE_CASES.find((c) => c.key === val);
-                    if (match) handleSelectReferenceCase(match);
-                  }
-                }}
-                className="px-2.5 py-1.5 rounded-xl border border-[#DFEBE8] bg-white text-[#082827] text-xs font-medium focus:outline-none cursor-pointer"
-              >
-                <option value="">Upload Custom Patient ECG (Default)</option>
-                {REFERENCE_CASES.map((rc) => (
-                  <option key={rc.key} value={rc.key}>
-                    {rc.name}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
 
@@ -1265,18 +1093,6 @@ export default function HeartDiseaseStudioPage() {
                   <UploadCloud size={14} className="text-[#00B489]" />
                   <span>Browse ECG File</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const normalCase = REFERENCE_CASES.find((c) => c.key === "normal");
-                    if (normalCase) handleSelectReferenceCase(normalCase);
-                  }}
-                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-[#F7FAF9] border border-[#DFEBE8] hover:border-quantum text-[#082827] font-semibold text-xs flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
-                >
-                  <Heart size={13} className="text-rose-500" />
-                  <span>Try Reference ECG Case</span>
-                </button>
               </div>
             </div>
           ) : (
@@ -1289,10 +1105,10 @@ export default function HeartDiseaseStudioPage() {
                   </div>
                   <div>
                     <span className="text-xs font-semibold text-[#082827] block">
-                      {imageMeta?.name || "Patient_12Lead_ECG.jpg"}
+                      {imageMeta?.name || "Uploaded ECG"}
                     </span>
                     <span className="text-[11px] font-mono text-[#5A7470]">
-                      {imageMeta?.size || "695 KB"} • {imageMeta?.dimensions || "2200 × 1200 px"}
+                      {[imageMeta?.size, imageMeta?.dimensions].filter(Boolean).join(" • ")}
                     </span>
                   </div>
                 </div>
@@ -1337,7 +1153,6 @@ export default function HeartDiseaseStudioPage() {
                           setUploadedImage(null);
                           setImageFile(null);
                           setImageMeta(null);
-                          setSelectedReferenceKey(null);
                           setValidationError(null);
                         }}
                         className="text-xs font-mono text-[#5A7470] hover:text-red-600 px-2.5 py-1 rounded-lg border border-[#DFEBE8] hover:bg-red-50 cursor-pointer"
@@ -1396,9 +1211,6 @@ export default function HeartDiseaseStudioPage() {
                       </span>
                     </div>
                   </div>
-                  <span className="font-mono text-[11px] text-[#5A7470] bg-[#F7FAF9] px-2.5 py-1 rounded-md border border-[#DFEBE8] self-start sm:self-auto">
-                    Peak Activation: {(telemetry.pinpointing_gradcam.activation_peak_score * 100).toFixed(1)}%
-                  </span>
                 </div>
               )}
 
@@ -1582,15 +1394,15 @@ export default function HeartDiseaseStudioPage() {
                         {telemetry.quantum_engine?.lead_detected || telemetry.pinpointing_gradcam.lead_detected}
                       </span>
                       <span className="font-mono font-bold text-[10px] text-quantum">
-                        Peak: {Math.min(100, Number((telemetry.pinpointing_gradcam.activation_peak_score * 100).toFixed(1)))}%
+                        {telemetry.quantum_engine.qubits} Qubits • {telemetry.quantum_engine.variational_parameters} Params
                       </span>
                     </div>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#DFEBE8] flex justify-between items-center text-[10px] font-mono text-[#5A7470]">
-                  <span>Engine: QureSight-VQC (8-Qubit Universal VQC)</span>
-                  <span className="text-emerald-700 font-bold">98.57% SOTA Acc</span>
+                  <span>Engine: {telemetry.quantum_engine.signature}</span>
+                  <span className="text-emerald-700 font-bold">PennyLane Live</span>
                 </div>
               </div>
 
@@ -1719,15 +1531,15 @@ export default function HeartDiseaseStudioPage() {
                         {telemetry.classical_engine?.lead_detected || telemetry.pinpointing_gradcam.lead_detected}
                       </span>
                       <span className="font-mono font-bold text-[10px] text-blue-700">
-                        21.5M Parameters
+                        {telemetry.classical_engine.total_parameters.toLocaleString()} Parameters
                       </span>
                     </div>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#DFEBE8] flex justify-between items-center text-[10px] font-mono text-[#5A7470]">
-                  <span>Engine: QureSight-Classical (ResNet-34 ECGConVT)</span>
-                  <span className="text-blue-700 font-bold">97.13% SOTA Acc</span>
+                  <span>Engine: {telemetry.classical_engine.name}</span>
+                  <span className="text-blue-700 font-bold">PyTorch Live</span>
                 </div>
               </div>
             </div>
@@ -1791,7 +1603,7 @@ export default function HeartDiseaseStudioPage() {
                     </span>
                   )}
 
-                  {/* Language Dropdown */}
+                  {/* Language Dropdown (auto-translates on selection) */}
                   <select
                     value={selectedLanguage}
                     onChange={(e) => {
@@ -1808,18 +1620,6 @@ export default function HeartDiseaseStudioPage() {
                       </option>
                     ))}
                   </select>
-
-                  {/* Translate Button */}
-                  <button
-                    type="button"
-                    onClick={() => handleTranslateSummary(selectedLanguage)}
-                    disabled={isLoadingAi || isTranslating}
-                    className="px-2.5 py-1 rounded-lg bg-[#082827] hover:bg-[#082827]/90 text-white text-xs font-medium flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50 shadow-2xs"
-                    title="AI rewrite and translate summary"
-                  >
-                    <Languages size={12} className="text-quantum" />
-                    <span>Translate</span>
-                  </button>
                 </div>
               </div>
 
@@ -1894,8 +1694,8 @@ export default function HeartDiseaseStudioPage() {
                     },
                     clinicalMetrics: [
                       { label: "Lead Localized", value: telemetry.pinpointing_gradcam.lead_detected || "Global" },
-                      { label: "Grad-CAM Peak", value: `${Math.min(100, Number((telemetry.pinpointing_gradcam.activation_peak_score * 100).toFixed(1)))}%` },
                       { label: "Consensus", value: telemetry.dual_engine_consensus.is_concordant ? "Concordant" : "Divergent" },
+                      { label: "Total Latency", value: `${telemetry.dual_engine_consensus.total_latency_ms} ms` },
                     ],
                     topContributingFeatures: sortedDrivers,
                     clinicalAction:
@@ -1935,93 +1735,6 @@ export default function HeartDiseaseStudioPage() {
       </div>
       </div>
       )}
-
-      {/* IBM MODAL (White Center Card) */}
-      <AnimatePresence>
-        {isIbmModalOpen && (
-          <div className="fixed inset-0 bg-[#082827]/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              transition={{ duration: 0.22, ease: "easeOut" }}
-              className="bg-white text-[#082827] rounded-2xl border border-[#DFEBE8] p-6 max-w-lg w-full space-y-4 shadow-2xl"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-[#DFEBE8]">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 border border-amber-200/60 flex items-center justify-center">
-                    <Cpu size={18} />
-                  </div>
-                  <div>
-                    <h3 className="font-sans font-bold text-lg font-medium text-[#082827]">Real IBM Quantum QPU Engine</h3>
-                    <p className="text-xs text-[#5A7470]">127-Qubit Superconducting Transmon Processor</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsIbmModalOpen(false)}
-                  className="h-8 w-8 rounded-full bg-[#F7FAF9] hover:bg-[#F2F7F6] border border-[#DFEBE8] flex items-center justify-center text-[#5A7470] hover:text-[#082827] cursor-pointer transition-colors"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-
-              {/* Hardware KPI Cards */}
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="p-2.5 rounded-xl bg-[#F7FAF9]/60 border border-[#DFEBE8] space-y-0.5">
-                  <span className="text-[10px] font-mono uppercase text-[#5A7470] block font-bold">Target</span>
-                  <span className="font-sans font-bold text-sm font-light text-[#082827]">ibm_brisbane</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#F7FAF9]/60 border border-[#DFEBE8] space-y-0.5">
-                  <span className="text-[10px] font-mono uppercase text-[#5A7470] block font-bold">Topology</span>
-                  <span className="font-sans font-bold text-sm font-light text-[#082827]">127 Transmons</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#F7FAF9]/60 border border-[#DFEBE8] space-y-0.5">
-                  <span className="text-[10px] font-mono uppercase text-[#5A7470] block font-bold">Mitigation</span>
-                  <span className="font-sans font-bold text-sm font-light text-emerald-600">ZNE + M3</span>
-                </div>
-              </div>
-
-              <div className="space-y-3 text-xs text-[#5A7470] leading-relaxed">
-                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-200 text-[#082827] flex items-start gap-2.5">
-                  <Lock size={16} className="text-amber-700 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <strong className="block font-semibold text-amber-900">Enterprise Hardware Queue Notice</strong>
-                    <span className="text-[11px] text-[#5A7470] leading-relaxed block">
-                      Physical cryogenic IBM Quantum QPU runs execute through the IBM Qiskit cloud queue (typical latency 1-8 minutes). Active clinical screening is recommended on our high-speed quantum simulator for immediate sub-second results.
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#DFEBE8]">
-                <button
-                  type="button"
-                  onClick={() => setIsIbmModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-[#F7FAF9] hover:bg-[#F2F7F6] border border-[#DFEBE8] text-[#5A7470] hover:text-[#082827] text-xs font-medium cursor-pointer transition-colors"
-                >
-                  Use High-Speed Simulator
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExecutionMode("real_ibm_qpu");
-                    setIsIbmModalOpen(false);
-                    showToast({
-                      title: "IBM QPU Mode Selected",
-                      message: "Configured target: ibm_brisbane (127-qubit).",
-                      type: "quantum",
-                    });
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#082827] hover:bg-[#082827]/90 text-white text-xs font-semibold cursor-pointer transition-colors"
-                >
-                  Enable Hardware Target
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </motion.div>
   );
 }

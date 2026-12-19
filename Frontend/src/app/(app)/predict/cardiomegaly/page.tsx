@@ -342,7 +342,7 @@ export default function CardiomegalyStudioPage() {
             <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Patient Full Name</label>
             <input
               type="text"
-              placeholder="e.g. Samuel K. Thorne"
+              placeholder="Enter patient name (optional)"
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
               className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-xs text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none"
@@ -352,7 +352,7 @@ export default function CardiomegalyStudioPage() {
             <label className="text-[11px] font-mono text-[#5A7470] block mb-1">Accession / Study ID</label>
             <input
               type="text"
-              placeholder="e.g. CXR-48912"
+              placeholder="Enter accession / study ID"
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
               className="w-full px-3 py-1.5 rounded-xl border border-[#DFEBE8] bg-[#F7FCFB] text-xs text-[#082827] focus:ring-1 focus:ring-[#006766] outline-none"

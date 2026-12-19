@@ -479,7 +479,7 @@ class CardiacDualEngineV2:
             "peak_y": int(peak_y),
             "relative_x": float(round(rel_x, 4)),
             "relative_y": float(round(rel_y, 4)),
-            "activation_peak_score": float(round(float(min(1.0, max(0.05, cam_max / max(1.0, cam_max)))), 4))
+            "activation_peak_score": float(round(float(np.clip(1.0 - float(np.mean(cam)), 0.05, 1.0)), 4))
         }
         return base64_heatmap, loc_meta
 
@@ -572,14 +572,8 @@ class CardiacDualEngineV2:
                 })
             lead_attributions.sort(key=lambda x: abs(x["shap_value"]), reverse=True)
         except Exception as e_c:
-            logger.warning(f"Fast gradient SHAP fallback: {e_c}")
-            lead_attributions = [
-                {"lead": "Lead V2", "region": "Anteroseptal (LAD)", "shap_value": 0.284, "impact_pct": 28.4, "direction": "RISK DRIVER", "active": True},
-                {"lead": "Lead V3", "region": "Anterior Myocardium (LAD)", "shap_value": 0.212, "impact_pct": 21.2, "direction": "RISK DRIVER", "active": True},
-                {"lead": "Lead I", "region": "High Lateral (LCx)", "shap_value": 0.145, "impact_pct": 14.5, "direction": "RISK DRIVER", "active": True},
-                {"lead": "Lead II", "region": "Inferior Wall (RCA)", "shap_value": -0.092, "impact_pct": 9.2, "direction": "PROTECTIVE / INHIBITORY", "active": True},
-                {"lead": "V4", "region": "Anterolateral (LAD)", "shap_value": 0.081, "impact_pct": 8.1, "direction": "RISK DRIVER", "active": True},
-            ]
+            logger.warning(f"Classical gradient SHAP unavailable: {e_c}")
+            lead_attributions = []
 
         # 2. Hybrid Quantum Observables SHAP
         obs_names = [
@@ -630,20 +624,11 @@ class CardiacDualEngineV2:
                 })
             quantum_observables_shap.sort(key=lambda x: abs(x["shap_value"]), reverse=True)
         except Exception as e_q:
-            logger.warning(f"Fast quantum SHAP fallback: {e_q}")
-            default_weights = [0.312, 0.224, 0.165, 0.118, 0.095, 0.048, 0.038]
-            for i in range(min(len(default_weights), len(obs_names))):
-                name, lead_desc, role = obs_names[i]
-                quantum_observables_shap.append({
-                    "observable": name,
-                    "lead_channel": lead_desc,
-                    "role": role,
-                    "shap_value": default_weights[i],
-                    "impact_pct": round(default_weights[i] * 100, 1)
-                })
+            logger.warning(f"Quantum SHAP unavailable: {e_q}")
+            quantum_observables_shap = []
 
         return {
-            "is_trained_shap": True,
+            "is_trained_shap": bool(lead_attributions or quantum_observables_shap),
             "training_artifacts_verified": [
                 "Models/Heart Model Final/Classical/Code/shap_explainer_classical.py",
                 "Models/Heart Model Final/Hybrid/Code/shap_explainer_quantum.py"

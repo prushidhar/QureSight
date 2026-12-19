@@ -39,12 +39,18 @@ export default function HeartDiseaseAnalysisPage() {
   const [selectedModel, setSelectedModel] = useState<"transfinite_1" | "cx_01">("transfinite_1");
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Loaded State
-  const [patientInfo, setPatientInfo] = useState({
-    name: "Patient",
-    patient_id: "QS-ECG-1001",
-    age: 55,
-    gender: "Male",
+  // Loaded State (no fake default telemetry)
+  const [patientInfo, setPatientInfo] = useState<{
+    name: string;
+    patient_id: string;
+    age: number | string | null;
+    gender: string;
+    intake_date: string;
+  }>({
+    name: "Unspecified",
+    patient_id: "",
+    age: null,
+    gender: "Unspecified",
     intake_date: new Date().toISOString().split("T")[0],
   });
 
@@ -52,64 +58,8 @@ export default function HeartDiseaseAnalysisPage() {
   const [imageMeta, setImageMeta] = useState<any>(null);
   const [aiSynthesis, setAiSynthesis] = useState<any>(null);
 
-  const [telemetry, setTelemetry] = useState<any>({
-    prediction: {
-      class_name: "Normal",
-      clinical_title: "Normal Sinus Rhythm (Physiological)",
-      confidence_pct: 100.0,
-      probabilities: {
-        Normal: 0.999,
-        "Myocardial Infarction": 0.0003,
-        "History of MI": 0.0004,
-        "Abnormal Heartbeat": 0.0003,
-      },
-    },
-    risk_stratification: {
-      cardiac_risk_score: 2.0,
-      score_scale: "0 - 100",
-      severity_tier: "LOW RISK (NORMAL SINUS RHYTHM)",
-      clinical_recommendation:
-        "Physiological rhythm verified. Routine preventative health check-up; repeat screening in 12 months or if acute anginal symptoms occur.",
-      primary_driver: "Lead V2 (Septal)",
-    },
-    pinpointing_gradcam: {
-      heatmap_image_base64: "",
-      lead_detected: "Lead V2 (Septal)",
-      anatomical_region: "Anteroseptal Junction (LAD)",
-      activation_peak_score: 0.98,
-      coordinates: { peak_x: 650, peak_y: 420, rel_x: 0.29, rel_y: 0.35 },
-    },
-    quantum_engine: {
-      signature: "QureSight-VQC (Hybrid Quantum)",
-      qubits: 8,
-      ansatz: "8-Qubit AngleEmbedding + StronglyEntanglingLayers (2 Layers)",
-      statevector_backend: "PennyLane default.qubit",
-      quantum_prediction: "Normal",
-      quantum_confidence_pct: 100.0,
-      quantum_probabilities: {
-        Normal: 0.999,
-        "Myocardial Infarction": 0.0003,
-        "History of MI": 0.0004,
-        "Abnormal Heartbeat": 0.0003,
-      },
-      variational_parameters: 48,
-      latency_ms: 54.32,
-    },
-    classical_engine: {
-      name: "QureSight-Classical (ResNet-34)",
-      architecture: "ResNet-34 + FC (512 -> 256 -> 4)",
-      prediction: "Normal",
-      confidence_pct: 100.0,
-      total_parameters: 11178564,
-      latency_ms: 35.31,
-    },
-    dual_engine_consensus: {
-      status: "Concordant",
-      is_concordant: true,
-      consensus_confidence: 100.0,
-      total_latency_ms: 89.63,
-    },
-  });
+  const [telemetry, setTelemetry] = useState<any>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
     try {
@@ -124,23 +74,54 @@ export default function HeartDiseaseAnalysisPage() {
       }
     } catch (e) {
       console.warn("Could not load sessionStorage cardiac analysis payload:", e);
+    } finally {
+      setIsLoaded(true);
     }
   }, []);
+
+  if (isLoaded && !telemetry) {
+    return (
+      <div className="max-w-xl mx-auto py-16 px-4 text-center space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-[#E6F7F4] border border-[#00B489]/30 text-[#006766] mx-auto flex items-center justify-center">
+          <Heart size={26} />
+        </div>
+        <h1 className="text-xl font-bold text-[#082827]">No Active ECG Screening Loaded</h1>
+        <p className="text-sm text-[#5A7470]">
+          Upload a 12-lead ECG image or PDF on the screening studio to view the full Classical + Quantum diagnostic dossier and Grad-CAM heatmap.
+        </p>
+        <Link
+          href="/predict/heart-disease"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold transition-all shadow-md shadow-[#006766]/20"
+        >
+          <ArrowLeft size={14} />
+          <span>Go to 12-Lead ECG Screening</span>
+        </Link>
+      </div>
+    );
+  }
+
+  if (!telemetry) {
+    return (
+      <div className="max-w-xl mx-auto py-20 text-center text-xs font-mono text-[#5A7470]">
+        Loading ECG analysis...
+      </div>
+    );
+  }
 
   const isHybrid = selectedModel === "transfinite_1";
 
   const activeRiskScore = isHybrid
-    ? Number(telemetry?.quantum_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 2.0)
-    : Number(telemetry?.classical_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 2.0);
+    ? Number(telemetry?.quantum_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 0)
+    : Number(telemetry?.classical_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 0);
   const activeConfidence = isHybrid
-    ? telemetry?.quantum_engine?.quantum_confidence_pct ?? 100.0
-    : telemetry?.classical_engine?.confidence_pct ?? 100.0;
+    ? telemetry?.quantum_engine?.quantum_confidence_pct ?? 0
+    : telemetry?.classical_engine?.confidence_pct ?? 0;
   const activePrediction = isHybrid
     ? telemetry?.quantum_engine?.quantum_prediction ?? telemetry?.prediction?.class_name
     : telemetry?.classical_engine?.prediction ?? telemetry?.prediction?.class_name;
   const activeLatency = isHybrid
-    ? telemetry?.quantum_engine?.latency_ms ?? 54.3
-    : telemetry?.classical_engine?.latency_ms ?? 35.3;
+    ? telemetry?.quantum_engine?.latency_ms ?? 0
+    : telemetry?.classical_engine?.latency_ms ?? 0;
   const activeEngineName = isHybrid
     ? (telemetry?.quantum_engine?.signature || "QureSight-VQC (Hybrid Quantum)")
     : (telemetry?.classical_engine?.name || "QureSight-Classical (ResNet-34)");
@@ -210,10 +191,10 @@ export default function HeartDiseaseAnalysisPage() {
 
     const payload: ReportPayload = {
       patient: {
-        patientName: patientInfo.name || "Patient",
-        patientId: patientInfo.patient_id || "QS-ECG-1001",
-        patientAge: patientInfo.age || 55,
-        patientGender: patientInfo.gender || "Male",
+        patientName: patientInfo.name || "Unspecified",
+        patientId: patientInfo.patient_id || "QS-ECG",
+        patientAge: patientInfo.age || "Unspecified",
+        patientGender: patientInfo.gender || "Unspecified",
         diseaseType: "cardiac_ecg",
         biopsyCohort: "12-Lead Electrocardiogram Rhythm Strip",
       },
@@ -222,50 +203,50 @@ export default function HeartDiseaseAnalysisPage() {
         engineName: telemetry?.quantum_engine?.signature || "QureSight-VQC (Hybrid Quantum)",
         engineDescription: "8-Qubit Universal Data Re-Uploading PQC + Bilinear Gated Fusion",
         modelType: "hybrid",
-        predictionLabel: telemetry?.quantum_engine?.quantum_prediction || telemetry?.prediction?.clinical_title || "Normal",
-        confidence: telemetry?.quantum_engine?.quantum_confidence_pct ?? telemetry?.prediction?.confidence_pct ?? 100,
-        riskScore: Number(telemetry?.quantum_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 2.0),
+        predictionLabel: telemetry?.quantum_engine?.quantum_prediction || telemetry?.prediction?.clinical_title || "Unavailable",
+        confidence: telemetry?.quantum_engine?.quantum_confidence_pct ?? telemetry?.prediction?.confidence_pct ?? 0,
+        riskScore: Number(telemetry?.quantum_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 0),
         riskTier: telemetry?.quantum_engine?.severity_tier || telemetry?.risk_stratification?.severity_tier || currentBadge.label,
         riskTag: isCardiacHigh ? "CRITICAL_RISK" : "LOW_RISK",
-        clinicalAction: telemetry?.risk_stratification?.clinical_recommendation || "Routine annual cardiovascular follow-up.",
-        latencyMs: telemetry?.quantum_engine?.latency_ms || 54.3,
+        clinicalAction: telemetry?.risk_stratification?.clinical_recommendation || "",
+        latencyMs: telemetry?.quantum_engine?.latency_ms ?? 0,
         architecture: "8-Qubit Variational Quantum Circuit (3 Re-Uploading Layers, 72 Params)",
         attributions: [
           {
-            featureName: telemetry?.quantum_engine?.lead_detected || "Lead V2 (Septal)",
-            measuredValue: (telemetry?.quantum_engine?.quantum_confidence_pct ?? 98.0) / 100,
+            featureName: telemetry?.quantum_engine?.lead_detected || leadName,
+            measuredValue: Number(telemetry?.quantum_engine?.quantum_confidence_pct ?? 0) / 100,
             baselineValue: 0.1,
-            impactPercentage: telemetry?.quantum_engine?.quantum_confidence_pct ?? 98.0,
+            impactPercentage: Number(telemetry?.quantum_engine?.quantum_confidence_pct ?? 0),
             direction: isCardiacHigh ? "risk_elevating" : "protective",
-            quantumImpact: `Quantum observable attribution localized to ${telemetry?.quantum_engine?.anatomical_region || "Anteroseptal Wall (LAD)"}`,
+            quantumImpact: `Quantum observable attribution localized to ${telemetry?.quantum_engine?.anatomical_region || anatomicalRegion}`,
           },
         ],
-        qubits: 8,
-        ansatz: "Universal AngleEmbedding + StronglyEntanglingLayers (3 Layers)",
+        qubits: telemetry?.quantum_engine?.qubits ?? 8,
+        ansatz: telemetry?.quantum_engine?.ansatz || "Universal AngleEmbedding + StronglyEntanglingLayers (3 Layers)",
         circuitDepth: 48,
         cnotCount: 24,
-        variationalParams: 72,
+        variationalParams: telemetry?.quantum_engine?.variational_parameters ?? 72,
       },
       cx01: {
         engineName: telemetry?.classical_engine?.name || "QureSight-Classical (ResNet-34)",
-        engineDescription: "ResNet-34 + Multi-Scale Dilated Convolutions + CBAM (21.5M Params)",
+        engineDescription: "ResNet-34 + Multi-Scale Dilated Convolutions + CBAM",
         modelType: "classical",
-        predictionLabel: telemetry?.classical_engine?.prediction || telemetry?.prediction?.clinical_title || "Normal",
-        confidence: telemetry?.classical_engine?.confidence_pct ?? 100,
-        riskScore: Number(telemetry?.classical_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 2.0),
+        predictionLabel: telemetry?.classical_engine?.prediction || telemetry?.prediction?.clinical_title || "Unavailable",
+        confidence: telemetry?.classical_engine?.confidence_pct ?? 0,
+        riskScore: Number(telemetry?.classical_engine?.risk_score ?? telemetry?.risk_stratification?.cardiac_risk_score ?? 0),
         riskTier: telemetry?.classical_engine?.severity_tier || telemetry?.risk_stratification?.severity_tier || currentBadge.label,
         riskTag: isCardiacHigh ? "CRITICAL_RISK" : "LOW_RISK",
-        clinicalAction: telemetry?.risk_stratification?.clinical_recommendation || "Routine annual cardiovascular follow-up.",
-        latencyMs: telemetry?.classical_engine?.latency_ms || 35.3,
-        architecture: "ResNet-34 ECGConVT (21.5M Parameters)",
+        clinicalAction: telemetry?.risk_stratification?.clinical_recommendation || "",
+        latencyMs: telemetry?.classical_engine?.latency_ms ?? 0,
+        architecture: telemetry?.classical_engine?.architecture || "ResNet-34 ECGConVT",
         attributions: [
           {
-            featureName: telemetry?.classical_engine?.lead_detected || "Lead V5 (Lateral)",
-            measuredValue: (telemetry?.classical_engine?.confidence_pct ?? 78.0) / 100,
+            featureName: telemetry?.classical_engine?.lead_detected || leadName,
+            measuredValue: Number(telemetry?.classical_engine?.confidence_pct ?? 0) / 100,
             baselineValue: 0.1,
-            impactPercentage: telemetry?.classical_engine?.confidence_pct ?? 78.0,
+            impactPercentage: Number(telemetry?.classical_engine?.confidence_pct ?? 0),
             direction: isCardiacHigh ? "risk_elevating" : "protective",
-            quantumImpact: `Spatial Grad-CAM saliency localized to ${telemetry?.classical_engine?.anatomical_region || "Apical Lateral Wall (LCx)"}`,
+            quantumImpact: `Spatial Grad-CAM saliency localized to ${telemetry?.classical_engine?.anatomical_region || anatomicalRegion}`,
           },
         ],
       },
@@ -368,14 +349,14 @@ export default function HeartDiseaseAnalysisPage() {
                   Patient: <span className="font-semibold text-[#082827]">{patientInfo.name || "Patient"}</span>
                 </span>
                 <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[#F2F7F6] border border-[#DFEBE8] text-[#5A7470] font-medium">
-                  {patientInfo.patient_id || "QS-ECG-1001"}
+                  {patientInfo.patient_id || "No ID"}
                 </span>
                 <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
                   Intake Verified
                 </span>
               </div>
               <p className="text-xs text-[#5A7470] mt-0.5">
-                Demographics: <strong className="text-[#082827] font-medium">{patientInfo.gender || "Male"}</strong> • Age: <strong className="text-[#082827] font-medium">{patientInfo.age || 55}</strong> • Modality: <strong className="text-[#082827] font-medium">12-Lead Electrocardiogram</strong>
+                Demographics: <strong className="text-[#082827] font-medium">{patientInfo.gender || "Unspecified"}</strong> • Age: <strong className="text-[#082827] font-medium">{patientInfo.age || "Unspecified"}</strong> • Modality: <strong className="text-[#082827] font-medium">12-Lead Electrocardiogram</strong>
               </p>
             </div>
           </div>

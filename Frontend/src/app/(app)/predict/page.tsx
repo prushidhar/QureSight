@@ -227,7 +227,7 @@ export default function PatientIntakePage() {
   const [selectedGroup, setSelectedGroup] = useState<CategoryGroup>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [patientId, setPatientId] = useState(() => `QS-2026-${Math.floor(1000 + Math.random() * 9000)}`);
-  const [patientAge, setPatientAge] = useState("58");
+  const [patientAge, setPatientAge] = useState("");
   const [patientSex, setPatientSex] = useState<"Male" | "Female">("Male");
   const [triageUrgency, setTriageUrgency] = useState<"Routine" | "Expedited" | "STAT">("Routine");
   const [chiefComplaint, setChiefComplaint] = useState("");
@@ -565,32 +565,14 @@ export default function PatientIntakePage() {
 
               {/* Action Button at bottom */}
               <div className="p-5 pt-0">
-                {term.isLocked ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      showToast({
-                        title: "Studio Locked for Calibration",
-                        message: "12-Lead ECG image analysis is undergoing clinical calibration. Launching active Cardiovascular Hemodynamics Studio.",
-                        type: "warning",
-                      });
-                      router.push("/predict/heart-tabular");
-                    }}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-amber-50 hover:bg-amber-100/90 text-amber-800 border border-amber-200 font-semibold text-xs transition-all duration-200 cursor-pointer shadow-2xs"
-                  >
-                    <Lock size={13} className="text-amber-600" />
-                    <span>Locked • Calibration (Switch to CAD)</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleLaunchTerminal(term.route)}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#F2F7F6] group-hover:bg-gradient-to-r group-hover:from-[#006766] group-hover:to-[#0A4F46] text-[#006766] group-hover:text-white font-semibold text-xs transition-all duration-200 cursor-pointer shadow-2xs group-hover:shadow-md group-hover:shadow-[#006766]/20 active:scale-98"
-                  >
-                    <span>Launch Diagnostic Studio</span>
-                    <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleLaunchTerminal(term.route)}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#F2F7F6] group-hover:bg-gradient-to-r group-hover:from-[#006766] group-hover:to-[#0A4F46] text-[#006766] group-hover:text-white font-semibold text-xs transition-all duration-200 cursor-pointer shadow-2xs group-hover:shadow-md group-hover:shadow-[#006766]/20 active:scale-98"
+                >
+                  <span>Launch Diagnostic Studio</span>
+                  <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                </button>
               </div>
             </div>
           );
