@@ -1060,7 +1060,7 @@ async def get_decision_console():
         ],
         "safety_guardrails": [
             "Zero Automated Negative Release: Predictions with H >= 0.85 require secondary clinician confirmation.",
-            "Real QPU Hardware Fallback: If cloud QPU latency exceeds 5000 ms, system seamlessly cascades to PennyLane statevector.",
+            "Optional Cloud QPU Fallback: If an optional user-supplied cloud QPU run fails or exceeds timeout, system falls back to local PennyLane statevector simulation (no verified QPU job receipt committed in this repo).",
             "Audit Trail Immutability: Every routed sample produces a cryptographically signed execution receipt.",
         ],
         "live_telemetry_stats": {
@@ -1166,8 +1166,9 @@ async def get_qiskit_hardware_profile(
     circuit_type: str = Query("vqc", description="'vqc' | 'zz_kernel' | 'cxr_transfer' | 'donaire_2q'"),
 ):
     """
-    Profiles circuit transpilation on IBM Eagle 127-Qubit Heavy-Hex Processor
-    with Havlíček ZZ-Feature Maps, ECR basis gates, and Richardson ZNE Error Mitigation.
+    Computes a local theoretical circuit transpilation estimate for heavy-hex
+    topologies (Havlíček ZZ-Feature Maps, ECR basis gates, illustrative ZNE
+    metrics). Does NOT execute on or represent a verified IBM QPU job receipt.
     """
     if circuit_type == "donaire_2q" or qubits == 2:
         cnot_count = 2
