@@ -102,6 +102,14 @@ class Settings(BaseSettings):
     EMAIL_FROM: str = "QureSight Clinical <notifications@quresight.ai>"
 
     # =========================================================
+    # INITIAL ADMIN BOOTSTRAP (TRUSTED SERVER ENV ONLY)
+    # =========================================================
+
+    BOOTSTRAP_ADMIN_EMAIL: str = ""
+    BOOTSTRAP_ADMIN_PASSWORD: str = ""
+    BOOTSTRAP_ADMIN_NAME: str = "System Administrator"
+
+    # =========================================================
     # SETTINGS CONFIG
     # =========================================================
 
@@ -118,6 +126,10 @@ class Settings(BaseSettings):
     @property
     def demo_probe_enabled(self) -> bool:
         return bool(self.ENABLE_DEMO_RATE_LIMIT_PROBE) and not self.is_production
+
+    def bootstrap_admin_emails(self) -> set[str]:
+        raw = os.getenv("BOOTSTRAP_ADMIN_EMAIL") or self.BOOTSTRAP_ADMIN_EMAIL or ""
+        return {item.strip().lower() for item in raw.split(",") if item.strip()}
 
     def parsed_trusted_proxy_networks(self) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
         networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
