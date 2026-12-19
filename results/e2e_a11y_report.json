@@ -1,5 +1,5 @@
 {
-  "timestampUtc": "2026-12-19T21:01:43.859Z",
+  "timestampUtc": "2026-12-19T21:07:02.331Z",
   "browser": "chrome.exe",
   "viewport": "360x800",
   "routes": [
@@ -12,7 +12,7 @@
       "horizontalOverflow": false,
       "hasMain": true,
       "hasH1": true,
-      "axePasses": 23,
+      "axePasses": 24,
       "axeRuleScorePct": 100,
       "criticalOrSeriousCount": 0,
       "violations": []
@@ -40,7 +40,7 @@
       "horizontalOverflow": false,
       "hasMain": true,
       "hasH1": true,
-      "axePasses": 24,
+      "axePasses": 25,
       "axeRuleScorePct": 100,
       "criticalOrSeriousCount": 0,
       "violations": []
@@ -239,9 +239,9 @@
   "r2LiveCheck": {
     "forbiddenStaleFound": [],
     "classicalRendered": true,
-    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: घातक / कैंसर संदेह (मैलिग्नेंट) Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 11.10 ms",
+    "classicalExcerpt": "CLASSICAL OUTPUT (CX_01) Model: QureSight-Classical (SVM + XGBoost) Prediction: Malignant Malignancy Prob: 93.38% | Conf: 93.38% Measured Latency: 11.37 ms",
     "quantumRendered": true,
-    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 134.25 ms",
+    "quantumExcerpt": "QUANTUM VQC OUTPUT (TRANSFINITE_1) Model: QureSight-VQC (8-Qubit) (simulator) Prediction: Benign Malignancy Prob: 28.69% | Conf: 71.31% <Z> Expval: 0.1195 | Latency: 134.02 ms",
     "passed": true
   }
 }
