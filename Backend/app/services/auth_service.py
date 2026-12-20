@@ -14,6 +14,7 @@ from app.core.rbac import get_permissions_for_role
 from app.core.security import (
     ROLE_ADMIN,
     ROLE_CLINICIAN,
+    ROLE_LAB_TECH,
     ROLE_PATIENT,
     create_access_token,
     create_refresh_token,
@@ -95,6 +96,8 @@ class AuthService:
             authProvider=user.auth_provider or "LOCAL",
             emailVerified=bool(user.is_email_verified),
             isActive=bool(user.is_active),
+            approvalStatus=(getattr(user, "approval_status", None) or "APPROVED").upper(),
+            requestedRole=getattr(user, "requested_role", None),
             profileImageUrl=user.profile_image_url,
             phone=getattr(user, "phone", None),
             preferredLanguage=getattr(user, "preferred_language", None) or "en",
@@ -213,8 +216,9 @@ class AuthService:
 
         # Lookup user
         user = await AuthService.get_user_by_id(db, user_id)
-        if not user or not user.is_active:
-            raise ValueError("Account is inactive or disabled.")
+        approval = (getattr(user, "approval_status", "APPROVED") or "APPROVED").upper() if user else "APPROVED"
+        if not user or not user.is_active or approval in {"PENDING", "REJECTED"}:
+            raise ValueError("Account is inactive, pending approval, or disabled.")
 
         # SLIDING WINDOW: Slide session expiration +7 days from this active request
         now = datetime.now(timezone.utc)
@@ -332,10 +336,20 @@ class AuthService:
 
         email = validate_email_deliverability(raw_email)
 
+        requested_role = normalize_role(data.requestedRole) if data.requestedRole else ROLE_PATIENT
+        needs_admin_approval = requested_role in {ROLE_CLINICIAN, ROLE_LAB_TECH}
+
         # Check existing user
         existing = await AuthService.get_user_by_email(db, email)
         if existing:
+            existing_status = (getattr(existing, "approval_status", "APPROVED") or "APPROVED").upper()
+            if existing_status == "PENDING":
+                raise ValueError("APPROVAL_PENDING: Your registration is awaiting administrator approval.")
+            if existing_status == "REJECTED":
+                raise ValueError("APPROVAL_REJECTED: Your staff account registration was rejected by an administrator.")
             if existing.auth_provider == "LOCAL" and verify_password(data.password, existing.password_hash):
+                if not existing.is_active:
+                    raise ValueError("This account has been disabled. Please contact support.")
                 # Valid existing user registering again: activate and sign them in directly
                 existing.is_email_verified = True
                 existing.is_active = True
@@ -361,14 +375,39 @@ class AuthService:
             full_name=full_name,
             password_hash=hash_password(data.password),
             role=ROLE_PATIENT,
+            requested_role=requested_role if needs_admin_approval else None,
+            approval_status="PENDING" if needs_admin_approval else "APPROVED",
+            approval_notes=(data.registrationNotes or "").strip()[:500] or None,
+            professional_license=(data.professionalLicense or "").strip()[:128] or None,
+            department=(data.department or "").strip()[:128] or None,
             organization_id="org-default",
             auth_provider="LOCAL",
-            is_active=True,
+            is_active=not needs_admin_approval,
             is_email_verified=True,  # Instantly verified
         )
         db.add(user)
         await db.commit()
         await db.refresh(user)
+
+        if needs_admin_approval:
+            logger.info(
+                "[AUTH REGISTRATION] Pending staff account id=%s requested_role=%s awaiting admin approval.",
+                user.id,
+                requested_role,
+            )
+            return AuthResponse(
+                accessToken="",
+                refreshToken="",
+                tokenType="bearer",
+                expiresIn=0,
+                user=AuthService.user_to_profile(user),
+                isNewUser=True,
+                pendingApproval=True,
+                message=(
+                    f"Your {role_external_name(requested_role)} registration has been submitted "
+                    "and is awaiting administrator approval."
+                ),
+            )
 
         # Create session and mint JWT tokens
         access_token, refresh_token, session = await AuthService.create_user_session(
@@ -639,6 +678,12 @@ class AuthService:
         if not user.password_hash or not verify_password(data.password, user.password_hash):
             raise ValueError("Incorrect email address or password. Please try again.")
 
+        approval = (getattr(user, "approval_status", "APPROVED") or "APPROVED").upper()
+        if approval == "PENDING":
+            raise ValueError("APPROVAL_PENDING: Your account is awaiting administrator approval before sign-in.")
+        if approval == "REJECTED":
+            raise ValueError("APPROVAL_REJECTED: Your account registration was rejected by an administrator.")
+
         if not user.is_active:
             raise ValueError("This account has been disabled. Please contact support.")
 
@@ -727,6 +772,10 @@ class AuthService:
         auth_provider: str,
         email_verified: bool = True,
         provider_verified_email: bool = False,
+        requested_role: str | None = None,
+        professional_license: str | None = None,
+        department: str | None = None,
+        registration_notes: str | None = None,
         user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> AuthResponse:
@@ -736,6 +785,10 @@ class AuthService:
         is_new_user = False
         is_trusted_bootstrap_admin = (
             bool(provider_verified_email) and clean_email in settings.bootstrap_admin_emails()
+        )
+        norm_req_role = normalize_role(requested_role) if requested_role else None
+        needs_admin_approval = (
+            not is_trusted_bootstrap_admin and norm_req_role in {ROLE_CLINICIAN, ROLE_LAB_TECH}
         )
 
         if not user:
@@ -748,16 +801,40 @@ class AuthService:
                 full_name=display_name or username,
                 password_hash=None,
                 role=ROLE_ADMIN if is_trusted_bootstrap_admin else ROLE_PATIENT,
+                requested_role=norm_req_role if needs_admin_approval else None,
+                approval_status="PENDING" if needs_admin_approval else "APPROVED",
+                approval_notes=(registration_notes or "").strip()[:500] or None,
+                professional_license=(professional_license or "").strip()[:128] or None,
+                department=(department or "").strip()[:128] or None,
                 organization_id="org-default",
                 auth_provider=auth_provider,
                 profile_image_url=picture,
-                is_active=True,
+                is_active=not needs_admin_approval,
                 is_email_verified=email_verified,
             )
             db.add(user)
             await db.commit()
             await db.refresh(user)
+            if needs_admin_approval:
+                return AuthResponse(
+                    accessToken="",
+                    refreshToken="",
+                    tokenType="bearer",
+                    expiresIn=0,
+                    user=AuthService.user_to_profile(user),
+                    isNewUser=True,
+                    pendingApproval=True,
+                    message=(
+                        f"Your {role_external_name(norm_req_role)} registration has been submitted "
+                        "and is awaiting administrator approval."
+                    ),
+                )
         else:
+            existing_status = (getattr(user, "approval_status", "APPROVED") or "APPROVED").upper()
+            if existing_status == "PENDING":
+                raise ValueError("APPROVAL_PENDING: Your account is awaiting administrator approval before sign-in.")
+            if existing_status == "REJECTED":
+                raise ValueError("APPROVAL_REJECTED: Your account registration was rejected by an administrator.")
             if not user.is_active:
                 raise ValueError("This account has been disabled. Please contact support.")
             if is_trusted_bootstrap_admin and normalize_role(user.role) != ROLE_ADMIN:
@@ -820,6 +897,10 @@ class AuthService:
         db: AsyncSession,
         id_token_str: str,
         full_name: str | None = None,
+        requested_role: str | None = None,
+        professional_license: str | None = None,
+        department: str | None = None,
+        registration_notes: str | None = None,
         user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> AuthResponse:
@@ -848,6 +929,10 @@ class AuthService:
             auth_provider=auth_provider,
             email_verified=email_verified,
             provider_verified_email=provider_verified_email,
+            requested_role=requested_role,
+            professional_license=professional_license,
+            department=department,
+            registration_notes=registration_notes,
             user_agent=user_agent,
             ip_address=ip_address,
         )

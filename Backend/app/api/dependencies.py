@@ -103,20 +103,22 @@ async def get_current_user(
             except Exception:
                 user = None
 
-    if user is None or not user.is_active:
+    approval_status = (getattr(user, "approval_status", "APPROVED") or "APPROVED").upper()
+    if user is None or not user.is_active or approval_status in {"PENDING", "REJECTED"}:
         await AuditService.record_standalone(
             action="AUTH_INVALID",
             resource_type="auth_token",
             resource_id=request.url.path,
             outcome="DENIED",
             http_status=status.HTTP_401_UNAUTHORIZED,
-            actor_role="ANONYMOUS",
+            actor_user_id=user.id if user else None,
+            actor_role=normalize_role(user.role) if user else "ANONYMOUS",
             request_id=get_request_id(),
-            detail_code="invalid_token_or_inactive_user",
+            detail_code="approval_pending_or_inactive" if user and approval_status in {"PENDING", "REJECTED"} else "invalid_token_or_inactive_user",
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid, expired, or deactivated credentials",
+            detail="Account is pending admin approval, rejected, or deactivated",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

@@ -22,6 +22,8 @@ class AdminUserSummary(BaseModel):
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider", validation_alias="auth_provider")
     isActive: bool = Field(default=True, serialization_alias="isActive", validation_alias="is_active")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified", validation_alias="is_email_verified")
+    approvalStatus: str = Field(default="APPROVED", serialization_alias="approvalStatus", validation_alias="approval_status")
+    requestedRole: Optional[str] = Field(default=None, serialization_alias="requestedRole", validation_alias="requested_role")
     createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
 
     model_config = ConfigDict(
@@ -159,3 +161,75 @@ class SecurityEventsResponse(BaseModel):
     items: List[AuditLogItem]
     total: int
     summary: Dict[str, int]
+
+
+class AccountApprovalItem(BaseModel):
+    id: int
+    username: Optional[str] = None
+    email: EmailStr
+    fullName: Optional[str] = Field(default=None, serialization_alias="fullName", validation_alias="full_name")
+    role: str
+    requestedRole: Optional[str] = Field(default=None, serialization_alias="requestedRole", validation_alias="requested_role")
+    requestedRoleName: str = "doctor"
+    approvalStatus: str = Field(default="PENDING", serialization_alias="approvalStatus", validation_alias="approval_status")
+    isActive: bool = Field(default=False, serialization_alias="isActive", validation_alias="is_active")
+    emailVerified: bool = Field(default=False, serialization_alias="emailVerified", validation_alias="is_email_verified")
+    authProvider: str = Field(default="LOCAL", serialization_alias="authProvider", validation_alias="auth_provider")
+    professionalLicense: Optional[str] = Field(default=None, serialization_alias="professionalLicense", validation_alias="professional_license")
+    department: Optional[str] = None
+    approvalNotes: Optional[str] = Field(default=None, serialization_alias="approvalNotes", validation_alias="approval_notes")
+    reviewedByUserId: Optional[int] = Field(default=None, serialization_alias="reviewedByUserId", validation_alias="reviewed_by_user_id")
+    reviewedAt: Optional[datetime] = Field(default=None, serialization_alias="reviewedAt", validation_alias="reviewed_at")
+    createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+    )
+
+
+class AccountApprovalCounts(BaseModel):
+    pending: int
+    approved: int
+    rejected: int
+    total: int
+
+
+class AccountApprovalListResponse(BaseModel):
+    items: List[AccountApprovalItem]
+    total: int
+    counts: AccountApprovalCounts
+    limit: int
+    offset: int
+
+
+class AccountApprovalDecisionRequest(BaseModel):
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AdminActivityLogItem(BaseModel):
+    id: str
+    createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
+    adminUserId: Optional[int] = Field(default=None, serialization_alias="adminUserId", validation_alias="admin_user_id")
+    adminEmail: str = Field(..., serialization_alias="adminEmail", validation_alias="admin_email")
+    action: str
+    targetUserId: Optional[int] = Field(default=None, serialization_alias="targetUserId", validation_alias="target_user_id")
+    affectedAccount: Optional[str] = Field(default=None, serialization_alias="affectedAccount", validation_alias="affected_account")
+    outcome: str
+    details: Optional[str] = None
+    requestId: str = Field(..., serialization_alias="requestId", validation_alias="request_id")
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        populate_by_name=True,
+    )
+
+
+class AdminActivityLogListResponse(BaseModel):
+    items: List[AdminActivityLogItem]
+    total: int
+    admins: List[str]
+    limit: int
+    offset: int

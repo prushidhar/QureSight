@@ -47,6 +47,10 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(true);
+  const [requestedRole, setRequestedRole] = useState<"PATIENT" | "CLINICIAN" | "LAB_TECH">("PATIENT");
+  const [professionalLicense, setProfessionalLicense] = useState("");
+  const [department, setDepartment] = useState("");
+  const [pendingApprovalMsg, setPendingApprovalMsg] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -140,12 +144,28 @@ export default function RegisterPage() {
             fullName: fullName.trim(),
             email: email.trim(),
             password,
+            requestedRole,
+            professionalLicense: professionalLicense.trim() || undefined,
+            department: department.trim() || undefined,
           })
         : await AuthService.register({
             email: email.trim(),
             username: fullName.trim(),
+            fullName: fullName.trim(),
             password,
+            requestedRole,
+            professionalLicense: professionalLicense.trim() || undefined,
+            department: department.trim() || undefined,
           });
+
+      if (authResponse.pendingApproval) {
+        setPendingApprovalMsg(
+          authResponse.message ||
+            "Your Doctor / Lab Technician registration has been submitted and is awaiting Administrator approval."
+        );
+        setIsLoading(false);
+        return;
+      }
 
       const displayName = fullName.trim() || authResponse?.user?.fullName || authResponse?.user?.username || "Doctor";
 
@@ -312,6 +332,23 @@ export default function RegisterPage() {
               <BackendStandbyBanner />
             </motion.div>
 
+            {/* Pending Approval Message */}
+            {pendingApprovalMsg && (
+              <div className="mb-4 p-4 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 text-xs space-y-2 text-left">
+                <div className="font-bold text-sm text-amber-950">Registration Pending Admin Approval</div>
+                <p className="leading-relaxed">{pendingApprovalMsg}</p>
+                <p className="text-[11px] text-amber-800">
+                  Once an administrator reviews and approves your credentials in the Admin Portal, you can sign in on the Login page.
+                </p>
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#006766] hover:underline pt-1"
+                >
+                  Return to Sign In →
+                </Link>
+              </div>
+            )}
+
             {/* Error Message */}
             <AnimatePresence>
               {errorMessage && (
@@ -328,6 +365,67 @@ export default function RegisterPage() {
             </AnimatePresence>
 
             <form onSubmit={handleRegister} className="space-y-3">
+              {/* Role Request Selector */}
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-[#082827]">
+                  Account Type
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { value: "PATIENT" as const, label: "Patient" },
+                    { value: "CLINICIAN" as const, label: "Doctor" },
+                    { value: "LAB_TECH" as const, label: "Lab Tech" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setRequestedRole(opt.value)}
+                      className={`h-9 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                        requestedRole === opt.value
+                          ? "border-[#006766] bg-[#006766] text-white shadow-xs"
+                          : "border-[#DFEBE8] bg-[#F7FAF9] text-[#5A7470] hover:text-[#082827]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {requestedRole !== "PATIENT" && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1">
+                    {requestedRole === "CLINICIAN" ? "Doctor" : "Lab Technician"} registrations require Administrator approval before sign-in and module access.
+                  </p>
+                )}
+              </div>
+
+              {requestedRole !== "PATIENT" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-semibold text-[#082827]">
+                      License / Credential ID
+                    </label>
+                    <input
+                      type="text"
+                      value={professionalLicense}
+                      onChange={(e) => setProfessionalLicense(e.target.value)}
+                      placeholder={requestedRole === "CLINICIAN" ? "e.g. MD-48291" : "e.g. MLT-1042"}
+                      className="w-full h-10 px-3 rounded-xl bg-[#F7FAF9] border border-[#DFEBE8] text-xs text-[#082827] focus:outline-none focus:border-primary focus:bg-white"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-semibold text-[#082827]">
+                      Department / Lab
+                    </label>
+                    <input
+                      type="text"
+                      value={department}
+                      onChange={(e) => setDepartment(e.target.value)}
+                      placeholder={requestedRole === "CLINICIAN" ? "e.g. Cardiology" : "e.g. Hematology Lab"}
+                      className="w-full h-10 px-3 rounded-xl bg-[#F7FAF9] border border-[#DFEBE8] text-xs text-[#082827] focus:outline-none focus:border-primary focus:bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Full Name */}
               <div className="space-y-1">
                 <label className="block text-xs font-semibold text-[#082827]">

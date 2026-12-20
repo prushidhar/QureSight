@@ -395,3 +395,200 @@ async def test_bootstrap_admin_from_env_and_firebase_verified_only(monkeypatch):
         assert res.status_code == 200
         assert res.json()["user"]["role"] == "ADMIN"
 
+
+@pytest.mark.anyio
+async def test_audit_filters_account_approval_and_admin_activity_logs():
+    from datetime import datetime, timezone
+    from app.models.admin_activity_log import AdminActivityLog
+
+    admin, admin_hdrs = await _mk_user(prefix="adm_gov", role=ROLE_ADMIN)
+    patient, pat_hdrs = await _mk_user(prefix="pat_gov", role=ROLE_PATIENT, patient_id="PT-GOV-1")
+
+    doc_email = f"pending_doc_{uuid.uuid4().hex[:6]}@quresight.org"
+    lab_email = f"pending_lab_{uuid.uuid4().hex[:6]}@quresight.org"
+    staff_pwd = "StaffPass@2026!"
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        # Self-requesting ADMIN must be rejected (403)
+        esc = await ac.post(
+            "/auth/register",
+            json={
+                "email": f"esc_{uuid.uuid4().hex[:6]}@quresight.org",
+                "password": staff_pwd,
+                "fullName": "Escalation Attacker",
+                "requestedRole": "admin",
+            },
+        )
+        assert esc.status_code == 403
+
+        # Doctor and Lab Tech register -> PENDING inactive accounts, no tokens
+        doc_reg = await ac.post(
+            "/auth/register",
+            json={
+                "email": doc_email,
+                "password": staff_pwd,
+                "fullName": "Dr. Kavya Pending",
+                "requestedRole": "doctor",
+                "professionalLicense": "MD-99120",
+                "department": "Cardiology",
+            },
+        )
+        assert doc_reg.status_code == 201
+        doc_body = doc_reg.json()
+        assert doc_body["pendingApproval"] is True
+        assert doc_body["accessToken"] == ""
+        assert doc_body["user"]["approvalStatus"] == "PENDING"
+        assert doc_body["user"]["isActive"] is False
+        doc_id = doc_body["user"]["id"]
+
+        lab_reg = await ac.post(
+            "/auth/register",
+            json={
+                "email": lab_email,
+                "password": staff_pwd,
+                "fullName": "Rohan Lab Pending",
+                "requestedRole": "lab_technician",
+                "professionalLicense": "MLT-7712",
+                "department": "Hematology",
+            },
+        )
+        assert lab_reg.status_code == 201
+        lab_id = lab_reg.json()["user"]["id"]
+
+        # Unapproved accounts cannot sign in or access protected modules
+        assert (
+            await ac.post("/auth/login", json={"email": doc_email, "password": staff_pwd})
+        ).status_code == 403
+        assert (await ac.get("/admin/approvals", headers=pat_hdrs)).status_code == 403
+        assert (await ac.get("/admin/activity-logs", headers=pat_hdrs)).status_code == 403
+        assert (await ac.post(f"/admin/approvals/{doc_id}/approve", headers=pat_hdrs)).status_code == 403
+
+        # Admin lists approvals, filters, and inspects details
+        queue = await ac.get("/admin/approvals?status=PENDING&search=Kavya&role=doctor", headers=admin_hdrs)
+        assert queue.status_code == 200
+        q_json = queue.json()
+        assert q_json["counts"]["pending"] >= 2
+        assert any(item["id"] == doc_id for item in q_json["items"])
+
+        detail = await ac.get(f"/admin/approvals/{doc_id}", headers=admin_hdrs)
+        assert detail.status_code == 200
+        assert detail.json()["professionalLicense"] == "MD-99120"
+
+        # Approve Doctor -> activates account and allows login
+        appr = await ac.post(
+            f"/admin/approvals/{doc_id}/approve",
+            json={"notes": "Medical license verified"},
+            headers=admin_hdrs,
+        )
+        assert appr.status_code == 200
+        assert appr.json()["approvalStatus"] == "APPROVED"
+        assert appr.json()["isActive"] is True
+        assert appr.json()["role"] == ROLE_CLINICIAN
+
+        doc_login = await ac.post(
+            "/auth/login",
+            json={"email": doc_email, "password": staff_pwd, "expectedRole": "doctor"},
+        )
+        assert doc_login.status_code == 200
+        doc_token = doc_login.json()["accessToken"]
+        assert (
+            await ac.get("/clinical/patients", headers={"Authorization": f"Bearer {doc_token}"})
+        ).status_code == 200
+
+        # Reject Lab Tech -> remains inactive and blocked from login
+        rej = await ac.post(
+            f"/admin/approvals/{lab_id}/reject",
+            json={"notes": "Invalid credential ID"},
+            headers=admin_hdrs,
+        )
+        assert rej.status_code == 200
+        assert rej.json()["approvalStatus"] == "REJECTED"
+        assert rej.json()["isActive"] is False
+        assert (
+            await ac.post("/auth/login", json={"email": lab_email, "password": staff_pwd})
+        ).status_code == 403
+
+        # Admin user create, role change, suspend, activate, settings change, and user delete
+        temp_email = f"temp_del_{uuid.uuid4().hex[:6]}@quresight.org"
+        created = await ac.post(
+            "/admin/users",
+            json={
+                "email": temp_email,
+                "fullName": "Temp Staff",
+                "password": staff_pwd,
+                "role": "patient",
+            },
+            headers=admin_hdrs,
+        )
+        assert created.status_code == 201
+        temp_id = created.json()["id"]
+
+        assert (
+            await ac.patch(f"/admin/users/{temp_id}/role", json={"role": "doctor"}, headers=admin_hdrs)
+        ).status_code == 200
+        assert (
+            await ac.patch(f"/admin/users/{temp_id}/status", json={"isActive": False}, headers=admin_hdrs)
+        ).status_code == 200
+        assert (
+            await ac.patch(f"/admin/users/{temp_id}/status", json={"isActive": True}, headers=admin_hdrs)
+        ).status_code == 200
+        assert (
+            await ac.patch(
+                "/admin/settings",
+                json={"settings": {"maintenance_mode": "false"}},
+                headers=admin_hdrs,
+            )
+        ).status_code == 200
+        assert (await ac.delete(f"/admin/users/{temp_id}", headers=admin_hdrs)).status_code == 204
+        # Self-delete blocked
+        assert (await ac.delete(f"/admin/users/{admin.id}", headers=admin_hdrs)).status_code == 403
+
+        # Audit Trail filters: partial action, role alias, outcome, resource substring
+        audit_filtered = await ac.get(
+            "/admin/audit-logs?action=approve&outcome=success&actor_role=admin&resource_type=user",
+            headers=admin_hdrs,
+        )
+        assert audit_filtered.status_code == 200
+        af_json = audit_filtered.json()
+        assert af_json["total"] >= len(af_json["items"]) >= 1
+        assert any(item["action"] == "ACCOUNT_APPROVE" for item in af_json["items"])
+
+        # Read-only Admin Activity Logs filters + newest-first ordering
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        act_res = await ac.get(
+            f"/admin/activity-logs?admin_email={admin.email}&date={today_str}&limit=50",
+            headers=admin_hdrs,
+        )
+        assert act_res.status_code == 200
+        act_items = act_res.json()["items"]
+        recorded_actions = {item["action"] for item in act_items}
+        for expected_action in (
+            "ACCOUNT_APPROVE",
+            "ACCOUNT_REJECT",
+            "USER_CREATE",
+            "ROLE_CHANGE",
+            "PERMISSION_CHANGE",
+            "ACCOUNT_SUSPEND",
+            "ACCOUNT_ACTIVATE",
+            "SYSTEM_SETTINGS_CHANGE",
+            "USER_DELETE",
+        ):
+            assert expected_action in recorded_actions
+
+        # Verify read-only HTTP methods are absent (405) and ORM modification raises RuntimeError
+        assert (await ac.delete("/admin/activity-logs", headers=admin_hdrs)).status_code == 405
+        assert (await ac.patch("/admin/activity-logs", json={}, headers=admin_hdrs)).status_code == 405
+
+    first_id = act_items[0]["id"]
+    async with db_core.AsyncSessionLocal() as db:
+        row = (await db.execute(select(AdminActivityLog).where(AdminActivityLog.id == first_id))).scalar_one()
+        row.details = "tampered"
+        with pytest.raises(RuntimeError, match="read-only"):
+            await db.flush()
+        await db.rollback()
+        await db.delete(row)
+        with pytest.raises(RuntimeError, match="read-only"):
+            await db.flush()
+        await db.rollback()
+

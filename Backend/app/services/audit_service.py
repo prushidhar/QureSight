@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -147,19 +148,24 @@ class AuditService:
         date_to: datetime | None = None,
     ) -> tuple[list[AuditLog], int]:
         conditions: list[Any] = []
-        if action:
-            conditions.append(AuditLog.action == action.strip().upper())
-        if outcome:
+        if action and action.strip():
+            cleaned_action = re.sub(r"[\s-]+", "_", action.strip().upper())
+            conditions.append(AuditLog.action.ilike(f"%{cleaned_action}%"))
+        if outcome and outcome.strip():
             conditions.append(AuditLog.outcome == outcome.strip().upper())
-        if actor_role:
-            role_filter = actor_role.strip().upper()
-            if role_filter in {ROLE_ADMIN, ROLE_CLINICIAN, ROLE_LAB_TECH, ROLE_PATIENT, "ANONYMOUS", "SYSTEM"}:
+        if actor_role and actor_role.strip():
+            raw_role = actor_role.strip().upper()
+            if raw_role in {"ANONYMOUS", "SYSTEM"}:
+                conditions.append(AuditLog.actor_role == raw_role)
+            else:
+                role_filter = normalize_role(raw_role)
                 conditions.append(AuditLog.actor_role == role_filter)
-        if resource_type:
-            conditions.append(AuditLog.resource_type == resource_type.strip().lower())
+        if resource_type and resource_type.strip():
+            cleaned_resource = resource_type.strip().lower().replace(" ", "_")
+            conditions.append(AuditLog.resource_type.ilike(f"%{cleaned_resource}%"))
         if actor_user_id is not None:
             conditions.append(AuditLog.actor_user_id == actor_user_id)
-        if request_id:
+        if request_id and request_id.strip():
             conditions.append(AuditLog.request_id == request_id.strip())
         if date_from is not None:
             conditions.append(AuditLog.created_at >= date_from)
@@ -182,6 +188,8 @@ class AuditService:
             .limit(limit)
         )
         rows = list((await db.execute(data_stmt)).scalars().all())
+        if offset == 0 and len(rows) > total:
+            total = len(rows)
         return rows, total
 
 
