@@ -171,18 +171,30 @@ test("R4 privacy: all /api/ai and /api/chat routes default to local-only with ze
   assert.match(synthSrc, /source:\s*"local-deterministic-engine"/, "synthesize-analysis must disclose local-deterministic-engine source");
 });
 
-test("R5 core clinician, lab-tech, and CKD screens use direct tKey localization and accessible alert/voice controls", () => {
-  const pages = [
+test("R5 core clinician, lab-tech, CKD, intake hub, history, and patient screens use direct tKey localization", () => {
+  const alertPages = [
     "../src/app/(app)/predict/chronic-kidney/page.tsx",
     "../src/app/(app)/doctor/page.tsx",
     "../src/app/(app)/lab/page.tsx",
   ];
-  for (const rel of pages) {
+  for (const rel of alertPages) {
     const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
     assert.match(src, /useLanguage/, `${rel} must use useLanguage()`);
     assert.match(src, /tKey\(/, `${rel} must render strings via tKey()`);
     assert.match(src, /data-no-translate="true"/, `${rel} must opt out of DOM MutationObserver rewriting`);
     assert.match(src, /AccessibleAlertBanner/, `${rel} must use AccessibleAlertBanner for icon+text+ARIA alerts`);
     assert.match(src, /VoiceStatusControls/, `${rel} must expose privacy-safe VoiceStatusControls`);
+  }
+
+  const directPages = [
+    "../src/app/(app)/predict/page.tsx",
+    "../src/app/(app)/history/page.tsx",
+    "../src/app/(app)/patient/page.tsx",
+  ];
+  for (const rel of directPages) {
+    const src = fs.readFileSync(path.resolve(__dirname, rel), "utf8");
+    assert.match(src, /useLanguage/, `${rel} must use useLanguage()`);
+    assert.match(src, /tKey\(/, `${rel} must render strings via tKey()`);
+    assert.match(src, /data-no-translate="true"/, `${rel} must opt out of DOM MutationObserver rewriting`);
   }
 });

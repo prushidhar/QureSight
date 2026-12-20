@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { showToast } from "@/components/common/ToastNotification";
 import { validatePatientDemographics } from "@/lib/clinicalValidation";
+import { useLanguage } from "@/context/LanguageContext";
 
 const TERMINAL_AGE_BOUNDS: Record<string, { min: number; max: number; label: string }> = {
   "/predict/breast-cancer": { min: 18, max: 110, label: "Breast Cytology Screening" },
@@ -224,6 +225,7 @@ const TERMINALS: DiagnosticTerminal[] = [
 
 export default function PatientIntakePage() {
   const router = useRouter();
+  const { tKey } = useLanguage();
   const [selectedGroup, setSelectedGroup] = useState<CategoryGroup>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [patientId, setPatientId] = useState("QS-2026-0000");
@@ -251,10 +253,10 @@ export default function PatientIntakePage() {
       contextLabel: bounds.label,
     });
     if (!ageCheck.valid) {
-      const msg = ageCheck.errorList[0] || `Please enter a valid patient age (${bounds.min}-${bounds.max} years).`;
+      const msg = ageCheck.errorList[0] || tKey("intake.invalidAgeFallback", { min: bounds.min, max: bounds.max });
       setAgeError(msg);
       showToast({
-        title: "Invalid Patient Age",
+        title: tKey("intake.invalidAgeTitle"),
         message: msg,
         type: "warning",
       });
@@ -289,7 +291,7 @@ export default function PatientIntakePage() {
   });
 
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-6 pb-16">
+    <div data-no-translate="true" className="w-full max-w-7xl mx-auto space-y-6 pb-16">
       {/* ========================================================================= */}
       {/* 1. CLINICAL INTAKE HEADER */}
       {/* ========================================================================= */}
@@ -298,21 +300,21 @@ export default function PatientIntakePage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#E6F7F4] border border-[#00B489]/30 text-[#006766] text-xs font-semibold shadow-2xs">
-              <ClipboardList size={13} className="text-[#00B489]" />
-              <span>Point-of-Care Patient Intake</span>
+              <ClipboardList size={13} className="text-[#00B489]" aria-hidden={true} />
+              <span>{tKey("intake.badge")}</span>
             </div>
             <h1 className="font-sans text-2xl sm:text-3xl font-extrabold tracking-tight text-[#082827]">
-              Clinical Screening Terminals
+              {tKey("intake.title")}
             </h1>
             <p className="text-xs sm:text-sm text-[#5A7470] font-normal leading-relaxed">
-              Register patient intake demographics and select an active diagnostic studio for hybrid quantum-classical algorithmic evaluation.
+              {tKey("intake.subtitle")}
             </p>
           </div>
 
           {/* Quick Demographics Intake Capsule */}
           <div className="flex flex-wrap items-center gap-3.5 p-4 rounded-2xl bg-white/90 border border-[#DFEBE8] shadow-2xs text-xs backdrop-blur-xs">
             <div className="space-y-1">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#5A7470]">Case Identifier</label>
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#5A7470]">{tKey("intake.caseId")}</label>
               <div className="flex items-center gap-1.5">
                 <span className="font-mono font-bold text-[#006766] bg-[#F2F7F6] px-2.5 py-1 rounded-lg border border-[#DFEBE8]">
                   {patientId}
@@ -320,11 +322,11 @@ export default function PatientIntakePage() {
                 <button
                   type="button"
                   onClick={regeneratePatientId}
-                  title="Generate new patient ID"
-                  aria-label="Generate new patient ID"
+                  title={tKey("intake.regenIdAria")}
+                  aria-label={tKey("intake.regenIdAria")}
                   className="p-1 rounded-lg hover:bg-[#E6F4F1] text-[#5A7470] hover:text-[#006766] transition-colors cursor-pointer"
                 >
-                  <RotateCcw size={13} />
+                  <RotateCcw size={13} aria-hidden={true} />
                 </button>
               </div>
             </div>
@@ -332,11 +334,11 @@ export default function PatientIntakePage() {
             <div className="w-px h-8 bg-[#DFEBE8] hidden sm:block" />
 
             <div className="space-y-1">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#5A7470]">Age / Sex</label>
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#5A7470]">{tKey("intake.ageSex")}</label>
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
-                  aria-label="Patient age in years"
+                  aria-label={tKey("intake.ageAria")}
                   value={patientAge}
                   onChange={(e) => {
                     setPatientAge(e.target.value);
@@ -350,13 +352,13 @@ export default function PatientIntakePage() {
                   max="110"
                 />
                 <select
-                  aria-label="Patient biological sex"
+                  aria-label={tKey("intake.sexAria")}
                   value={patientSex}
                   onChange={(e) => setPatientSex(e.target.value as "Male" | "Female")}
                   className="bg-white px-2 py-1 rounded-lg border border-[#DFEBE8] font-semibold text-[#082827]"
                 >
-                  <option value="Male">M</option>
-                  <option value="Female">F</option>
+                  <option value="Male">{tKey("intake.sexMale")}</option>
+                  <option value="Female">{tKey("intake.sexFemale")}</option>
                 </select>
               </div>
               {ageError && (
@@ -369,8 +371,8 @@ export default function PatientIntakePage() {
             <div className="w-px h-8 bg-[#DFEBE8] hidden sm:block" />
 
             <div className="space-y-1">
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#5A7470]">Triage Priority</label>
-              <div className="flex items-center gap-1">
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-[#5A7470]">{tKey("intake.triage")}</label>
+              <div className="flex flex-wrap items-center gap-1">
                 {(["Routine", "Expedited", "STAT"] as const).map((lvl) => (
                   <button
                     key={lvl}
@@ -386,7 +388,11 @@ export default function PatientIntakePage() {
                         : "bg-white text-[#5A7470] border border-[#DFEBE8] hover:text-[#082827]"
                     }`}
                   >
-                    {lvl}
+                    {lvl === "Routine"
+                      ? tKey("intake.triageRoutine")
+                      : lvl === "Expedited"
+                      ? tKey("intake.triageExpedited")
+                      : tKey("intake.triageStat")}
                   </button>
                 ))}
               </div>
@@ -397,31 +403,31 @@ export default function PatientIntakePage() {
         {/* Operational Telemetry Highlights */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-[#DFEBE8]/80 text-xs">
           <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F7FAF9]/60">
-            <CheckCircle2 size={15} className="text-[#00B489]" />
+            <CheckCircle2 size={15} className="text-[#00B489]" aria-hidden={true} />
             <div>
-              <div className="font-bold text-[#082827]">8 Online Terminals</div>
-              <div className="text-[11px] text-[#5A7470]">Validated clinical cohorts</div>
+              <div className="font-bold text-[#082827]">{tKey("intake.statOnline")}</div>
+              <div className="text-[11px] text-[#5A7470]">{tKey("intake.statOnlineSub")}</div>
             </div>
           </div>
           <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F7FAF9]/60">
-            <Layers size={15} className="text-[#006766]" />
+            <Layers size={15} className="text-[#006766]" aria-hidden={true} />
             <div>
-              <div className="font-bold text-[#082827]">Multimodal Support</div>
-              <div className="text-[11px] text-[#5A7470]">ECG, Biopsy, CXR, Labs</div>
+              <div className="font-bold text-[#082827]">{tKey("intake.statMultimodal")}</div>
+              <div className="text-[11px] text-[#5A7470]">{tKey("intake.statMultimodalSub")}</div>
             </div>
           </div>
           <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F7FAF9]/60">
-            <ShieldCheck size={15} className="text-[#00B489]" />
+            <ShieldCheck size={15} className="text-[#00B489]" aria-hidden={true} />
             <div>
-              <div className="font-bold text-[#082827]">Dual Hybrid Engine</div>
-              <div className="text-[11px] text-[#5A7470]">PennyLane VQC + ML Baselines</div>
+              <div className="font-bold text-[#082827]">{tKey("intake.statHybrid")}</div>
+              <div className="text-[11px] text-[#5A7470]">{tKey("intake.statHybridSub")}</div>
             </div>
           </div>
           <div className="flex items-center gap-2 p-2.5 rounded-xl bg-[#F7FAF9]/60">
-            <Clock size={15} className="text-[#006766]" />
+            <Clock size={15} className="text-[#006766]" aria-hidden={true} />
             <div>
-              <div className="font-bold text-[#082827]">Zero-Mock Telemetry</div>
-              <div className="text-[11px] text-[#5A7470]">Live computational execution</div>
+              <div className="font-bold text-[#082827]">{tKey("intake.statZeroMock")}</div>
+              <div className="text-[11px] text-[#5A7470]">{tKey("intake.statZeroMockSub")}</div>
             </div>
           </div>
         </div>
@@ -442,7 +448,7 @@ export default function PatientIntakePage() {
                 : "text-[#5A7470] hover:text-[#082827]"
             }`}
           >
-            All Modalities (8)
+            {tKey("intake.filterAll")}
           </button>
           <button
             type="button"
@@ -453,7 +459,7 @@ export default function PatientIntakePage() {
                 : "text-[#5A7470] hover:text-[#082827]"
             }`}
           >
-            Cardiopulmonary (2)
+            {tKey("intake.filterCardio")}
           </button>
           <button
             type="button"
@@ -464,7 +470,7 @@ export default function PatientIntakePage() {
                 : "text-[#5A7470] hover:text-[#082827]"
             }`}
           >
-            Oncology (1)
+            {tKey("intake.filterOncology")}
           </button>
           <button
             type="button"
@@ -475,7 +481,7 @@ export default function PatientIntakePage() {
                 : "text-[#5A7470] hover:text-[#082827]"
             }`}
           >
-            Metabolic & Renal (3)
+            {tKey("intake.filterMetabolic")}
           </button>
           <button
             type="button"
@@ -486,16 +492,17 @@ export default function PatientIntakePage() {
                 : "text-[#5A7470] hover:text-[#082827]"
             }`}
           >
-            Radiology & Neuro (2)
+            {tKey("intake.filterNeuro")}
           </button>
         </div>
 
         {/* Live Search Input */}
-        <div className="relative min-w-[260px]">
-          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A7470]" />
+        <div className="relative w-full md:w-auto md:min-w-[260px]">
+          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A7470]" aria-hidden={true} />
           <input
             type="text"
-            placeholder="Search condition, modality, department..."
+            aria-label={tKey("intake.searchAria")}
+            placeholder={tKey("intake.searchPlaceholder")}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-4 py-2 bg-white rounded-xl border border-[#DFEBE8] text-xs text-[#082827] placeholder:text-[#5A7470]/70 focus:outline-none focus:border-[#006766] transition-colors"
@@ -577,8 +584,8 @@ export default function PatientIntakePage() {
                   onClick={() => handleLaunchTerminal(term.route)}
                   className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#F2F7F6] group-hover:bg-gradient-to-r group-hover:from-[#006766] group-hover:to-[#0A4F46] text-[#006766] group-hover:text-white font-semibold text-xs transition-all duration-200 cursor-pointer shadow-2xs group-hover:shadow-md group-hover:shadow-[#006766]/20 active:scale-98"
                 >
-                  <span>Launch Diagnostic Studio</span>
-                  <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  <span>{tKey("intake.launchBtn")}</span>
+                  <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" aria-hidden={true} />
                 </button>
               </div>
             </div>
@@ -588,9 +595,9 @@ export default function PatientIntakePage() {
 
       {filteredTerminals.length === 0 && (
         <div className="text-center py-16 rounded-3xl border border-dashed border-[#DFEBE8] bg-[#F7FAF9] space-y-2">
-          <Filter size={24} className="mx-auto text-[#5A7470]" />
-          <h4 className="text-sm font-bold text-[#082827]">No diagnostic terminals matched your filter</h4>
-          <p className="text-xs text-[#5A7470]">Try changing the category or clearing the search query.</p>
+          <Filter size={24} className="mx-auto text-[#5A7470]" aria-hidden={true} />
+          <h4 className="text-sm font-bold text-[#082827]">{tKey("intake.emptyTitle")}</h4>
+          <p className="text-xs text-[#5A7470]">{tKey("intake.emptyDesc")}</p>
           <button
             type="button"
             onClick={() => {
@@ -599,7 +606,7 @@ export default function PatientIntakePage() {
             }}
             className="mt-2 text-xs font-semibold text-[#006766] hover:underline"
           >
-            Reset Filters
+            {tKey("intake.resetFilters")}
           </button>
         </div>
       )}

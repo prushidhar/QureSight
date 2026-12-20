@@ -34,9 +34,11 @@ import { AuthService } from "@/services/auth.service";
 import { downloadCombinedReport, type ReportPayload, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
 import { getBatchSessions, type BatchSession, exportBatchAsCSV, exportBatchAsJSON, exportBatchAsPdfZip } from "@/services/batch.service";
 import { showToast } from "@/components/common/ToastNotification";
+import { useLanguage } from "@/context/LanguageContext";
 
 export default function HistoryPage() {
   const router = useRouter();
+  const { tKey } = useLanguage();
   const [predictions, setPredictions] = useState<StoredPrediction[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<"ALL" | "High" | "Low">("ALL");
@@ -109,22 +111,22 @@ export default function HistoryPage() {
 
   if (isRoleBlocked) {
     return (
-      <div className="max-w-2xl mx-auto mt-12 p-8 bg-white rounded-3xl border border-amber-200 shadow-sm space-y-4">
+      <div data-no-translate="true" className="max-w-2xl mx-auto mt-12 p-8 bg-white rounded-3xl border border-amber-200 shadow-sm space-y-4">
         <div className="flex items-center gap-3 text-amber-700">
-          <Lock size={22} />
+          <Lock size={22} aria-hidden={true} />
           <div>
-            <h1 className="text-xl font-bold text-[#082827]">403 Forbidden — Patient History Restricted</h1>
-            <p className="text-xs text-[#5A7470] font-mono">Admin Raw Patient Data Isolation (R4)</p>
+            <h1 className="text-xl font-bold text-[#082827]">{tKey("history.blockedTitle")}</h1>
+            <p className="text-xs text-[#5A7470] font-mono">{tKey("history.blockedSub")}</p>
           </div>
         </div>
         <p className="text-sm text-[#5A7470]">
-          Administrator accounts manage roles, clinician assignments, and audit metadata only, and are denied access to raw patient lab, ECG, and screening histories by default.
+          {tKey("history.blockedDesc")}
         </p>
         <Link
           href="/admin"
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#006766] text-white text-xs font-semibold"
         >
-          Open Admin &amp; Audit Console
+          {tKey("history.openAdminBtn")}
         </Link>
       </div>
     );
@@ -556,6 +558,7 @@ export default function HistoryPage() {
 
   return (
     <motion.div
+      data-no-translate="true"
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
@@ -568,14 +571,14 @@ export default function HistoryPage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E6F7F4] border border-[#00B489]/30 text-xs font-semibold text-[#006766]">
-              <span className="w-2 h-2 rounded-full bg-[#00B489] animate-pulse" />
-              <span>Permanent Medical Records · Certified Audit Log</span>
+              <span className="w-2 h-2 rounded-full bg-[#00B489] animate-pulse shrink-0" />
+              <span>{tKey("history.badge")}</span>
             </div>
             <h1 className="font-sans text-2xl sm:text-3xl font-extrabold text-[#082827] tracking-tight">
-              Patient Screening History
+              {tKey("history.pageTitle")}
             </h1>
             <p className="text-xs sm:text-sm text-[#5A7470] font-normal leading-relaxed">
-              Certified immutable clinical ledger of dual-engine quantum and classical diagnostic evaluations.
+              {tKey("history.subtitle")}
             </p>
           </div>
 
@@ -590,7 +593,7 @@ export default function HistoryPage() {
                     scopeMode === "own" ? "bg-[#006766] text-white" : "text-[#5A7470]"
                   }`}
                 >
-                  My Records
+                  {tKey("history.scopeOwn")}
                 </button>
                 <button
                   type="button"
@@ -599,7 +602,7 @@ export default function HistoryPage() {
                     scopeMode === "org" ? "bg-[#082827] text-white" : "text-[#5A7470]"
                   }`}
                 >
-                  Org Scope
+                  {tKey("history.scopeOrg")}
                 </button>
               </div>
             )}
@@ -608,26 +611,26 @@ export default function HistoryPage() {
               disabled={isExportingServer}
               onClick={handleServerJsonExport}
               className="px-3.5 py-2 rounded-xl bg-[#F7FAF9] hover:bg-[#E6F7F4] border border-[#DFEBE8] hover:border-[#006766]/40 text-[#082827] font-semibold text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Server-authorized export (audited)"
+              title={tKey("history.exportJson")}
             >
-              <FileJson size={13} className="text-[#006766]" />
-              <span>{isExportingServer ? "Exporting..." : "Authorized JSON"}</span>
+              <FileJson size={13} className="text-[#006766]" aria-hidden={true} />
+              <span>{isExportingServer ? tKey("history.exportingJson") : tKey("history.exportJson")}</span>
             </button>
             <button
               type="button"
               onClick={handleExportAllCSV}
               className="px-3.5 py-2 rounded-xl bg-[#F7FAF9] hover:bg-[#E6F7F4] border border-[#DFEBE8] hover:border-[#006766]/40 text-[#082827] font-semibold text-xs transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Download entire screening ledger as CSV"
+              title={tKey("history.exportCsv")}
             >
-              <Download size={13} className="text-[#006766]" />
-              <span>Export Ledger (CSV)</span>
+              <Download size={13} className="text-[#006766]" aria-hidden={true} />
+              <span>{tKey("history.exportCsv")}</span>
             </button>
             <Link
               href="/predict"
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#006766] to-[#0D4F46] hover:from-[#084E4D] hover:to-[#0A3D36] text-white font-semibold text-xs tracking-wider transition-all shadow-md shadow-[#006766]/20 flex items-center gap-1.5 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
             >
-              <Sparkles size={13} className="text-[#00B489]" />
-              <span>Start New Screening</span>
+              <Sparkles size={13} className="text-[#00B489]" aria-hidden={true} />
+              <span>{tKey("history.newScreening")}</span>
             </Link>
           </div>
         </div>
@@ -635,14 +638,14 @@ export default function HistoryPage() {
         {rbacDeniedMsg && (
           <div className="mt-4 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 font-medium">
-              <Lock size={15} className="text-amber-700 shrink-0" />
+              <Lock size={15} className="text-amber-700 shrink-0" aria-hidden={true} />
               <span>{rbacDeniedMsg}</span>
             </div>
             <Link
               href="/predict/heart-disease"
               className="px-3 py-1.5 rounded-xl bg-[#082827] text-white font-semibold hover:bg-[#0D3C3A]"
             >
-              Open ECG Research Signal Studio →
+              {tKey("history.openEcgStudio")}
             </Link>
           </div>
         )}
@@ -651,52 +654,52 @@ export default function HistoryPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5 pt-5 mt-5 border-t border-[#DFEBE8]/80">
           <div className="p-3.5 rounded-2xl bg-[#F7FAF9]/90 border border-[#DFEBE8]/70 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#5A7470]">
-              <History size={14} className="text-[#006766]" />
-              <span>Certified Screenings</span>
+              <History size={14} className="text-[#006766]" aria-hidden={true} />
+              <span>{tKey("history.kpiCertified")}</span>
             </div>
             <div className="font-sans text-xl font-bold text-[#082827]">
-              {predictions.length} Patients
+              {tKey("history.kpiPatientsCount", { count: predictions.length })}
             </div>
-            <p className="text-[11px] text-[#5A7470]">Permanent historical records</p>
+            <p className="text-[11px] text-[#5A7470]">{tKey("history.kpiCertifiedSub")}</p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-red-50/70 border border-red-200/70 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-red-700">
-              <AlertTriangle size={14} className="text-red-600" />
-              <span>High Risk Cases</span>
+              <AlertTriangle size={14} className="text-red-600" aria-hidden={true} />
+              <span>{tKey("history.kpiHighRisk")}</span>
             </div>
             <div className="font-sans text-xl font-bold text-red-800">
               {highRiskCount} ({predictions.length > 0 ? Math.round((highRiskCount / predictions.length) * 100) : 0}%)
             </div>
-            <p className="text-[11px] text-red-700">Immediate clinical triage</p>
+            <p className="text-[11px] text-red-700">{tKey("history.kpiHighRiskSub")}</p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200/70 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-              <ShieldCheck size={14} className="text-emerald-600" />
-              <span>Low Risk Cases</span>
+              <ShieldCheck size={14} className="text-emerald-600" aria-hidden={true} />
+              <span>{tKey("history.kpiLowRisk")}</span>
             </div>
             <div className="font-sans text-xl font-bold text-emerald-800">
               {lowRiskCount} ({predictions.length > 0 ? Math.round((lowRiskCount / predictions.length) * 100) : 0}%)
             </div>
-            <p className="text-[11px] text-emerald-700">Physiological baseline</p>
+            <p className="text-[11px] text-emerald-700">{tKey("history.kpiLowRiskSub")}</p>
           </div>
 
           <div className="p-3.5 rounded-2xl bg-[#E6F7F4]/70 border border-[#00B489]/30 space-y-1">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#006766]">
-              <Sparkles size={14} className="text-[#00B489]" />
-              <span>Algorithmic Concordance</span>
+              <Sparkles size={14} className="text-[#00B489]" aria-hidden={true} />
+              <span>{tKey("history.kpiConcordance")}</span>
             </div>
             <div className="font-sans text-xl font-bold text-[#006766]">
-              {concordanceRate}% Agreement
+              {tKey("history.kpiAgreement", { pct: concordanceRate })}
             </div>
-            <p className="text-[11px] text-[#5A7470]">Dual-engine verification</p>
+            <p className="text-[11px] text-[#5A7470]">{tKey("history.kpiConcordanceSub")}</p>
           </div>
         </div>
       </div>
 
       {/* View Switcher: Individual Patients vs Batch Screening Sessions */}
-      <div className="flex items-center gap-2 p-1 bg-[#F2F7F6] rounded-xl border border-[#DFEBE8] w-fit">
+      <div className="flex flex-wrap items-center gap-2 p-1 bg-[#F2F7F6] rounded-xl border border-[#DFEBE8] w-full sm:w-fit">
         <button
           type="button"
           onClick={() => setActiveHistoryTab("individual")}
@@ -706,8 +709,8 @@ export default function HistoryPage() {
               : "text-[#5A7470] hover:text-[#082827]"
           }`}
         >
-          <User size={13} />
-          <span>Individual Screenings ({predictions.length})</span>
+          <User size={13} aria-hidden={true} />
+          <span>{tKey("history.tabIndividual", { count: predictions.length })}</span>
         </button>
         <button
           type="button"
@@ -718,8 +721,8 @@ export default function HistoryPage() {
               : "text-[#5A7470] hover:text-[#082827]"
           }`}
         >
-          <Users size={13} />
-          <span>Batch Screening Sessions ({batchSessions.length})</span>
+          <Users size={13} aria-hidden={true} />
+          <span>{tKey("history.tabBatch", { count: batchSessions.length })}</span>
         </button>
       </div>
 
@@ -729,10 +732,11 @@ export default function HistoryPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full min-w-0">
             {/* Search */}
             <div className="relative max-w-sm w-full">
-              <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A7470]" />
+              <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#5A7470]" aria-hidden={true} />
               <input
                 type="text"
-                placeholder="Search by Patient Name, Case ID, Cohort..."
+                aria-label={tKey("history.searchAria")}
+                placeholder={tKey("history.searchPlaceholder")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full h-10 pl-9 pr-8 rounded-xl bg-white border border-[#DFEBE8] text-xs text-[#082827] placeholder:text-[#5A7470]/60 focus:outline-none focus:border-[#006766] shadow-2xs font-sans transition-all"
@@ -740,16 +744,17 @@ export default function HistoryPage() {
               {searchQuery && (
                 <button
                   type="button"
+                  aria-label={tKey("history.clearSearchAria")}
                   onClick={() => setSearchQuery("")}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5A7470] hover:text-[#082827] cursor-pointer"
                 >
-                  <X size={13} />
+                  <X size={13} aria-hidden={true} />
                 </button>
               )}
             </div>
 
             {/* Risk Filter Buttons */}
-            <div className="flex items-center gap-1.5 p-1 bg-[#F2F7F6] rounded-xl border border-[#DFEBE8] text-xs font-sans shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#F2F7F6] rounded-xl border border-[#DFEBE8] text-xs font-sans shrink-0">
               <button
                 type="button"
                 onClick={() => setRiskFilter("ALL")}
@@ -759,7 +764,7 @@ export default function HistoryPage() {
                     : "text-[#5A7470] hover:text-[#082827]"
                 }`}
               >
-                All Cases ({predictions.length})
+                {tKey("history.filterAll", { count: predictions.length })}
               </button>
               <button
                 type="button"
@@ -770,7 +775,7 @@ export default function HistoryPage() {
                     : "text-[#5A7470] hover:text-[#082827]"
                 }`}
               >
-                High Risk ({highRiskCount})
+                {tKey("history.filterHigh", { count: highRiskCount })}
               </button>
               <button
                 type="button"
@@ -781,7 +786,7 @@ export default function HistoryPage() {
                     : "text-[#5A7470] hover:text-[#082827]"
                 }`}
               >
-                Low Risk ({lowRiskCount})
+                {tKey("history.filterLow", { count: lowRiskCount })}
               </button>
             </div>
           </div>
@@ -790,14 +795,14 @@ export default function HistoryPage() {
       {predictions.length === 0 ? (
         <div className="p-8 sm:p-12 rounded-2xl bg-white border border-[#DFEBE8] shadow-[0_4px_20px_-8px_rgba(0,103,102,0.05)] text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-[#E6F7F4] border border-[#00B489]/30 text-[#006766] mx-auto flex items-center justify-center">
-            <Inbox size={24} className="text-[#006766]" />
+            <Inbox size={24} className="text-[#006766]" aria-hidden={true} />
           </div>
           <div className="space-y-1 max-w-md mx-auto">
             <h3 className="font-sans text-lg font-bold text-[#082827]">
-              No screening records found
+              {tKey("history.emptyTitle")}
             </h3>
             <p className="text-xs text-[#5A7470] font-normal leading-relaxed">
-              When you perform screening evaluations in the Breast Cancer Screening Studio or Auscultation Suite, every result is permanently saved to this log.
+              {tKey("history.emptyDesc")}
             </p>
           </div>
           <div className="pt-2">
@@ -805,13 +810,13 @@ export default function HistoryPage() {
               href="/predict/breast-cancer"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#006766] hover:bg-[#0D4F46] text-white font-semibold text-xs tracking-wider transition-all shadow-sm shadow-[#006766]/20 cursor-pointer"
             >
-              <Sparkles size={14} className="text-[#74D0D2]" /> Start New Patient Screening
+              <Sparkles size={14} className="text-[#74D0D2]" aria-hidden={true} /> {tKey("history.newScreening")}
             </Link>
           </div>
         </div>
       ) : filteredPredictions.length === 0 ? (
         <div className="p-8 rounded-2xl bg-white border border-[#DFEBE8] text-center space-y-2">
-          <p className="text-xs text-[#5A7470]">No screening cases match your search query or filter.</p>
+          <p className="text-xs text-[#5A7470]">{tKey("history.emptyFiltered")}</p>
           <button
             type="button"
             onClick={() => {
@@ -820,26 +825,31 @@ export default function HistoryPage() {
             }}
             className="text-xs font-semibold text-[#006766] hover:underline cursor-pointer"
           >
-            Reset search filters
+            {tKey("history.resetFilters")}
           </button>
         </div>
       ) : (
         /* Unified White Clinical Table Card */
         <div className="bg-white rounded-2xl border border-[#DFEBE8] shadow-[0_4px_20px_-8px_rgba(0,103,102,0.05)] overflow-hidden w-full min-w-0">
-          <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-210px)] w-full min-w-0 scrollbar-thin scrollbar-thumb-[#DFEBE8] scrollbar-track-[#F7FAF9]">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={tKey("history.tableRegionAria")}
+            className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-210px)] w-full min-w-0 scrollbar-thin scrollbar-thumb-[#DFEBE8] scrollbar-track-[#F7FAF9]"
+          >
             <table className="w-full text-left text-xs font-sans min-w-[980px]">
               <thead className="sticky top-0 bg-[#F7FAF9]/95 backdrop-blur-xs border-b border-[#DFEBE8] text-[10px] font-mono uppercase tracking-wider text-[#5A7470] z-10">
                 <tr>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Case / Patient ID</th>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Patient Name</th>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Demographics</th>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Clinical Cohort</th>
-                  <th className="py-3 px-3.5 font-semibold text-[#006766] whitespace-nowrap">Hybrid Quantum (VQC)</th>
-                  <th className="py-3 px-3.5 font-semibold text-blue-700 whitespace-nowrap">Classical Benchmark</th>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Key Risk Factor</th>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Consensus</th>
-                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">Test Date</th>
-                  <th className="py-3 px-3.5 font-semibold text-right whitespace-nowrap">Actions</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colCaseId")}</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colName")}</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colDemographics")}</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colCohort")}</th>
+                  <th className="py-3 px-3.5 font-semibold text-[#006766] whitespace-nowrap">{tKey("history.colQuantum")}</th>
+                  <th className="py-3 px-3.5 font-semibold text-blue-700 whitespace-nowrap">{tKey("history.colClassical")}</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colDriver")}</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colConsensus")}</th>
+                  <th className="py-3 px-3.5 font-semibold whitespace-nowrap">{tKey("history.colDate")}</th>
+                  <th className="py-3 px-3.5 font-semibold text-right whitespace-nowrap">{tKey("history.colActions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#DFEBE8]/60 text-[#082827]">

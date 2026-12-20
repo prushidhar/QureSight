@@ -39,6 +39,7 @@ from app.schemas.admin import (
     AdminActivityLogItem,
     AdminActivityLogListResponse,
     AdminCreateUserRequest,
+    AdminPatientDirectoryItem,
     AdminUserListResponse,
     AdminUserSummary,
     AuditLogItem,
@@ -495,6 +496,163 @@ async def update_user_role(
     return _to_admin_user_summary(target)
 
 
+async def _enrich_assignments(db: AsyncSession, rows: List[PatientAssignment]) -> List[PatientAssignmentResponse]:
+    if not rows:
+        return []
+    user_ids = {
+        uid
+        for row in rows
+        for uid in (row.clinician_user_id, row.assigned_by_user_id)
+        if uid is not None
+    }
+    user_map: Dict[int, User] = {}
+    if user_ids:
+        found = (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+        user_map = {u.id: u for u in found}
+    out: List[PatientAssignmentResponse] = []
+    for row in rows:
+        staff = user_map.get(row.clinician_user_id)
+        assigner = user_map.get(row.assigned_by_user_id) if row.assigned_by_user_id is not None else None
+        out.append(
+            PatientAssignmentResponse(
+                id=row.id,
+                patientId=row.patient_id,
+                clinicianUserId=row.clinician_user_id,
+                clinicianName=(staff.full_name or staff.username or staff.email) if staff else None,
+                clinicianRole=normalize_role(staff.role) if staff else None,
+                assignedByUserId=row.assigned_by_user_id,
+                assignedByName=(assigner.full_name or assigner.username or assigner.email) if assigner else None,
+                createdAt=row.created_at,
+            )
+        )
+    return out
+
+
+@router.get("/patient-registry", response_model=List[AdminPatientDirectoryItem])
+async def list_patient_registry_for_admin(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=200),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns non-PHI patient IDs and aggregate record counts only for live Admin assignment selection."""
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_governance", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+
+    buckets: Dict[str, Dict[str, int]] = {}
+
+    def _touch(pid: Optional[str]) -> Optional[Dict[str, int]]:
+        clean = (pid or "").strip()
+        if not clean:
+            return None
+        return buckets.setdefault(
+            clean,
+            {
+                "screenings": 0,
+                "labs": 0,
+                "ecgs": 0,
+                "datasets": 0,
+                "linked": 0,
+                "assigned": 0,
+            },
+        )
+
+    for pid, cnt in (
+        await db.execute(
+            select(Screening.patient_id, func.count(Screening.id))
+            .where(Screening.patient_id.is_not(None))
+            .group_by(Screening.patient_id)
+        )
+    ).all():
+        b = _touch(pid)
+        if b is not None:
+            b["screenings"] = int(cnt)
+
+    for pid, cnt in (
+        await db.execute(
+            select(LabRequest.patient_id, func.count(LabRequest.id))
+            .where(LabRequest.patient_id.is_not(None))
+            .group_by(LabRequest.patient_id)
+        )
+    ).all():
+        b = _touch(pid)
+        if b is not None:
+            b["labs"] = int(cnt)
+
+    for pid, cnt in (
+        await db.execute(
+            select(EcgAnalysisRecord.patient_id, func.count(EcgAnalysisRecord.id))
+            .where(EcgAnalysisRecord.patient_id.is_not(None))
+            .group_by(EcgAnalysisRecord.patient_id)
+        )
+    ).all():
+        b = _touch(pid)
+        if b is not None:
+            b["ecgs"] = int(cnt)
+
+    for pid, cnt in (
+        await db.execute(
+            select(Dataset.patient_id, func.count(Dataset.id))
+            .where(Dataset.patient_id.is_not(None))
+            .group_by(Dataset.patient_id)
+        )
+    ).all():
+        b = _touch(pid)
+        if b is not None:
+            b["datasets"] = int(cnt)
+
+    for (pid,) in (
+        await db.execute(
+            select(User.patient_id).where(User.patient_id.is_not(None), User.role == ROLE_PATIENT)
+        )
+    ).all():
+        b = _touch(pid)
+        if b is not None:
+            b["linked"] = 1
+
+    for pid, cnt in (
+        await db.execute(
+            select(PatientAssignment.patient_id, func.count(PatientAssignment.id))
+            .where(PatientAssignment.patient_id.is_not(None))
+            .group_by(PatientAssignment.patient_id)
+        )
+    ).all():
+        b = _touch(pid)
+        if b is not None:
+            b["assigned"] = int(cnt)
+
+    ordered = sorted(
+        buckets.items(),
+        key=lambda kv: (-(kv[1]["screenings"] + kv[1]["labs"] + kv[1]["ecgs"] + kv[1]["datasets"]), kv[0]),
+    )[:limit]
+
+    await AuditService.record_standalone(
+        action="ASSIGNMENT_DIRECTORY_READ",
+        resource_type="patient_assignment",
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+        detail_code=f"count_{len(ordered)}",
+    )
+    return [
+        AdminPatientDirectoryItem(
+            patientId=pid,
+            screeningsCount=counts["screenings"],
+            labReportsCount=counts["labs"],
+            ecgReportsCount=counts["ecgs"],
+            datasetsCount=counts["datasets"],
+            linkedPatientAccount=bool(counts["linked"]),
+            assignedStaffCount=counts["assigned"],
+        )
+        for pid, counts in ordered
+    ]
+
+
 @router.get("/assignments", response_model=List[PatientAssignmentResponse])
 async def list_patient_assignments(
     request: Request,
@@ -527,7 +685,7 @@ async def list_patient_assignments(
         actor_role=normalize_role(current_user.role),
         request_id=get_request_id(),
     )
-    return rows
+    return await _enrich_assignments(db, rows)
 
 
 @router.post("/assignments", response_model=PatientAssignmentResponse, status_code=status.HTTP_201_CREATED)
@@ -561,7 +719,7 @@ async def create_patient_assignment(
         )
     ).scalar_one_or_none()
     if existing is not None:
-        return existing
+        return (await _enrich_assignments(db, [existing]))[0]
 
     assignment = PatientAssignment(
         patient_id=payload.patientId,
@@ -594,7 +752,7 @@ async def create_patient_assignment(
     )
     await db.commit()
     await db.refresh(assignment)
-    return assignment
+    return (await _enrich_assignments(db, [assignment]))[0]
 
 
 @router.delete("/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)

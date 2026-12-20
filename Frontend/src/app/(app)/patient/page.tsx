@@ -16,6 +16,7 @@ import { AuthService, type UserProfile } from "@/services/auth.service";
 import { LabService, type LabRequestItem, type PatientEcgReportItem } from "@/services/lab.service";
 import { showToast } from "@/components/common/ToastNotification";
 import { getDashboardPathForRole, normalizeUserRole, ROLE_METADATA } from "@/lib/roleRouting";
+import { useLanguage } from "@/context/LanguageContext";
 
 interface PatientScreeningItem {
   id: string;
@@ -31,6 +32,7 @@ interface PatientScreeningItem {
 }
 
 export default function PatientPortalPage() {
+  const { tKey } = useLanguage();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [records, setRecords] = useState<PatientScreeningItem[]>([]);
@@ -169,70 +171,71 @@ export default function PatientPortalPage() {
   if (authorized === false) {
     const actualRole = normalizeUserRole(user?.role);
     return (
-      <div className="max-w-2xl mx-auto mt-10 bg-white rounded-3xl border border-violet-200 p-8 text-center space-y-4 shadow-2xs">
-        <ShieldAlert className="mx-auto text-violet-700" size={36} />
-        <h1 className="text-xl font-bold text-[#082827]">Patient Portal Only</h1>
+      <div data-no-translate="true" className="max-w-2xl mx-auto mt-10 bg-white rounded-3xl border border-violet-200 p-8 text-center space-y-4 shadow-2xs">
+        <ShieldAlert className="mx-auto text-violet-700" size={36} aria-hidden={true} />
+        <h1 className="text-xl font-bold text-[#082827]">{tKey("patient.deniedTitle")}</h1>
         <p className="text-sm text-[#5A7470]">
-          Your server-verified role is <strong>{ROLE_METADATA[actualRole].label}</strong> ({actualRole}). This read-only view is dedicated to <code className="font-mono">PATIENT</code> accounts linked to their own record.
+          {tKey("patient.deniedDesc", { label: ROLE_METADATA[actualRole].label, role: actualRole })}
         </p>
         <Link
           href={getDashboardPathForRole(actualRole)}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-700 text-white text-xs font-semibold hover:bg-violet-800"
         >
-          Go to {ROLE_METADATA[actualRole].label} Dashboard <ArrowRight size={14} />
+          {tKey("patient.goDashboard", { label: ROLE_METADATA[actualRole].label })} <ArrowRight size={14} aria-hidden={true} />
         </Link>
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-10">
+    <div data-no-translate="true" className="max-w-5xl mx-auto space-y-6 pb-10">
       <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 shadow-2xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${ROLE_METADATA.PATIENT.badgeClass}`}>
-              PATIENT PORTAL (READ-ONLY)
+              {tKey("patient.badge")}
             </span>
             <span className="text-[11px] font-mono text-[#5A7470]">/patient</span>
           </div>
           <h1 className="text-2xl font-bold text-[#082827] flex items-center gap-2">
-            <HeartPulse className="text-violet-700" size={24} />
-            My Screening Reports
+            <HeartPulse className="text-violet-700 shrink-0" size={24} aria-hidden={true} />
+            <span>{tKey("patient.title")}</span>
           </h1>
-          <p className="text-xs text-[#5A7470]">
-            Signed in as <strong>{user?.fullName || user?.email || "Patient"}</strong> · Linked Patient ID:{" "}
-            <code className="font-mono font-bold text-[#082827]">
-              {user?.patientId || "Not linked yet (ask an Admin to link your Patient ID)"}
-            </code>
+          <p className="text-xs text-[#5A7470] break-words">
+            {tKey("patient.signedInAs", {
+              name: user?.fullName || user?.email || "Patient",
+              id: user?.patientId || tKey("patient.notLinked"),
+            })}
           </p>
         </div>
         <button
           type="button"
           onClick={() => void loadPatientRecords(true)}
-          className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] text-xs font-semibold text-[#082827] hover:bg-[#F7FAF9] flex items-center gap-1.5 cursor-pointer self-start md:self-auto"
+          className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] text-xs font-semibold text-[#082827] hover:bg-[#F7FAF9] flex items-center gap-1.5 cursor-pointer self-start md:self-auto shrink-0"
         >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh Reports
+          <RefreshCw size={14} className={loading ? "animate-spin" : ""} aria-hidden={true} /> {tKey("patient.refreshBtn")}
         </button>
       </div>
 
       {/* Patient Records */}
       <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-4 shadow-2xs">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
-            <FileText size={16} className="text-violet-700" /> Your Available Reports ({records.length})
+            <FileText size={16} className="text-violet-700 shrink-0" aria-hidden={true} />
+            <span>{tKey("patient.reportsTitle", { count: records.length })}</span>
           </h2>
           <span className="text-[10px] font-mono text-[#5A7470]">
-            Strictly scoped by server `users.patient_id`
+            {tKey("patient.scopedBadge")}
           </span>
         </div>
 
         {records.length === 0 ? (
           <div className="p-8 rounded-2xl bg-[#F7FAF9] border border-[#DFEBE8] text-center space-y-1">
-            <p className="text-sm font-semibold text-[#082827]">No screening reports linked yet</p>
+            <p className="text-sm font-semibold text-[#082827]">{tKey("patient.noReportsTitle")}</p>
             <p className="text-xs text-[#5A7470]">
               {user?.patientId
-                ? `No completed clinician screenings exist yet for Patient ID ${user.patientId}.`
-                : "An administrator must link your account to your assigned Patient ID in /admin."}
+                ? tKey("patient.noReportsLinked", { id: user.patientId })
+                : tKey("patient.noReportsUnlinked")}
             </p>
           </div>
         ) : (
@@ -242,7 +245,7 @@ export default function PatientPortalPage() {
                 key={rec.id}
                 className="p-4 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
               >
-                <div className="space-y-1">
+                <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-sm text-[#082827]">{rec.diseaseType || "Clinical Screening"}</span>
                     <span
@@ -258,12 +261,12 @@ export default function PatientPortalPage() {
                     </span>
                   </div>
                   <div className="text-xs text-[#5A7470]">
-                    Result: <strong>{rec.classicalPrediction || rec.quantumPrediction || "Pending"}</strong>
+                    {tKey("patient.resultLabel")} <strong>{rec.classicalPrediction || rec.quantumPrediction || "Pending"}</strong>
                     {rec.createdAt ? ` · ${new Date(rec.createdAt).toLocaleString()}` : ""}
                   </div>
                   {rec.clinicalNote && (
                     <div className="text-xs text-[#082827] bg-white border border-[#DFEBE8] rounded-xl px-3 py-2 mt-1">
-                      Clinician Note: {rec.clinicalNote}
+                      {tKey("patient.clinicianNote", { note: rec.clinicalNote })}
                     </div>
                   )}
                 </div>
@@ -272,33 +275,35 @@ export default function PatientPortalPage() {
                   onClick={() => void handleDownloadOwnReport(rec.id)}
                   className="px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shrink-0"
                 >
-                  <Download size={14} /> Download Report
+                  <Download size={14} aria-hidden={true} /> {tKey("patient.downloadReport")}
                 </button>
               </div>
             ))}
           </div>
         )}
         <p className="text-[11px] text-[#5A7470] border-t border-[#DFEBE8] pt-3">
-          Disclaimer: QureSight assists clinicians and does not replace professional medical advice or diagnosis.
+          {tKey("patient.disclaimer")}
         </p>
       </div>
 
       {/* Profile & Personal Information */}
       <form onSubmit={handleSaveProfile} className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
-        <h2 className="text-sm font-bold text-[#082827]">My Profile &amp; Permitted Personal Details</h2>
+        <h2 className="text-sm font-bold text-[#082827]">{tKey("patient.profileTitle")}</h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
             type="text"
+            aria-label={tKey("patient.fullNamePlaceholder")}
             value={fullNameDraft}
             onChange={(e) => setFullNameDraft(e.target.value)}
-            placeholder="Full Name"
+            placeholder={tKey("patient.fullNamePlaceholder")}
             className="h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
           />
           <input
             type="text"
+            aria-label={tKey("patient.phonePlaceholder")}
             value={phoneDraft}
             onChange={(e) => setPhoneDraft(e.target.value)}
-            placeholder="Phone Number (optional)"
+            placeholder={tKey("patient.phonePlaceholder")}
             className="h-10 px-3 rounded-xl border border-[#DFEBE8] text-xs"
           />
           <button
@@ -306,7 +311,7 @@ export default function PatientPortalPage() {
             disabled={savingProfile}
             className="h-10 px-4 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
-            {savingProfile ? "Saving..." : "Update Personal Info"}
+            {savingProfile ? tKey("patient.savingProfile") : tKey("patient.saveProfile")}
           </button>
         </div>
       </form>
@@ -314,18 +319,18 @@ export default function PatientPortalPage() {
       {/* Doctor-Approved Lab & ECG Reports */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
-          <h2 className="text-sm font-bold text-[#082827]">My Laboratory Reports ({labReports.length})</h2>
+          <h2 className="text-sm font-bold text-[#082827]">{tKey("patient.labsTitle", { count: labReports.length })}</h2>
           {labReports.length === 0 ? (
-            <p className="text-xs text-[#5A7470]">No doctor-approved laboratory reports available yet.</p>
+            <p className="text-xs text-[#5A7470]">{tKey("patient.noLabs")}</p>
           ) : (
             <div className="space-y-2.5">
               {labReports.map((lr) => (
                 <div key={lr.id} className="p-3 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] text-xs space-y-1">
                   <div className="font-bold text-[#082827]">{lr.testType}</div>
                   <div className="font-mono text-[11px] text-[#5A7470]">
-                    {lr.id} · Approved {lr.reviewedAt ? new Date(lr.reviewedAt).toLocaleDateString() : ""}
+                    {lr.id} · {lr.reviewedAt ? new Date(lr.reviewedAt).toLocaleDateString() : ""}
                   </div>
-                  {lr.doctorReviewNotes && <div className="text-[#082827]">Doctor Note: {lr.doctorReviewNotes}</div>}
+                  {lr.doctorReviewNotes && <div className="text-[#082827]">{tKey("patient.doctorNote", { note: lr.doctorReviewNotes })}</div>}
                 </div>
               ))}
             </div>
@@ -333,13 +338,13 @@ export default function PatientPortalPage() {
         </div>
 
         <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
-          <h2 className="text-sm font-bold text-[#082827]">My ECG Reports ({ecgReports.length})</h2>
+          <h2 className="text-sm font-bold text-[#082827]">{tKey("patient.ecgsTitle", { count: ecgReports.length })}</h2>
           {ecgReports.length === 0 ? (
-            <p className="text-xs text-[#5A7470]">No doctor-approved ECG reports available yet.</p>
+            <p className="text-xs text-[#5A7470]">{tKey("patient.noEcgs")}</p>
           ) : (
             <div className="space-y-2.5">
               {ecgReports.map((er) => (
-                <div key={er.id} className="p-3 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] flex items-center justify-between gap-2 text-xs">
+                <div key={er.id} className="p-3 rounded-2xl border border-[#DFEBE8] bg-[#F7FAF9] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div>
                     <div className="font-bold text-[#082827]">{er.predictedRhythm} ({er.leadName})</div>
                     <div className="font-mono text-[11px] text-[#5A7470]">
@@ -351,7 +356,7 @@ export default function PatientPortalPage() {
                     onClick={() => void handleDownloadEcgReport(er.id)}
                     className="px-3 py-1.5 rounded-lg bg-violet-700 text-white text-[11px] font-semibold cursor-pointer"
                   >
-                    Download
+                    {tKey("patient.downloadShort")}
                   </button>
                 </div>
               ))}
@@ -363,7 +368,8 @@ export default function PatientPortalPage() {
       {/* Live Privacy Boundary Verification */}
       <div className="bg-white rounded-3xl border border-[#DFEBE8] p-6 space-y-3 shadow-2xs">
         <h2 className="text-sm font-bold text-[#082827] flex items-center gap-2">
-          <Lock size={15} className="text-violet-700" /> Verify Patient Read-Only Privacy (Server `403 Forbidden`)
+          <Lock size={15} className="text-violet-700 shrink-0" aria-hidden={true} />
+          <span>{tKey("patient.guardTitle")}</span>
         </h2>
         <div className="flex flex-wrap gap-2">
           <button
@@ -382,21 +388,21 @@ export default function PatientPortalPage() {
             }
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-amber-50 text-xs font-semibold cursor-pointer"
           >
-            Test Edit/Create Record (403)
+            {tKey("patient.guardWrite")}
           </button>
           <button
             type="button"
             onClick={() => void runGuardCheck("datasets", () => apiClient.get("/datasets"))}
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-amber-50 text-xs font-semibold cursor-pointer"
           >
-            Test Lab Datasets (403)
+            {tKey("patient.guardDatasets")}
           </button>
           <button
             type="button"
             onClick={() => void runGuardCheck("admin", () => apiClient.get("/admin/audit-logs"))}
             className="px-3.5 py-2 rounded-xl border border-[#DFEBE8] bg-[#F7FAF9] hover:bg-amber-50 text-xs font-semibold cursor-pointer"
           >
-            Test Admin Audit Logs (403)
+            {tKey("patient.guardAdmin")}
           </button>
         </div>
         {Object.entries(guardResults).length > 0 && (

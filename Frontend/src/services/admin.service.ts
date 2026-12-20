@@ -28,8 +28,21 @@ export interface PatientAssignmentItem {
   id: number;
   patientId: string;
   clinicianUserId: number;
+  clinicianName?: string | null;
+  clinicianRole?: string | null;
   assignedByUserId: number | null;
+  assignedByName?: string | null;
   createdAt: string;
+}
+
+export interface AdminPatientDirectoryItem {
+  patientId: string;
+  screeningsCount: number;
+  labReportsCount: number;
+  ecgReportsCount: number;
+  datasetsCount: number;
+  linkedPatientAccount: boolean;
+  assignedStaffCount: number;
 }
 
 export interface AuditLogItem {
@@ -271,6 +284,13 @@ export class AdminService {
   static async listAssignments(limit = 50, offset = 0): Promise<PatientAssignmentItem[]> {
     const res = await apiClient.get<PatientAssignmentItem[]>("/admin/assignments", {
       params: { limit, offset },
+    });
+    return res.data;
+  }
+
+  static async listPatientRegistry(limit = 100): Promise<AdminPatientDirectoryItem[]> {
+    const res = await apiClient.get<AdminPatientDirectoryItem[]>("/admin/patient-registry", {
+      params: { limit },
     });
     return res.data;
   }

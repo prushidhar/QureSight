@@ -17,7 +17,7 @@ flowchart LR
 
     subgraph Client["Next.js 16.5.3 Frontend (App Router, Port 3000)"]
         UI["Clinical Studios (R1/R3)\nBenchmarks (R2) • Role Portals (R4)"]
-        I18N["Local-Only EN/TE/HI Catalog\n500 Keys • 5-Step Tour • 360px A11y"]
+        I18N["Local-Only EN/TE/HI Catalog\n614 Keys • 5-Step Tour • 360px A11y"]
         PDF["One-Page Clinician PDF\n(jsPDF + Top Features + R3 ECG)"]
         NextAPI["Guarded Next.js API Routes\n/api/ai/* • /api/chat • /api/inference/*\n(Auth + Zod + Byte Limit + 20/min 429)"]
     end
@@ -26,7 +26,7 @@ flowchart LR
         Sec["R4 Security & Middleware\nJWT + bcrypt • 4-Role RBAC\nRate Limiter (429) • AuditLog Triggers"]
         Val["Clinical Validation\n42 Range/Age Checks (HTTP 422)"]
         Warm["Lifespan Warm-Up\n(< 316 ms First Request)"]
-        DB[("SQLite / PostgreSQL\nUsers • Screenings\nAppend-Only audit_logs")]
+        DB[("SQLite / PostgreSQL\nUsers • Screenings\nAppend-Only audit_logs +\nadmin_activity_logs")]
     end
 
     subgraph Engines["ML, Signal & Quantum Simulation Layer (Local CPU)"]
@@ -61,9 +61,9 @@ flowchart LR
 | **R1 Disease Intake & Report** | `/predict/chronic-kidney`, `/predict/breast-cancer`, `Frontend/src/lib/pdfReportGenerator.ts` (`downloadOnePageClinicianReport`) | Form + CSV upload, `42` automated HTTP `422` range/age rejections, dual-engine risk stratification, and **single-page clinician PDF** with top contributing features and `"Not a clinical diagnosis"` notice. |
 | **R2 Quantum vs Classical** | `Backend/scripts/benchmark_small_data_cv.py`, `small_data_cv_benchmark.json`, `/benchmarks`, `GET /benchmarks/small-data-cv` | Zero-leakage 5-fold CV on identical features at `100%` / `50%` / `15%` training splits. **Honest result:** classical models lead on mean accuracy/F1 across both datasets and train `537×–2010×` faster; PennyLane `default.qubit` simulator only. |
 | **R3 PhysioNet ECG Module** | `Backend/models_v1/ecg_signal/`, `MitbihEcgSignalPanel.tsx`, `GET /screenings/{id}/report` | Real `mitdb v1.0.0` `360 Hz` MLII recordings (paced records excluded per AAMI EC57). Record-disjoint `16` train / `8` held-out test patients (`19,826` beats): **`97.09%` accuracy** (`Macro-F1 0.9223`). Embeds into the **same** one-page clinician PDF via `ecgSignalContext`. |
-| **R4 RBAC, Validation & Privacy** | `Backend/app/api/dependencies.py`, `core/rate_limiter.py`, `models/audit_log.py`, `Frontend/src/lib/nextApiGuards.ts` | Server-verified 4-role RBAC (`CLINICIAN`, `LAB_TECH`, `PATIENT`, `ADMIN`), ownership scoping, `bcrypt`, append-only `audit_logs` (DB triggers, zero PHI), HTTP `429` + `Retry-After`, local-only AI/translation (zero outbound Gemini/Google Translate calls). |
-| **R5 i18n, Voice & Mobile** | `Frontend/src/lib/i18n/translations.ts`, `voiceAndAudio.ts`, `OnboardingTour.tsx` | `500` EN/TE/HI catalog keys (`273` static `tKey()` refs), direct localization on `/predict/chronic-kidney`, `/doctor`, `/lab`, `/evidence-matrix`, `/vault`, `/settings`; missing Indic voices show a localized text fallback rather than claiming speech played. Verified `0px` overflow and `axe=100%` at `360×800`, with replayable 5-step tour. |
-| **NFR Runtime & Setup** | `scripts/start-local.ps1`, `scripts/run-tests.ps1`, `docker-compose.yml`, `results/demo/nfr-performance-benchmark.json` | Latest run measured first-request worst at **`315.66 ms`** and batch-100 at **`19.1751 s`** (`<30 s` target). Unified suite verifies `90` backend tests (`70.24%` coverage), `11` unit tests, `500` i18n keys, and `tsc`; production build compiles all `63` routes. |
+| **R4 RBAC, Validation & Privacy** | `Backend/app/api/dependencies.py`, `routes/admin.py`, `core/rate_limiter.py`, `models/audit_log.py`, `models/admin_activity_log.py`, `Frontend/src/lib/nextApiGuards.ts` | Server-verified 4-role RBAC (`CLINICIAN`, `LAB_TECH`, `PATIENT`, `ADMIN`), staff **Account Approval queue** (`/admin/approvals`), **live zero-PHI Patient Registry** (`/admin/patient-registry`), ownership scoping, `bcrypt`, append-only `audit_logs` & `admin_activity_logs` (DB triggers, zero PHI), HTTP `429` + `Retry-After`, local-only AI/translation (zero outbound Gemini/Google Translate calls). |
+| **R5 i18n, Voice & Mobile** | `Frontend/src/lib/i18n/translations.ts`, `voiceAndAudio.ts`, `OnboardingTour.tsx` | `614` EN/TE/HI catalog keys (`393` static `tKey()` refs), direct localization on `/predict/chronic-kidney`, `/predict`, `/history`, `/doctor`, `/lab`, `/patient`, `/evidence-matrix`, `/vault`, `/settings`; missing Indic voices show a localized text fallback rather than claiming speech played. Verified `0px` overflow and `axe=100%` at `360×800` across core & `/admin` views, with replayable 5-step tour. |
+| **NFR Runtime & Setup** | `scripts/start-local.ps1`, `scripts/run-tests.ps1`, `docker-compose.yml`, `results/demo/nfr-performance-benchmark.json` | Latest run measured first-request worst at **`315.66 ms`** and batch-100 at **`19.1751 s`** (`<30 s` target). Unified suite verifies `92` backend tests (`69.52%` coverage), `11` unit tests, `614` i18n keys, and `tsc`; production build compiles all `63` routes. |
 
 ### Recorded Demo Evidence
 
@@ -107,4 +107,4 @@ cd Backend
 - **Execution Hardware:** All committed quantum metrics come from local CPU **PennyLane `default.qubit` statevector simulation**. No physical IBM QPU receipt or ZNE run is committed.
 - **Host Blockers (Windows reference host):** Docker Desktop fails (`Virtualization support not detected`; `docker compose config --quiet` passes). Windows TTS provides `en-US`/`en-IN` voices only (no `te-IN`/`hi-IN` audio pack installed; localized text fallback verified).
 - **Security Note:** `npm audit` retains `4` unreachable high findings (`firebase@11.6.0` → `@grpc/grpc-js`; no Firestore/gRPC imports in `Frontend/src/`). Next.js `/api/ai/*` rate limiting is in-memory per runtime instance.
-- **Git Authorship Disclosure:** Commit history on `main` (`137` commits at audit time) is heavily concentrated in one contributor: `prushidhar` (`129`, `94.2%`), `Abhilash_33` (`7`, `5.1%`), `krish` (`1`, `0.7%`). This represents a single-author process gap; no team-member commits were fabricated.
+- **Git Authorship Disclosure:** Commit history on `main` (`140` commits prior to this final release commit) is concentrated in one contributor: `prushidhar` (`131`, `93.6%`), `Abhilash_33` (`8`, `5.7%`), `krish` (`1`, `0.7%`). This represents a single-author concentration caveat; no team-member commits were fabricated.

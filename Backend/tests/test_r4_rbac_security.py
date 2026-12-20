@@ -256,3 +256,78 @@ async def test_four_role_ecg_and_least_privilege_audit_matrix(api_client):
     assert "Confidential Secret Patient Name" not in serialized_logs
     assert "Bearer " not in serialized_logs
     assert "serum_creatinine" not in serialized_logs
+
+
+@pytest.mark.anyio
+async def test_admin_patient_registry_live_counts_zero_phi_and_enriched_assignments(
+    api_client,
+):
+    clin_a, headers_a = await create_user_and_token(role="CLINICIAN", full_name="Dr Live Owner")
+    clin_b, headers_b = await create_user_and_token(role="CLINICIAN", full_name="Dr Live Assignee")
+    _, lab_headers = await create_user_and_token(role="LAB_TECH", full_name="Lab Live Tech")
+    _, patient_headers = await create_user_and_token(
+        role="PATIENT", patient_id="PT-LIVE-DIR-01", full_name="Sensitive Patient Alpha"
+    )
+    admin_user, adm_headers = await create_user_and_token(role="ADMIN", full_name="Gov Admin Live")
+
+    # Seed real screening under clinician A with sensitive name that must NEVER appear in admin directory
+    scr = await api_client.post(
+        "/screenings",
+        json={
+            "patientId": "PT-LIVE-DIR-01",
+            "patientName": "Sensitive Patient Alpha",
+            "diseaseType": "Chronic Kidney Disease (CKD)",
+            "quantumPrediction": "CKD Indicated",
+            "quantumConfidence": 82.0,
+            "classicalPrediction": "CKD Indicated",
+            "classicalConfidence": 86.0,
+            "riskLevel": "High",
+        },
+        headers=headers_a,
+    )
+    assert scr.status_code == 201
+    scr_id = scr.json()["id"]
+
+    # Non-admin roles must be denied (403)
+    for hdrs in (headers_a, lab_headers, patient_headers):
+        assert (await api_client.get("/admin/patient-registry", headers=hdrs)).status_code == 403
+
+    # Admin reads live non-PHI directory
+    reg = await api_client.get("/admin/patient-registry", headers=adm_headers)
+    assert reg.status_code == 200
+    assert "Sensitive Patient Alpha" not in reg.text
+    assert "CKD Indicated" not in reg.text
+    rows = {r["patientId"]: r for r in reg.json()}
+    assert "PT-LIVE-DIR-01" in rows
+    entry = rows["PT-LIVE-DIR-01"]
+    assert entry["screeningsCount"] >= 1
+    assert entry["linkedPatientAccount"] is True
+    assert entry["assignedStaffCount"] == 0
+
+    # Before assignment, clinician B cannot view screening owned by clinician A
+    assert (await api_client.get(f"/screenings/{scr_id}", headers=headers_b)).status_code == 403
+
+    # Admin creates live assignment -> enriched response with staff & admin display names
+    asgn = await api_client.post(
+        "/admin/assignments",
+        json={"patient_id": "PT-LIVE-DIR-01", "clinician_user_id": clin_b.id},
+        headers=adm_headers,
+    )
+    assert asgn.status_code == 201
+    asgn_data = asgn.json()
+    assert asgn_data["clinicianName"] == "Dr Live Assignee"
+    assert asgn_data["clinicianRole"] == "CLINICIAN"
+    assert asgn_data["assignedByName"] == "Gov Admin Live"
+    assert asgn_data["assignedByUserId"] == admin_user.id
+
+    # Registry count reflects assignment immediately
+    reg_after = {r["patientId"]: r for r in (await api_client.get("/admin/patient-registry", headers=adm_headers)).json()}
+    assert reg_after["PT-LIVE-DIR-01"]["assignedStaffCount"] == 1
+
+    # Clinician B can now access assigned patient's screening
+    assert (await api_client.get(f"/screenings/{scr_id}", headers=headers_b)).status_code == 200
+
+    # Revoke assignment -> immediate 403 again for clinician B
+    assert (await api_client.delete(f"/admin/assignments/{asgn_data['id']}", headers=adm_headers)).status_code == 204
+    assert (await api_client.get(f"/screenings/{scr_id}", headers=headers_b)).status_code == 403
+    assert clin_a.id != clin_b.id

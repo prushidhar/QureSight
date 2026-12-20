@@ -122,13 +122,26 @@ class PatientAssignmentResponse(BaseModel):
     id: int
     patientId: str = Field(..., serialization_alias="patientId", validation_alias="patient_id")
     clinicianUserId: int = Field(..., serialization_alias="clinicianUserId", validation_alias="clinician_user_id")
+    clinicianName: Optional[str] = Field(default=None, serialization_alias="clinicianName")
+    clinicianRole: Optional[str] = Field(default=None, serialization_alias="clinicianRole")
     assignedByUserId: Optional[int] = Field(None, serialization_alias="assignedByUserId", validation_alias="assigned_by_user_id")
+    assignedByName: Optional[str] = Field(default=None, serialization_alias="assignedByName")
     createdAt: datetime = Field(..., serialization_alias="createdAt", validation_alias="created_at")
 
     model_config = ConfigDict(
         from_attributes=True,
         populate_by_name=True,
     )
+
+
+class AdminPatientDirectoryItem(BaseModel):
+    patientId: str = Field(..., serialization_alias="patientId")
+    screeningsCount: int = Field(default=0, serialization_alias="screeningsCount")
+    labReportsCount: int = Field(default=0, serialization_alias="labReportsCount")
+    ecgReportsCount: int = Field(default=0, serialization_alias="ecgReportsCount")
+    datasetsCount: int = Field(default=0, serialization_alias="datasetsCount")
+    linkedPatientAccount: bool = Field(default=False, serialization_alias="linkedPatientAccount")
+    assignedStaffCount: int = Field(default=0, serialization_alias="assignedStaffCount")
 
 
 class AuditLogItem(BaseModel):

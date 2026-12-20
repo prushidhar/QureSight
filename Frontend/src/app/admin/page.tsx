@@ -30,6 +30,7 @@ import {
   AdminService,
   type AccountApprovalItem,
   type AdminActivityLogItem,
+  type AdminPatientDirectoryItem,
   type AdminUserSummary,
   type AuditLogItem,
   type PatientAssignmentItem,
@@ -97,6 +98,7 @@ export default function AdminOnlyPage() {
 
   // Patient Assignments state
   const [assignments, setAssignments] = useState<PatientAssignmentItem[]>([]);
+  const [patientRegistry, setPatientRegistry] = useState<AdminPatientDirectoryItem[]>([]);
   const [newPatientId, setNewPatientId] = useState("");
   const [selectedClinicianId, setSelectedClinicianId] = useState<number | "">("");
 
@@ -267,8 +269,12 @@ export default function AdminOnlyPage() {
 
   const loadAssignments = useCallback(async () => {
     try {
-      const rows = await AdminService.listAssignments(50, 0);
+      const [rows, registry] = await Promise.all([
+        AdminService.listAssignments(50, 0),
+        AdminService.listPatientRegistry(100),
+      ]);
       setAssignments(rows || []);
+      setPatientRegistry(registry || []);
     } catch {
       // handled cleanly by admin guard
     }
@@ -443,7 +449,7 @@ export default function AdminOnlyPage() {
         message: `Created ${created.roleName || created.role} account for ${created.email}.`,
         type: "success",
       });
-      await Promise.all([loadAuditLogs(0), loadActivityLogs(0)]);
+      await Promise.all([loadAssignments(), loadAuditLogs(0), loadActivityLogs(0)]);
     } catch (err: unknown) {
       const ex = err as { response?: { data?: { detail?: string } } };
       showToast({
@@ -469,7 +475,7 @@ export default function AdminOnlyPage() {
         message: `User #${userId} role set to ${updated.role}${updated.patientId ? ` (Patient ID: ${updated.patientId})` : ""} and recorded in AuditLog.`,
         type: "success",
       });
-      await Promise.all([loadAuditLogs(0), loadActivityLogs(0)]);
+      await Promise.all([loadAssignments(), loadAuditLogs(0), loadActivityLogs(0)]);
     } catch (err: unknown) {
       const e = err as { response?: { status?: number; data?: { detail?: string } } };
       const detail = e?.response?.data?.detail || "Role update rejected by server.";
@@ -613,7 +619,7 @@ export default function AdminOnlyPage() {
         message: "Assignment revoked and audited.",
         type: "info",
       });
-      await Promise.all([loadAuditLogs(0), loadActivityLogs(0)]);
+      await Promise.all([loadAssignments(), loadAuditLogs(0), loadActivityLogs(0)]);
     } catch (err: unknown) {
       const ex = err as { response?: { data?: { detail?: string } } };
       showToast({
@@ -922,6 +928,7 @@ export default function AdminOnlyPage() {
                     className="h-9 px-3 rounded-xl border border-[#DFEBE8] text-xs text-[#082827] focus:outline-none focus:border-[#006766]"
                   />
                   <select
+                    aria-label="Filter audit logs by outcome"
                     value={outcomeFilter}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -937,6 +944,7 @@ export default function AdminOnlyPage() {
                     <option value="FAILED">FAILED</option>
                   </select>
                   <select
+                    aria-label="Filter audit logs by actor role"
                     value={roleFilter}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -988,7 +996,7 @@ export default function AdminOnlyPage() {
                   </button>
                 </form>
 
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div tabIndex={0} role="region" aria-label="Append-only audit trail table" className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
@@ -1116,6 +1124,7 @@ export default function AdminOnlyPage() {
                       required
                     />
                     <select
+                      aria-label="Select initial role for new account"
                       value={createRole}
                       onChange={(e) => setCreateRole(e.target.value as UserRole)}
                       className="h-9 px-3 rounded-xl border border-[#DFEBE8] bg-white text-xs font-mono"
@@ -1151,7 +1160,7 @@ export default function AdminOnlyPage() {
                   </span>
                 </div>
 
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div tabIndex={0} role="region" aria-label="Accounts and roles table" className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
@@ -1197,6 +1206,7 @@ export default function AdminOnlyPage() {
                               ) : (
                                 <div className="flex flex-wrap items-center gap-2">
                                   <select
+                                    aria-label={`Change role for ${u.email}`}
                                     value={roleKey}
                                     disabled={updatingUserId === u.id}
                                     onChange={(e) => {
@@ -1375,6 +1385,7 @@ export default function AdminOnlyPage() {
                     />
                   </div>
                   <select
+                    aria-label="Filter applications by requested role"
                     value={approvalRoleFilter}
                     onChange={(e) => {
                       const next = e.target.value as "ALL" | "CLINICIAN" | "LAB_TECH";
@@ -1388,6 +1399,7 @@ export default function AdminOnlyPage() {
                     <option value="LAB_TECH">Lab Technician (LAB_TECH)</option>
                   </select>
                   <select
+                    aria-label="Filter applications by approval status"
                     value={approvalStatusFilter}
                     onChange={(e) => {
                       const next = e.target.value as "PENDING" | "APPROVED" | "REJECTED" | "ALL";
@@ -1410,7 +1422,7 @@ export default function AdminOnlyPage() {
                 </form>
 
                 {/* Approval Queue Table */}
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div tabIndex={0} role="region" aria-label="Staff account approval queue" className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
@@ -1624,16 +1636,46 @@ export default function AdminOnlyPage() {
 
             {/* TAB 3: PATIENT ASSIGNMENTS */}
             {activeTab === "assignments" && (
-              <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-4 shadow-2xs">
+              <div className="bg-white rounded-3xl border border-[#DFEBE8] p-5 space-y-5 shadow-2xs">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#082827]">Live Patient-to-Staff Assignments (Zero-PHI)</h2>
+                    <p className="text-xs text-[#5A7470]">
+                      Select an existing Patient ID from live aggregate database records (counts only — no names, lab values, or ECG readings are exposed to Admin).
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#E6F7F4] border border-[#00B489]/30 text-[10px] font-mono font-bold text-[#006766] self-start sm:self-center">
+                    {patientRegistry.length} Live IDs
+                  </span>
+                </div>
+
                 <form onSubmit={handleCreateAssignment} className="flex flex-col sm:flex-row gap-3">
-                  <input
-                    type="text"
-                    value={newPatientId}
-                    onChange={(e) => setNewPatientId(e.target.value)}
-                    placeholder="Patient ID (e.g. PT-ASSIGNED-101)"
-                    className="h-9.5 px-3 rounded-xl border border-[#DFEBE8] text-xs flex-1"
-                  />
+                  <div className="flex-1">
+                    <label htmlFor="admin-patient-id-input" className="sr-only">
+                      Patient ID
+                    </label>
+                    <input
+                      id="admin-patient-id-input"
+                      type="text"
+                      list="admin-live-patient-ids"
+                      value={newPatientId}
+                      onChange={(e) => setNewPatientId(e.target.value)}
+                      placeholder="Select or type Patient ID (e.g. PT-ASSIGNED-101)"
+                      className="w-full h-9.5 px-3 rounded-xl border border-[#DFEBE8] text-xs"
+                    />
+                    <datalist id="admin-live-patient-ids">
+                      {patientRegistry.map((item) => (
+                        <option key={item.patientId} value={item.patientId}>
+                          {item.patientId} ({item.screeningsCount} screenings · {item.labReportsCount} labs · {item.ecgReportsCount} ECG)
+                        </option>
+                      ))}
+                    </datalist>
+                  </div>
+                  <label htmlFor="admin-staff-select" className="sr-only">
+                    Target clinician or lab technician
+                  </label>
                   <select
+                    id="admin-staff-select"
                     value={selectedClinicianId}
                     onChange={(e) => setSelectedClinicianId(Number(e.target.value))}
                     className="h-9.5 px-3 rounded-xl border border-[#DFEBE8] text-xs bg-white"
@@ -1646,19 +1688,24 @@ export default function AdminOnlyPage() {
                   </select>
                   <button
                     type="submit"
-                    className="h-9.5 px-4 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="h-9.5 px-4 rounded-xl bg-[#006766] hover:bg-[#084E4D] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Plus size={14} /> Assign Patient
+                    <Plus size={14} aria-hidden={true} /> Assign Patient
                   </button>
                 </form>
 
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div
+                  className="overflow-x-auto border border-[#DFEBE8] rounded-2xl"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Active patient-to-staff assignments"
+                >
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
                         <th className="py-2.5 px-3">Assignment ID</th>
                         <th className="py-2.5 px-3">Patient ID</th>
-                        <th className="py-2.5 px-3">Staff User ID</th>
+                        <th className="py-2.5 px-3">Assigned Staff</th>
                         <th className="py-2.5 px-3">Assigned By</th>
                         <th className="py-2.5 px-3">Revoke</th>
                       </tr>
@@ -1675,16 +1722,28 @@ export default function AdminOnlyPage() {
                           <tr key={a.id} className="hover:bg-[#F7FAF9]">
                             <td className="py-2.5 px-3 font-mono">#{a.id}</td>
                             <td className="py-2.5 px-3 font-mono font-semibold">{a.patientId}</td>
-                            <td className="py-2.5 px-3 font-mono">Staff #{a.clinicianUserId}</td>
-                            <td className="py-2.5 px-3 font-mono">Admin #{a.assignedByUserId ?? "—"}</td>
+                            <td className="py-2.5 px-3">
+                              <span className="font-semibold text-[#082827]">
+                                {a.clinicianName || `Staff #${a.clinicianUserId}`}
+                              </span>
+                              <span className="block text-[10px] font-mono text-[#5A7470]">
+                                #{a.clinicianUserId}{a.clinicianRole ? ` · ${a.clinicianRole}` : ""}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className="text-[#082827]">
+                                {a.assignedByName || (a.assignedByUserId ? `Admin #${a.assignedByUserId}` : "—")}
+                              </span>
+                            </td>
                             <td className="py-2.5 px-3">
                               <button
                                 type="button"
                                 onClick={() => void handleDeleteAssignment(a.id)}
-                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                                className="p-1.5 rounded-lg text-red-700 hover:bg-red-50 cursor-pointer"
                                 title="Revoke assignment"
+                                aria-label={`Revoke assignment ${a.id} for ${a.patientId}`}
                               >
-                                <Trash2 size={14} />
+                                <Trash2 size={14} aria-hidden={true} />
                               </button>
                             </td>
                           </tr>
@@ -1692,6 +1751,74 @@ export default function AdminOnlyPage() {
                       )}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Live Zero-PHI Patient ID Directory */}
+                <div className="space-y-2 pt-2">
+                  <h3 className="text-xs font-bold text-[#082827] uppercase tracking-wider font-mono">
+                    Live Patient ID Registry (Metadata Counts Only — Zero PHI)
+                  </h3>
+                  <div
+                    className="overflow-x-auto border border-[#DFEBE8] rounded-2xl"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Live zero-PHI patient registry"
+                  >
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
+                        <tr>
+                          <th className="py-2.5 px-3">Patient ID</th>
+                          <th className="py-2.5 px-3">Screenings</th>
+                          <th className="py-2.5 px-3">Labs</th>
+                          <th className="py-2.5 px-3">ECGs</th>
+                          <th className="py-2.5 px-3">CSV</th>
+                          <th className="py-2.5 px-3">Portal Linked</th>
+                          <th className="py-2.5 px-3">Staff</th>
+                          <th className="py-2.5 px-3">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#DFEBE8]">
+                        {patientRegistry.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-5 text-center text-[#5A7470]">
+                              No live patient IDs recorded yet. Create a screening, lab intake, or linked patient account to populate this registry.
+                            </td>
+                          </tr>
+                        ) : (
+                          patientRegistry.map((item) => (
+                            <tr key={item.patientId} className="hover:bg-[#F7FAF9]">
+                              <td className="py-2.5 px-3 font-mono font-semibold text-[#082827]">{item.patientId}</td>
+                              <td className="py-2.5 px-3 font-mono">{item.screeningsCount}</td>
+                              <td className="py-2.5 px-3 font-mono">{item.labReportsCount}</td>
+                              <td className="py-2.5 px-3 font-mono">{item.ecgReportsCount}</td>
+                              <td className="py-2.5 px-3 font-mono">{item.datasetsCount}</td>
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                                    item.linkedPatientAccount
+                                      ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                      : "bg-slate-100 text-slate-700"
+                                  }`}
+                                >
+                                  {item.linkedPatientAccount ? "Linked" : "No"}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono">{item.assignedStaffCount}</td>
+                              <td className="py-2.5 px-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setNewPatientId(item.patientId)}
+                                  className="px-2.5 py-1 rounded-lg border border-[#006766]/30 bg-[#E6F7F4] hover:bg-[#006766] hover:text-white text-[#006766] text-[11px] font-semibold cursor-pointer transition-colors"
+                                >
+                                  Select
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
@@ -1713,7 +1840,7 @@ export default function AdminOnlyPage() {
                     </div>
                   ))}
                 </div>
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div tabIndex={0} role="region" aria-label="Security events table" className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
@@ -1795,7 +1922,7 @@ export default function AdminOnlyPage() {
                     <div className="text-xl font-bold text-red-700 mt-1">{perfMetrics?.status5xx ?? 0}</div>
                   </div>
                 </div>
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div tabIndex={0} role="region" aria-label="Application performance metrics table" className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
@@ -1928,6 +2055,7 @@ export default function AdminOnlyPage() {
                     />
                   </div>
                   <select
+                    aria-label="Filter activity logs by admin email"
                     value={activityAdminFilter}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -1945,6 +2073,7 @@ export default function AdminOnlyPage() {
                     ))}
                   </select>
                   <select
+                    aria-label="Filter activity logs by action type"
                     value={activityActionFilter}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -1999,7 +2128,7 @@ export default function AdminOnlyPage() {
                   </button>
                 </form>
 
-                <div className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
+                <div tabIndex={0} role="region" aria-label="Read-only admin activity logs table" className="overflow-x-auto border border-[#DFEBE8] rounded-2xl">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#DFEBE8]">
                       <tr>
