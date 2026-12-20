@@ -29,6 +29,8 @@ export interface UserProfile {
   permissions?: string[];
   authProvider: 'LOCAL' | 'GOOGLE' | 'FIREBASE';
   emailVerified: boolean;
+  approvalStatus?: string;
+  requestedRole?: string | null;
   profileImageUrl: string | null;
   phone?: string | null;
   preferredLanguage?: string | null;
@@ -42,6 +44,8 @@ export interface AuthResponse {
   expiresIn?: number;
   user: UserProfile;
   isNewUser?: boolean;
+  pendingApproval?: boolean;
+  message?: string | null;
 }
 
 export interface MessageResponse {
@@ -150,6 +154,10 @@ export class AuthService {
       email: string;
       password: string;
       fullName?: string;
+      requestedRole?: 'PATIENT' | 'CLINICIAN' | 'LAB_TECH';
+      professionalLicense?: string;
+      department?: string;
+      registrationNotes?: string;
     },
     retries = 2
   ): Promise<AuthResponse> {
@@ -157,7 +165,7 @@ export class AuthService {
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const response = await apiClient.post<AuthResponse>('/auth/register', payload, { timeout: 75000 });
-        if (response.data.accessToken) {
+        if (response.data.accessToken && !response.data.pendingApproval) {
           setTokens(response.data.accessToken, response.data.refreshToken);
           setUserData(response.data.user as unknown as Record<string, unknown>);
         }
@@ -253,7 +261,13 @@ export class AuthService {
     idToken: string,
     fullName?: string,
     retries = 2,
-    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN'
+    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN',
+    staffOptions?: {
+      requestedRole?: 'PATIENT' | 'CLINICIAN' | 'LAB_TECH';
+      professionalLicense?: string;
+      department?: string;
+      registrationNotes?: string;
+    }
   ): Promise<AuthResponse> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= retries; attempt++) {
@@ -264,13 +278,19 @@ export class AuthService {
             idToken,
             ...(fullName ? { fullName } : {}),
             ...(expectedRole ? { expectedRole } : {}),
+            ...(staffOptions?.requestedRole ? { requestedRole: staffOptions.requestedRole } : {}),
+            ...(staffOptions?.professionalLicense ? { professionalLicense: staffOptions.professionalLicense } : {}),
+            ...(staffOptions?.department ? { department: staffOptions.department } : {}),
+            ...(staffOptions?.registrationNotes ? { registrationNotes: staffOptions.registrationNotes } : {}),
           },
           { timeout: 75000 }
         );
         const data = response.data;
 
-        setTokens(data.accessToken, data.refreshToken);
-        setUserData(data.user as unknown as Record<string, unknown>);
+        if (data.accessToken && !data.pendingApproval) {
+          setTokens(data.accessToken, data.refreshToken);
+          setUserData(data.user as unknown as Record<string, unknown>);
+        }
 
         return data;
       } catch (error) {
@@ -363,6 +383,10 @@ export class AuthService {
     fullName: string;
     email: string;
     password: string;
+    requestedRole?: 'PATIENT' | 'CLINICIAN' | 'LAB_TECH';
+    professionalLicense?: string;
+    department?: string;
+    registrationNotes?: string;
   }): Promise<AuthResponse> {
     const auth = getFirebaseAuth();
     let idToken: string;
@@ -375,7 +399,16 @@ export class AuthService {
     } catch (error) {
       throw new Error(mapFirebaseAuthError(error));
     }
-    return AuthService.exchangeFirebaseToken(idToken, payload.fullName.trim());
+    const res = await AuthService.exchangeFirebaseToken(idToken, payload.fullName.trim(), 2, undefined, {
+      requestedRole: payload.requestedRole,
+      professionalLicense: payload.professionalLicense,
+      department: payload.department,
+      registrationNotes: payload.registrationNotes,
+    });
+    if (res.pendingApproval) {
+      await signOut(auth).catch(() => {});
+    }
+    return res;
   }
 
   /**

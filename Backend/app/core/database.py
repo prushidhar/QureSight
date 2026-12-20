@@ -143,7 +143,23 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(32)"))
         if "preferred_language" not in user_cols:
             sync_conn.execute(text("ALTER TABLE users ADD COLUMN preferred_language VARCHAR(16) DEFAULT 'en'"))
+        if "requested_role" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN requested_role VARCHAR(30)"))
+        if "approval_status" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED'"))
+        if "approval_notes" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN approval_notes VARCHAR(500)"))
+        if "professional_license" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN professional_license VARCHAR(128)"))
+        if "department" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN department VARCHAR(128)"))
+        if "reviewed_by_user_id" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN reviewed_by_user_id INTEGER"))
+        if "reviewed_at" not in user_cols:
+            sync_conn.execute(text("ALTER TABLE users ADD COLUMN reviewed_at DATETIME"))
         sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_patient_id ON users(patient_id)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_requested_role ON users(requested_role)"))
+        sync_conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_approval_status ON users(approval_status)"))
 
         # Additive columns on screenings
         scr_cols = {row[1] for row in sync_conn.execute(text("PRAGMA table_info(screenings)")).fetchall()}
@@ -231,6 +247,28 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
                 """
             )
         )
+        sync_conn.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS admin_activity_logs_no_update
+                BEFORE UPDATE ON admin_activity_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'admin_activity_logs is read-only');
+                END;
+                """
+            )
+        )
+        sync_conn.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS admin_activity_logs_no_delete
+                BEFORE DELETE ON admin_activity_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'admin_activity_logs is read-only');
+                END;
+                """
+            )
+        )
     else:
         sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))
         sync_conn.execute(text("ALTER TABLE datasets ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
@@ -240,6 +278,13 @@ def _apply_schema_upgrades_sync(sync_conn) -> None:
         sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id VARCHAR(64)"))
         sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(32)"))
         sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_language VARCHAR(16) DEFAULT 'en'"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS requested_role VARCHAR(30)"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED'"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_notes VARCHAR(500)"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS professional_license VARCHAR(128)"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(128)"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS reviewed_by_user_id INTEGER"))
+        sync_conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ"))
         sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS organization_id VARCHAR(64) DEFAULT 'org-default'"))
         sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS doctor_approved BOOLEAN NOT NULL DEFAULT TRUE"))
         sync_conn.execute(text("ALTER TABLE screenings ADD COLUMN IF NOT EXISTS approved_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL"))

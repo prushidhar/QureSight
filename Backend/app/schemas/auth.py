@@ -33,6 +33,8 @@ class UserProfile(BaseModel):
     authProvider: str = Field(default="LOCAL", serialization_alias="authProvider")
     emailVerified: bool = Field(default=False, serialization_alias="emailVerified")
     isActive: bool = Field(default=True, serialization_alias="isActive")
+    approvalStatus: str = Field(default="APPROVED", serialization_alias="approvalStatus")
+    requestedRole: str | None = Field(default=None, serialization_alias="requestedRole")
     profileImageUrl: str | None = Field(default=None, serialization_alias="profileImageUrl")
     phone: str | None = Field(default=None, serialization_alias="phone")
     preferredLanguage: str | None = Field(default="en", serialization_alias="preferredLanguage")
@@ -52,12 +54,14 @@ UserResponse = UserProfile
 # =========================================================
 
 class AuthResponse(BaseModel):
-    accessToken: str = Field(serialization_alias="accessToken")
-    refreshToken: str = Field(serialization_alias="refreshToken")
+    accessToken: str = Field(default="", serialization_alias="accessToken")
+    refreshToken: str = Field(default="", serialization_alias="refreshToken")
     tokenType: str = Field(default="bearer", serialization_alias="tokenType")
     expiresIn: int = Field(default=3600, serialization_alias="expiresIn")
     user: UserProfile
     isNewUser: bool = Field(default=False, serialization_alias="isNewUser")
+    pendingApproval: bool = Field(default=False, serialization_alias="pendingApproval")
+    message: str | None = Field(default=None, serialization_alias="message")
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -99,6 +103,15 @@ class RegisterRequest(BaseModel):
         max_length=72,
         description="Password must be between 8 and 72 characters",
     )
+    requestedRole: str | None = Field(default=None, alias="requested_role", max_length=32)
+    professionalLicense: str | None = Field(default=None, alias="professional_license", max_length=128)
+    department: str | None = Field(default=None, max_length=128)
+    registrationNotes: str | None = Field(default=None, alias="registration_notes", max_length=500)
+
+    @field_validator("requestedRole", mode="before")
+    @classmethod
+    def _normalize_requested_role(cls, v: Any) -> Any:
+        return _coerce_portal_role(v)
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -173,8 +186,12 @@ class FirebaseLoginRequest(BaseModel):
         default=None,
         alias="expected_role",
     )
+    requestedRole: str | None = Field(default=None, alias="requested_role", max_length=32)
+    professionalLicense: str | None = Field(default=None, alias="professional_license", max_length=128)
+    department: str | None = Field(default=None, max_length=128)
+    registrationNotes: str | None = Field(default=None, alias="registration_notes", max_length=500)
 
-    @field_validator("expectedRole", mode="before")
+    @field_validator("expectedRole", "requestedRole", mode="before")
     @classmethod
     def _normalize_expected_role(cls, v: Any) -> Any:
         return _coerce_portal_role(v)

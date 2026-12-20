@@ -12,6 +12,8 @@ export interface AdminUserSummary {
   authProvider: string;
   isActive: boolean;
   emailVerified: boolean;
+  approvalStatus?: string;
+  requestedRole?: string | null;
   createdAt: string;
 }
 
@@ -59,6 +61,62 @@ export interface AuditLogFilters {
   actor_role?: string;
   resource_type?: string;
   actor_user_id?: number;
+  date_from?: string;
+  date_to?: string;
+}
+
+export interface AccountApprovalItem {
+  id: number;
+  username: string | null;
+  email: string;
+  fullName: string | null;
+  role: string;
+  requestedRole: string | null;
+  requestedRoleName: string;
+  approvalStatus: "PENDING" | "APPROVED" | "REJECTED" | string;
+  isActive: boolean;
+  emailVerified: boolean;
+  authProvider: string;
+  professionalLicense: string | null;
+  department: string | null;
+  approvalNotes: string | null;
+  reviewedByUserId: number | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface AccountApprovalListResponse {
+  items: AccountApprovalItem[];
+  total: number;
+  counts: {
+    pending: number;
+    approved: number;
+    rejected: number;
+    total: number;
+  };
+  limit: number;
+  offset: number;
+}
+
+export interface AdminActivityLogItem {
+  id: string;
+  createdAt: string;
+  adminUserId: number | null;
+  adminEmail: string;
+  action: string;
+  targetUserId: number | null;
+  affectedAccount: string | null;
+  outcome: string;
+  details: string | null;
+  requestId: string;
+}
+
+export interface AdminActivityLogListResponse {
+  items: AdminActivityLogItem[];
+  total: number;
+  admins: string[];
+  limit: number;
+  offset: number;
 }
 
 export interface SecurityEventsResponse {
@@ -125,6 +183,71 @@ export class AdminService {
   static async updateUserStatus(userId: number, isActive: boolean): Promise<AdminUserSummary> {
     const res = await apiClient.patch<AdminUserSummary>(`/admin/users/${userId}/status`, {
       is_active: isActive,
+    });
+    return res.data;
+  }
+
+  static async deleteUser(userId: number): Promise<void> {
+    await apiClient.delete(`/admin/users/${userId}`);
+  }
+
+  static async listApprovals(params: {
+    status?: string;
+    role?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<AccountApprovalListResponse> {
+    const cleanParams: Record<string, unknown> = {};
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") {
+        cleanParams[k] = v;
+      }
+    });
+    const res = await apiClient.get<AccountApprovalListResponse>("/admin/approvals", {
+      params: cleanParams,
+    });
+    return res.data;
+  }
+
+  static async getApprovalDetail(userId: number): Promise<AccountApprovalItem> {
+    const res = await apiClient.get<AccountApprovalItem>(`/admin/approvals/${userId}`);
+    return res.data;
+  }
+
+  static async approveAccount(userId: number, notes?: string): Promise<AccountApprovalItem> {
+    const res = await apiClient.post<AccountApprovalItem>(`/admin/approvals/${userId}/approve`, {
+      notes: notes || undefined,
+    });
+    return res.data;
+  }
+
+  static async rejectAccount(userId: number, notes?: string): Promise<AccountApprovalItem> {
+    const res = await apiClient.post<AccountApprovalItem>(`/admin/approvals/${userId}/reject`, {
+      notes: notes || undefined,
+    });
+    return res.data;
+  }
+
+  static async listAdminActivityLogs(params: {
+    limit?: number;
+    offset?: number;
+    admin_email?: string;
+    action?: string;
+    outcome?: string;
+    search?: string;
+    date?: string;
+    date_from?: string;
+    date_to?: string;
+  } = {}): Promise<AdminActivityLogListResponse> {
+    const cleanParams: Record<string, unknown> = {};
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== "") {
+        cleanParams[k] = v;
+      }
+    });
+    const res = await apiClient.get<AdminActivityLogListResponse>("/admin/activity-logs", {
+      params: cleanParams,
     });
     return res.data;
   }

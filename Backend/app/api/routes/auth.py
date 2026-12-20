@@ -151,6 +151,11 @@ async def register(
 
     try:
         assert_no_privilege_escalation(data.model_extra)
+        if data.requestedRole == "ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator accounts cannot be self-registered.",
+            )
     except HTTPException:
         await AuditService.record_standalone(
             action="ROLE_ESCALATION_ATTEMPT",
@@ -173,18 +178,25 @@ async def register(
             ip_address=ip_address,
         )
     except ValueError as exc:
+        err_msg = str(exc)
+        err_status = (
+            status.HTTP_403_FORBIDDEN
+            if err_msg.startswith(("APPROVAL_PENDING:", "APPROVAL_REJECTED:"))
+            else status.HTTP_400_BAD_REQUEST
+        )
+        clean_err = err_msg.split(":", 1)[1].strip() if err_status == status.HTTP_403_FORBIDDEN else err_msg
         await AuditService.record_standalone(
             action="USER_REGISTER",
             resource_type="auth_account",
-            outcome="FAILED",
-            http_status=status.HTTP_400_BAD_REQUEST,
+            outcome="DENIED" if err_status == status.HTTP_403_FORBIDDEN else "FAILED",
+            http_status=err_status,
             actor_role="ANONYMOUS",
             request_id=get_request_id(),
             detail_code="registration_rejected",
         )
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
+            status_code=err_status,
+            detail=clean_err,
         ) from exc
     except Exception as exc:
         await AuditService.record_standalone(
@@ -202,7 +214,7 @@ async def register(
         ) from exc
 
     await AuditService.record_standalone(
-        action="USER_REGISTER",
+        action="STAFF_REGISTRATION_PENDING" if auth_data.pendingApproval else "USER_REGISTER",
         resource_type="auth_account",
         resource_id=str(auth_data.user.id),
         outcome="SUCCESS",
@@ -210,8 +222,10 @@ async def register(
         actor_user_id=auth_data.user.id,
         actor_role=normalize_role(auth_data.user.role),
         request_id=get_request_id(),
+        detail_code=f"requested_{auth_data.user.requestedRole}" if auth_data.pendingApproval else None,
     )
-    set_auth_cookies(response, auth_data, request)
+    if not auth_data.pendingApproval:
+        set_auth_cookies(response, auth_data, request)
     return auth_data
 
 
@@ -370,7 +384,8 @@ async def login(
     except HTTPException:
         raise
     except ValueError as exc:
-        if str(exc) == "EMAIL_NOT_VERIFIED":
+        err_msg = str(exc)
+        if err_msg == "EMAIL_NOT_VERIFIED":
             await AuditService.record_standalone(
                 action="LOGIN_FAILED",
                 resource_type="auth_session",
@@ -383,6 +398,21 @@ async def login(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="EMAIL_NOT_VERIFIED",
+            ) from exc
+        if err_msg.startswith(("APPROVAL_PENDING:", "APPROVAL_REJECTED:")):
+            code, clean_msg = err_msg.split(":", 1)
+            await AuditService.record_standalone(
+                action="LOGIN_FAILED",
+                resource_type="auth_session",
+                outcome="DENIED",
+                http_status=status.HTTP_403_FORBIDDEN,
+                actor_role="ANONYMOUS",
+                request_id=get_request_id(),
+                detail_code=code.lower(),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=clean_msg.strip(),
             ) from exc
         await AuditService.record_standalone(
             action="LOGIN_FAILED",
@@ -528,6 +558,11 @@ async def firebase_auth(
 
     try:
         assert_no_privilege_escalation(data.model_extra)
+        if data.requestedRole == "ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator accounts cannot be self-registered.",
+            )
     except HTTPException:
         await AuditService.record_standalone(
             action="ROLE_ESCALATION_ATTEMPT",
@@ -545,12 +580,17 @@ async def firebase_auth(
             db=db,
             id_token_str=data.idToken,
             full_name=data.fullName,
+            requested_role=data.requestedRole,
+            professional_license=data.professionalLicense,
+            department=data.department,
+            registration_notes=data.registrationNotes,
             user_agent=user_agent,
             ip_address=ip_address,
         )
-        await _enforce_login_portal_role(db, auth_data, data.expectedRole)
+        if not auth_data.pendingApproval:
+            await _enforce_login_portal_role(db, auth_data, data.expectedRole)
         await AuditService.record_standalone(
-            action="LOGIN_SUCCESS",
+            action="STAFF_REGISTRATION_PENDING" if auth_data.pendingApproval else "LOGIN_SUCCESS",
             resource_type="auth_session",
             resource_id=str(auth_data.user.id),
             outcome="SUCCESS",
@@ -558,13 +598,34 @@ async def firebase_auth(
             actor_user_id=auth_data.user.id,
             actor_role=normalize_role(auth_data.user.role),
             request_id=get_request_id(),
-            detail_code="firebase_id_token",
+            detail_code=(
+                f"requested_{auth_data.user.requestedRole}"
+                if auth_data.pendingApproval
+                else "firebase_id_token"
+            ),
         )
-        set_auth_cookies(response, auth_data, request)
+        if not auth_data.pendingApproval:
+            set_auth_cookies(response, auth_data, request)
         return auth_data
     except HTTPException:
         raise
     except ValueError as exc:
+        err_msg = str(exc)
+        if err_msg.startswith(("APPROVAL_PENDING:", "APPROVAL_REJECTED:")):
+            code, clean_msg = err_msg.split(":", 1)
+            await AuditService.record_standalone(
+                action="LOGIN_FAILED",
+                resource_type="auth_session",
+                outcome="DENIED",
+                http_status=status.HTTP_403_FORBIDDEN,
+                actor_role="ANONYMOUS",
+                request_id=get_request_id(),
+                detail_code=code.lower(),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=clean_msg.strip(),
+            ) from exc
         await AuditService.record_standalone(
             action="LOGIN_FAILED",
             resource_type="auth_session",
@@ -576,7 +637,7 @@ async def firebase_auth(
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(exc),
+            detail=err_msg,
         ) from exc
     except Exception as exc:
         await AuditService.record_standalone(

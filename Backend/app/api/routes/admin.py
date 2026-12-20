@@ -1,14 +1,15 @@
-from datetime import datetime
+from datetime import datetime, time as dt_time, timezone
 import time
 from typing import Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import enforce_user_rate_limit, require_admin
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.perf import perf_monitor
+from app.core.rbac import get_permissions_for_role
 from app.core.request_context import get_request_id
 from app.core.security import (
     ROLE_ADMIN,
@@ -20,11 +21,23 @@ from app.core.security import (
     role_external_name,
 )
 from app.models.audit_log import AuditLog
+from app.models.dataset import Dataset
+from app.models.ecg_analysis import EcgAnalysisRecord
+from app.models.lab_request import LabRequest
+from app.models.notification import Notification
 from app.models.patient_assignment import PatientAssignment
+from app.models.screening import Screening
 from app.models.session import UserSession
 from app.models.system_setting import SystemSetting
 from app.models.user import User
+from app.models.verification_token import VerificationToken
 from app.schemas.admin import (
+    AccountApprovalCounts,
+    AccountApprovalDecisionRequest,
+    AccountApprovalItem,
+    AccountApprovalListResponse,
+    AdminActivityLogItem,
+    AdminActivityLogListResponse,
     AdminCreateUserRequest,
     AdminUserListResponse,
     AdminUserSummary,
@@ -38,6 +51,7 @@ from app.schemas.admin import (
     UpdateUserRoleRequest,
     UpdateUserStatusRequest,
 )
+from app.services.admin_activity_service import AdminActivityService
 from app.services.audit_service import AuditService
 
 router = APIRouter(
@@ -64,6 +78,31 @@ def _to_admin_user_summary(u: User) -> AdminUserSummary:
         authProvider=u.auth_provider,
         isActive=bool(u.is_active),
         emailVerified=bool(u.is_email_verified),
+        approvalStatus=(getattr(u, "approval_status", None) or "APPROVED").upper(),
+        requestedRole=getattr(u, "requested_role", None),
+        createdAt=u.created_at,
+    )
+
+
+def _to_approval_item(u: User) -> AccountApprovalItem:
+    req_role = normalize_role(u.requested_role) if getattr(u, "requested_role", None) else normalize_role(u.role)
+    return AccountApprovalItem(
+        id=u.id,
+        username=u.username,
+        email=u.email,
+        fullName=u.full_name,
+        role=normalize_role(u.role),
+        requestedRole=req_role,
+        requestedRoleName=role_external_name(req_role),
+        approvalStatus=(getattr(u, "approval_status", None) or "APPROVED").upper(),
+        isActive=bool(u.is_active),
+        emailVerified=bool(u.is_email_verified),
+        authProvider=u.auth_provider,
+        professionalLicense=getattr(u, "professional_license", None),
+        department=getattr(u, "department", None),
+        approvalNotes=getattr(u, "approval_notes", None),
+        reviewedByUserId=getattr(u, "reviewed_by_user_id", None),
+        reviewedAt=getattr(u, "reviewed_at", None),
         createdAt=u.created_at,
     )
 
@@ -140,6 +179,10 @@ async def create_user_by_admin(
         full_name=payload.fullName.strip(),
         password_hash=hash_password(payload.password),
         role=canonical_role,
+        requested_role=canonical_role if canonical_role in (ROLE_CLINICIAN, ROLE_LAB_TECH) else None,
+        approval_status="APPROVED",
+        reviewed_by_user_id=current_user.id,
+        reviewed_at=datetime.now(timezone.utc),
         organization_id=getattr(current_user, "organization_id", None) or "org-default",
         patient_id=payload.patientId.strip() if (payload.patientId and canonical_role == ROLE_PATIENT) else None,
         auth_provider="LOCAL",
@@ -160,9 +203,110 @@ async def create_user_by_admin(
         request_id=get_request_id(),
         detail_code=f"role_{canonical_role}",
     )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="USER_CREATE",
+        outcome="SUCCESS",
+        target_user_id=new_user.id,
+        affected_account=new_user.email,
+        details=f"Created {role_external_name(canonical_role)} ({canonical_role}) account; active={bool(new_user.is_active)}",
+        request_id=get_request_id(),
+    )
     await db.commit()
     await db.refresh(new_user)
     return _to_admin_user_summary(new_user)
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user_by_admin(
+    request: Request,
+    user_id: int = Path(..., ge=1, le=2_000_000_000),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deletes a non-self user account and logs the administrative deletion persistently."""
+    await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_governance", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    if user_id == current_user.id:
+        await AuditService.record_standalone(
+            action="ADMIN_USER_DELETE",
+            resource_type="user_account",
+            resource_id=f"user:{user_id}",
+            outcome="DENIED",
+            http_status=status.HTTP_403_FORBIDDEN,
+            actor_user_id=current_user.id,
+            actor_role=ROLE_ADMIN,
+            request_id=get_request_id(),
+            detail_code="self_delete_forbidden",
+        )
+        await AdminActivityService.record_standalone(
+            admin_user_id=current_user.id,
+            admin_email=current_user.email,
+            action="USER_DELETE",
+            outcome="DENIED",
+            target_user_id=user_id,
+            affected_account=current_user.email,
+            details="Attempted self-deletion blocked (403)",
+            request_id=get_request_id(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrators cannot delete their own account.",
+        )
+
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target user not found.")
+
+    target_email = target.email
+    target_role = normalize_role(target.role)
+
+    # Clean up dependent rows safely across SQLite and PostgreSQL
+    await db.execute(delete(UserSession).where(UserSession.user_id == target.id))
+    await db.execute(delete(VerificationToken).where(VerificationToken.user_id == target.id))
+    await db.execute(delete(Notification).where(Notification.user_id == target.id))
+    await db.execute(delete(PatientAssignment).where(PatientAssignment.clinician_user_id == target.id))
+    await db.execute(update(PatientAssignment).where(PatientAssignment.assigned_by_user_id == target.id).values(assigned_by_user_id=None))
+    await db.execute(update(Dataset).where(Dataset.user_id == target.id).values(user_id=None))
+    await db.execute(update(SystemSetting).where(SystemSetting.updated_by_user_id == target.id).values(updated_by_user_id=None))
+    await db.execute(update(LabRequest).where(LabRequest.assigned_lab_tech_id == target.id).values(assigned_lab_tech_id=None))
+    await db.execute(update(LabRequest).where(LabRequest.ordering_doctor_id == target.id).values(ordering_doctor_id=None))
+    await db.execute(update(LabRequest).where(LabRequest.assigned_by_user_id == target.id).values(assigned_by_user_id=None))
+    await db.execute(update(LabRequest).where(LabRequest.approved_by_user_id == target.id).values(approved_by_user_id=None))
+    await db.execute(update(Screening).where(Screening.approved_by_user_id == target.id).values(approved_by_user_id=None))
+    await db.execute(update(EcgAnalysisRecord).where(EcgAnalysisRecord.approved_by_user_id == target.id).values(approved_by_user_id=None))
+    await db.execute(delete(Screening).where(Screening.user_id == target.id))
+    await db.execute(delete(EcgAnalysisRecord).where(EcgAnalysisRecord.user_id == target.id))
+    await db.delete(target)
+
+    AuditService.record_in_transaction(
+        db,
+        action="ADMIN_USER_DELETE",
+        resource_type="user_account",
+        resource_id=f"user:{user_id}",
+        outcome="SUCCESS",
+        http_status=status.HTTP_204_NO_CONTENT,
+        actor_user_id=current_user.id,
+        actor_role=ROLE_ADMIN,
+        request_id=get_request_id(),
+        detail_code=f"deleted_{target_role}",
+    )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="USER_DELETE",
+        outcome="SUCCESS",
+        target_user_id=user_id,
+        affected_account=target_email,
+        details=f"Deleted user #{user_id} ({target_role})",
+        request_id=get_request_id(),
+    )
+    await db.commit()
+    return None
 
 
 @router.patch("/users/{user_id}/status", response_model=AdminUserSummary)
@@ -192,6 +336,16 @@ async def update_user_active_status(
             request_id=get_request_id(),
             detail_code="self_deactivation_forbidden",
         )
+        await AdminActivityService.record_standalone(
+            admin_user_id=current_user.id,
+            admin_email=current_user.email,
+            action="ACCOUNT_SUSPEND",
+            outcome="DENIED",
+            target_user_id=user_id,
+            affected_account=current_user.email,
+            details="Attempted self-suspension blocked (403)",
+            request_id=get_request_id(),
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrators cannot deactivate their own account.",
@@ -202,6 +356,12 @@ async def update_user_active_status(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target user not found.")
 
     target.is_active = bool(payload.isActive)
+    if target.is_active and (getattr(target, "approval_status", "APPROVED") or "APPROVED").upper() in {"PENDING", "REJECTED"}:
+        if getattr(target, "requested_role", None) in {ROLE_CLINICIAN, ROLE_LAB_TECH}:
+            target.role = target.requested_role
+        target.approval_status = "APPROVED"
+        target.reviewed_by_user_id = current_user.id
+        target.reviewed_at = datetime.now(timezone.utc)
     if not target.is_active:
         await db.execute(
             update(UserSession).where(UserSession.user_id == target.id).values(is_revoked=True)
@@ -216,6 +376,17 @@ async def update_user_active_status(
         http_status=status.HTTP_200_OK,
         actor_user_id=current_user.id,
         actor_role=normalize_role(current_user.role),
+        request_id=get_request_id(),
+    )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="ACCOUNT_ACTIVATE" if target.is_active else "ACCOUNT_SUSPEND",
+        outcome="SUCCESS",
+        target_user_id=target.id,
+        affected_account=target.email,
+        details="Activated user account" if target.is_active else "Suspended/deactivated user account and revoked sessions",
         request_id=get_request_id(),
     )
     await db.commit()
@@ -250,6 +421,16 @@ async def update_user_role(
             request_id=get_request_id(),
             detail_code="self_role_change_forbidden",
         )
+        await AdminActivityService.record_standalone(
+            admin_user_id=current_user.id,
+            admin_email=current_user.email,
+            action="ROLE_CHANGE",
+            outcome="DENIED",
+            target_user_id=user_id,
+            affected_account=current_user.email,
+            details="Self-role modification blocked (403)",
+            request_id=get_request_id(),
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Users and administrators cannot alter their own role.",
@@ -269,6 +450,9 @@ async def update_user_role(
     if payload.isActive is not None:
         target.is_active = bool(payload.isActive)
 
+    old_perms = set(get_permissions_for_role(old_role))
+    new_perms = set(get_permissions_for_role(new_role))
+
     db.add(target)
     AuditService.record_in_transaction(
         db,
@@ -282,6 +466,29 @@ async def update_user_role(
         request_id=get_request_id(),
         detail_code=f"{old_role}_to_{new_role}",
     )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="ROLE_CHANGE",
+        outcome="SUCCESS",
+        target_user_id=target.id,
+        affected_account=target.email,
+        details=f"Role changed {old_role} -> {new_role}",
+        request_id=get_request_id(),
+    )
+    if old_perms != new_perms:
+        AdminActivityService.record_in_transaction(
+            db,
+            admin_user_id=current_user.id,
+            admin_email=current_user.email,
+            action="PERMISSION_CHANGE",
+            outcome="SUCCESS",
+            target_user_id=target.id,
+            affected_account=target.email,
+            details=f"Role permissions updated ({old_role} -> {new_role}): +{len(new_perms - old_perms)} / -{len(old_perms - new_perms)} permissions",
+            request_id=get_request_id(),
+        )
     await db.commit()
     await db.refresh(target)
 
@@ -374,6 +581,17 @@ async def create_patient_assignment(
         actor_role=normalize_role(current_user.role),
         request_id=get_request_id(),
     )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="PERMISSION_CHANGE",
+        outcome="SUCCESS",
+        target_user_id=clinician.id,
+        affected_account=clinician.email,
+        details=f"Granted assigned access to patient {payload.patientId}",
+        request_id=get_request_id(),
+    )
     await db.commit()
     await db.refresh(assignment)
     return assignment
@@ -396,6 +614,8 @@ async def delete_patient_assignment(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient assignment not found.")
 
     res_id = f"{assignment.patient_id}:user:{assignment.clinician_user_id}"
+    assigned_staff_id = assignment.clinician_user_id
+    assigned_patient_id = assignment.patient_id
     await db.delete(assignment)
     AuditService.record_in_transaction(
         db,
@@ -408,6 +628,17 @@ async def delete_patient_assignment(
         actor_role=normalize_role(current_user.role),
         request_id=get_request_id(),
     )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="PERMISSION_CHANGE",
+        outcome="SUCCESS",
+        target_user_id=assigned_staff_id,
+        affected_account=f"user:{assigned_staff_id}",
+        details=f"Revoked assigned access to patient {assigned_patient_id}",
+        request_id=get_request_id(),
+    )
     await db.commit()
     return None
 
@@ -418,10 +649,10 @@ async def get_audit_logs(
     response: Response,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=50000),
-    action: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_]{1,64}$"),
-    outcome: Optional[Literal["SUCCESS", "DENIED", "FAILED"]] = Query(default=None),
-    actor_role: Optional[Literal["CLINICIAN", "LAB_TECH", "PATIENT", "ADMIN", "ANONYMOUS", "SYSTEM"]] = Query(default=None),
-    resource_type: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$"),
+    action: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_\s-]{1,64}$"),
+    outcome: Optional[str] = Query(default=None),
+    actor_role: Optional[str] = Query(default=None),
+    resource_type: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_\s-]{1,64}$"),
     actor_user_id: Optional[int] = Query(default=None, ge=1, le=2_000_000_000),
     request_id: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9_.-]{4,64}$"),
     date_from: Optional[datetime] = Query(default=None),
@@ -434,6 +665,25 @@ async def get_audit_logs(
     )
     _apply_headers(response, rl_headers)
 
+    if outcome is not None and outcome.strip():
+        norm_outcome = outcome.strip().upper()
+        if norm_outcome not in {"SUCCESS", "DENIED", "FAILED"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Filter 'outcome' must be SUCCESS, DENIED, or FAILED.",
+            )
+    else:
+        norm_outcome = None
+
+    if actor_role is not None and actor_role.strip():
+        raw_actor_role = actor_role.strip().upper()
+        if raw_actor_role in {"ANONYMOUS", "SYSTEM"}:
+            norm_actor_role = raw_actor_role
+        else:
+            norm_actor_role = normalize_role(raw_actor_role)
+    else:
+        norm_actor_role = None
+
     if date_from and date_to and date_from > date_to:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -445,8 +695,8 @@ async def get_audit_logs(
         limit=limit,
         offset=offset,
         action=action,
-        outcome=outcome,
-        actor_role=actor_role,
+        outcome=norm_outcome,
+        actor_role=norm_actor_role,
         resource_type=resource_type,
         actor_user_id=actor_user_id,
         request_id=request_id,
@@ -633,6 +883,17 @@ async def update_system_settings(
         request_id=get_request_id(),
         detail_code=f"keys_{len(payload.settings)}",
     )
+    changed_summary = ", ".join(f"{k}={v}" for k, v in payload.settings.items())
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="SYSTEM_SETTINGS_CHANGE",
+        outcome="SUCCESS",
+        affected_account="system_settings",
+        details=f"Updated settings: {changed_summary}"[:480],
+        request_id=get_request_id(),
+    )
     await db.commit()
     return await get_system_settings(request, response, current_user, db)
 
@@ -667,3 +928,312 @@ async def get_application_performance(
     snapshot["dbPingMs"] = db_ping_ms
     snapshot["warmupSummary"] = getattr(request.app.state, "warmup_summary", None)
     return snapshot
+
+
+# =========================================================
+# STAFF ACCOUNT APPROVAL (DOCTOR & LAB TECHNICIAN)
+# =========================================================
+
+
+def _approval_queue_scope():
+    return or_(
+        User.requested_role.in_((ROLE_CLINICIAN, ROLE_LAB_TECH)),
+        User.approval_status.in_(("PENDING", "REJECTED")),
+    )
+
+
+@router.get("/approvals", response_model=AccountApprovalListResponse)
+async def list_account_approvals(
+    request: Request,
+    response: Response,
+    approval_status: Optional[str] = Query(default=None, alias="status"),
+    role: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=128),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lists Doctor and Lab Technician accounts awaiting, approved by, or rejected by Admin."""
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_governance", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+
+    scope_cond = _approval_queue_scope()
+    all_scoped = list((await db.execute(select(User).where(scope_cond))).scalars().all())
+    pending_count = sum(1 for u in all_scoped if (getattr(u, "approval_status", "APPROVED") or "APPROVED").upper() == "PENDING")
+    approved_count = sum(1 for u in all_scoped if (getattr(u, "approval_status", "APPROVED") or "APPROVED").upper() == "APPROVED")
+    rejected_count = sum(1 for u in all_scoped if (getattr(u, "approval_status", "APPROVED") or "APPROVED").upper() == "REJECTED")
+
+    stmt = select(User).where(scope_cond)
+    count_stmt = select(func.count(User.id)).where(scope_cond)
+
+    if approval_status and approval_status.strip().upper() != "ALL":
+        clean_status = approval_status.strip().upper()
+        if clean_status not in {"PENDING", "APPROVED", "REJECTED"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Filter 'status' must be PENDING, APPROVED, REJECTED, or ALL.",
+            )
+        stmt = stmt.where(User.approval_status == clean_status)
+        count_stmt = count_stmt.where(User.approval_status == clean_status)
+
+    if role and role.strip().upper() != "ALL":
+        norm_role = normalize_role(role)
+        if norm_role not in {ROLE_CLINICIAN, ROLE_LAB_TECH}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Approval role filter supports doctor (CLINICIAN) or lab_technician (LAB_TECH).",
+            )
+        role_cond = or_(User.requested_role == norm_role, User.role == norm_role)
+        stmt = stmt.where(role_cond)
+        count_stmt = count_stmt.where(role_cond)
+
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        search_cond = or_(
+            User.full_name.ilike(term),
+            User.email.ilike(term),
+            User.username.ilike(term),
+            User.professional_license.ilike(term),
+            User.department.ilike(term),
+        )
+        stmt = stmt.where(search_cond)
+        count_stmt = count_stmt.where(search_cond)
+
+    total = int((await db.execute(count_stmt)).scalar_one() or 0)
+    rows = list(
+        (await db.execute(stmt.order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit)))
+        .scalars()
+        .all()
+    )
+
+    return AccountApprovalListResponse(
+        items=[_to_approval_item(u) for u in rows],
+        total=total,
+        counts=AccountApprovalCounts(
+            pending=pending_count,
+            approved=approved_count,
+            rejected=rejected_count,
+            total=len(all_scoped),
+        ),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/approvals/{user_id}", response_model=AccountApprovalItem)
+async def get_account_approval_detail(
+    request: Request,
+    response: Response,
+    user_id: int = Path(..., ge=1, le=2_000_000_000),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_governance", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account application not found.")
+    return _to_approval_item(target)
+
+
+@router.post("/approvals/{user_id}/approve", response_model=AccountApprovalItem)
+async def approve_staff_account(
+    request: Request,
+    response: Response,
+    payload: Optional[AccountApprovalDecisionRequest] = None,
+    user_id: int = Path(..., ge=1, le=2_000_000_000),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Approves a pending Doctor or Lab Technician account, activating login and role access."""
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_governance", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target account not found.")
+    if normalize_role(target.role) == ROLE_ADMIN:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Admin accounts cannot be modified via approval queue.")
+
+    approved_role = normalize_role(target.requested_role) if getattr(target, "requested_role", None) else normalize_role(target.role)
+    if approved_role not in {ROLE_CLINICIAN, ROLE_LAB_TECH}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only Doctor (CLINICIAN) and Lab Technician (LAB_TECH) registrations require approval.",
+        )
+
+    target.role = approved_role
+    target.requested_role = approved_role
+    target.approval_status = "APPROVED"
+    target.is_active = True
+    target.is_email_verified = True
+    target.reviewed_by_user_id = current_user.id
+    target.reviewed_at = datetime.now(timezone.utc)
+    if payload and payload.notes and payload.notes.strip():
+        target.approval_notes = payload.notes.strip()[:500]
+
+    db.add(target)
+    AuditService.record_in_transaction(
+        db,
+        action="ACCOUNT_APPROVE",
+        resource_type="user_account",
+        resource_id=f"user:{target.id}",
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=ROLE_ADMIN,
+        request_id=get_request_id(),
+        detail_code=f"approved_{approved_role}",
+    )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="ACCOUNT_APPROVE",
+        outcome="SUCCESS",
+        target_user_id=target.id,
+        affected_account=target.email,
+        details=f"Approved {role_external_name(approved_role)} ({approved_role}) account"
+        + (f" — {target.approval_notes}" if target.approval_notes else ""),
+        request_id=get_request_id(),
+    )
+    await db.commit()
+    await db.refresh(target)
+    return _to_approval_item(target)
+
+
+@router.post("/approvals/{user_id}/reject", response_model=AccountApprovalItem)
+async def reject_staff_account(
+    request: Request,
+    response: Response,
+    payload: Optional[AccountApprovalDecisionRequest] = None,
+    user_id: int = Path(..., ge=1, le=2_000_000_000),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rejects a Doctor or Lab Technician registration, keeping the account inactive."""
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_governance", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target account not found.")
+    if target.id == current_user.id or normalize_role(target.role) == ROLE_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator accounts cannot be rejected.",
+        )
+
+    req_role = normalize_role(target.requested_role) if getattr(target, "requested_role", None) else normalize_role(target.role)
+    target.approval_status = "REJECTED"
+    target.is_active = False
+    target.reviewed_by_user_id = current_user.id
+    target.reviewed_at = datetime.now(timezone.utc)
+    if payload and payload.notes and payload.notes.strip():
+        target.approval_notes = payload.notes.strip()[:500]
+
+    await db.execute(update(UserSession).where(UserSession.user_id == target.id).values(is_revoked=True))
+    db.add(target)
+    AuditService.record_in_transaction(
+        db,
+        action="ACCOUNT_REJECT",
+        resource_type="user_account",
+        resource_id=f"user:{target.id}",
+        outcome="SUCCESS",
+        http_status=status.HTTP_200_OK,
+        actor_user_id=current_user.id,
+        actor_role=ROLE_ADMIN,
+        request_id=get_request_id(),
+        detail_code=f"rejected_{req_role}",
+    )
+    AdminActivityService.record_in_transaction(
+        db,
+        admin_user_id=current_user.id,
+        admin_email=current_user.email,
+        action="ACCOUNT_REJECT",
+        outcome="SUCCESS",
+        target_user_id=target.id,
+        affected_account=target.email,
+        details=f"Rejected {role_external_name(req_role)} ({req_role}) application"
+        + (f" — {target.approval_notes}" if target.approval_notes else ""),
+        request_id=get_request_id(),
+    )
+    await db.commit()
+    await db.refresh(target)
+    return _to_approval_item(target)
+
+
+# =========================================================
+# READ-ONLY ADMIN ACTIVITY LOGS
+# =========================================================
+
+
+@router.get("/activity-logs", response_model=AdminActivityLogListResponse)
+async def get_admin_activity_logs(
+    request: Request,
+    response: Response,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=50000),
+    admin_email: Optional[str] = Query(default=None, max_length=255),
+    action: Optional[str] = Query(default=None, max_length=64),
+    outcome: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=128),
+    date: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    date_from: Optional[datetime] = Query(default=None),
+    date_to: Optional[datetime] = Query(default=None),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Returns persistent, read-only administrator governance activity logs (newest first)."""
+    rl_headers = await enforce_user_rate_limit(
+        request, current_user, bucket_name="admin_audit_logs", limit=settings.RATE_LIMIT_ADMIN_PER_MIN
+    )
+    _apply_headers(response, rl_headers)
+
+    resolved_from = date_from
+    resolved_to = date_to
+    if date:
+        try:
+            day = datetime.strptime(date, "%Y-%m-%d").date()
+            resolved_from = datetime.combine(day, dt_time.min, tzinfo=timezone.utc)
+            resolved_to = datetime.combine(day, dt_time.max, tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Filter 'date' must use YYYY-MM-DD format.",
+            ) from exc
+
+    if resolved_from and resolved_to and resolved_from > resolved_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Filter 'date_from' cannot be later than 'date_to'.",
+        )
+
+    rows, total, admins = await AdminActivityService.list_logs(
+        db,
+        limit=limit,
+        offset=offset,
+        admin_email=admin_email,
+        action=action,
+        outcome=outcome,
+        date_from=resolved_from,
+        date_to=resolved_to,
+        search=search,
+    )
+
+    return AdminActivityLogListResponse(
+        items=[AdminActivityLogItem.model_validate(r) for r in rows],
+        total=total,
+        admins=admins,
+        limit=limit,
+        offset=offset,
+    )
