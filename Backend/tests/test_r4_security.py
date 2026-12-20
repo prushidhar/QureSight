@@ -1,6 +1,7 @@
 import base64
 import io
 import logging
+import os
 import uuid
 from unittest.mock import patch
 
@@ -556,7 +557,9 @@ async def test_rate_limiting_429_retry_after_proxy_trust_and_prod_guard():
 
         # 3. Verify production refuses per-process memory fallback and strong secret guard
         with patch.object(settings, "APP_ENV", "production"):
-            with patch.object(settings, "RATE_LIMIT_STORAGE_URL", "memory"):
+            with patch.object(settings, "RATE_LIMIT_STORAGE_URL", "memory"), patch.dict(
+                os.environ, {"RATE_LIMIT_STORAGE_URL": "memory"}
+            ):
                 with pytest.raises(RuntimeError):
                     resolve_rate_limit_backend()
                 with pytest.raises(RuntimeError):
