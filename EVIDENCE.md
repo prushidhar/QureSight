@@ -2,16 +2,16 @@
 
 > **Blind Evaluation Notice:** This file contains **zero** team names, member names, college names, or local user paths. All results come from real code executions on public, de-identified datasets (UCI WDBC, UCI CKD, UCI Cleveland Heart, PhysioNet MIT-BIH `mitdb v1.0.0`). Outputs are research/decision-support indicators — **not a medical diagnosis**.
 
-- **Submission Package Artifacts** (named with team code prefix `HWA26-XXXX_` — substitute assigned code on upload):
+- **Submission Package Artifacts** (Team Code: **`HWA26-5DKC`**):
   - **Repository Tag:** `phase2-final` (full commit history preserved)
-  - **Documentation + Screenshots PDF:** `HWA26-XXXX_docs.pdf` (11 A4 pages, 2.19 MB, real embedded screenshots, inline SVG architecture diagram, zero PHI)
-  - **Narrated Demo Video (4–6 min):** `HWA26-XXXX_demo.mp4` (**`04:23` / `263.13 s`**, 1280×720 H.264 + AAC, 5.90 MB)
-  - **Code Archive:** `HWA26-XXXX_code.zip` (includes `.git/` history; excludes `node_modules`, `.venv`, `.next*`, `.env*`, `quresight.db*`, `Backend/data`, keys)
+  - **Documentation + Screenshots PDF:** `HWA26-5DKC_docs.pdf` (11 A4 pages, 2.19 MB, real embedded screenshots, inline SVG architecture diagram, zero PHI)
+  - **Narrated Demo Video (4–6 min):** `HWA26-5DKC_demo.mp4` (**`04:23` / `263.13 s`**, 1280×720 H.264 + AAC, 5.90 MB)
+  - **Code Archive:** `HWA26-5DKC_code.zip` (includes `.git/` history; excludes `node_modules`, `.venv`, `.next*`, `.env*`, `quresight.db*`, `Backend/data`, keys)
 - **Quick Reference Docs:** [README.md](./README.md) · [docs/ARCHITECTURE_ONE_PAGE.md](./docs/ARCHITECTURE_ONE_PAGE.md) · [results/demo/nfr-test-suite.log](./results/demo/nfr-test-suite.log)
 
 ---
 
-## Video Chapter Index (`HWA26-XXXX_demo.mp4`, Total `04:23`)
+## Video Chapter Index (`HWA26-5DKC_demo.mp4`, Total `04:23`)
 
 | # | Timestamp | Segment | Covers |
 |---|-----------|---------|--------|
@@ -114,4 +114,4 @@
 | **R5 Sub-Pages** | Secondary/legacy routes outside the core `tKey()` list rely on local allowlisted catalog lookup only. | Core routes (`/doctor`, `/lab`, `/patient`, `/predict`, `/predict/chronic-kidney`, `/history`, `/evidence-matrix`, `/vault`, `/settings`) use direct `tKey()`. |
 | **Accessibility Tool** | Lighthouse CLI is not installed on the reference host. | Verified with `axe-core` WCAG 2.1 A/AA (`100%`, `0` critical/serious across 17 routes + `/admin` tabs + R3 ECG at `360×800`). |
 | **npm Audit** | 4 high findings remain inside transitive `firebase@11.6.0 → @grpc/grpc-js`. | Zero Firestore/gRPC imports exist under `Frontend/src/`; non-breaking upgrades already reduced findings from 21 → 4. |
-| **Git History Authorship** | Most commits on `main` were integrated through one primary account alongside contributor merges; commit author metadata is untouched to preserve full history. | Tracked files, `README.md`, `EVIDENCE.md`, `HWA26-XXXX_docs.pdf`, and `HWA26-XXXX_demo.mp4` are scrubbed of team, member, and college identifiers. |
+| **Git History Authorship** | Most commits on `main` were integrated through one primary account alongside contributor merges; commit author metadata is untouched to preserve full history. | Tracked files, `README.md`, `EVIDENCE.md`, `HWA26-5DKC_docs.pdf`, and `HWA26-5DKC_demo.mp4` are scrubbed of team, member, and college identifiers. |
