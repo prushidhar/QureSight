@@ -150,7 +150,10 @@ async def security_and_correlation_middleware(request: Request, call_next):
     duration_ms = (time.perf_counter() - t0) * 1000.0
     perf_monitor.record(request.method, request.url.path, response.status_code, duration_ms)
     if request.url.path.startswith("/inference"):
-        gc.collect()
+        _gc_counter = getattr(app.state, "_inference_gc_counter", 0) + 1
+        app.state._inference_gc_counter = _gc_counter
+        if _gc_counter % 20 == 0:
+            gc.collect()
     response.headers.setdefault("X-Request-ID", req_id)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     return response

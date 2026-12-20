@@ -592,3 +592,59 @@ async def test_audit_filters_account_approval_and_admin_activity_logs():
             await db.flush()
         await db.rollback()
 
+
+@pytest.mark.anyio
+async def test_google_firebase_doctor_request_requires_admin_approval():
+    admin, admin_hdrs = await _mk_user(prefix="adm_gdoc", role=ROLE_ADMIN)
+    google_email = f"g_doc_{uuid.uuid4().hex[:6]}@gmail.com"
+    fake_claims = {
+        "email": google_email,
+        "name": "Dr. Google Applicant",
+        "email_verified": True,
+        "firebase": {"sign_in_provider": "google.com"},
+    }
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        with patch("app.services.auth_service.AuthService.verify_firebase_id_token", return_value=fake_claims):
+            # 1. Existing patient or first-time Google login on Doctor portal creates PENDING request
+            first = await ac.post(
+                "/auth/firebase",
+                json={
+                    "idToken": "mock-firebase-token",
+                    "expectedRole": "doctor",
+                    "requestedRole": "doctor",
+                },
+            )
+            assert first.status_code == 200
+            body = first.json()
+            assert body["pendingApproval"] is True
+            assert body["accessToken"] == ""
+            assert "no Doctor / Clinician permissions" in body["message"]
+            doc_id = body["user"]["id"]
+
+            # 2. Details appear in Admin Account Approval queue
+            queue = await ac.get(f"/admin/approvals?status=PENDING&search={google_email}", headers=admin_hdrs)
+            assert queue.status_code == 200
+            assert any(item["id"] == doc_id and item["requestedRole"] == ROLE_CLINICIAN for item in queue.json()["items"])
+
+            # 3. Admin approves -> user can now sign in with Google into Doctor portal
+            appr = await ac.post(f"/admin/approvals/{doc_id}/approve", json={"notes": "Approved Google doctor"}, headers=admin_hdrs)
+            assert appr.status_code == 200
+            assert appr.json()["role"] == ROLE_CLINICIAN
+            assert appr.json()["isActive"] is True
+
+            second = await ac.post(
+                "/auth/firebase",
+                json={
+                    "idToken": "mock-firebase-token",
+                    "expectedRole": "doctor",
+                    "requestedRole": "doctor",
+                },
+            )
+            assert second.status_code == 200
+            second_body = second.json()
+            assert second_body["pendingApproval"] is False
+            assert second_body["user"]["role"] == ROLE_CLINICIAN
+            assert len(second_body["accessToken"]) > 10
+
