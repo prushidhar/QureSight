@@ -816,6 +816,7 @@ class AuthService:
             await db.commit()
             await db.refresh(user)
             if needs_admin_approval:
+                req_label = "Doctor / Clinician" if norm_req_role == ROLE_CLINICIAN else "Lab Technician"
                 return AuthResponse(
                     accessToken="",
                     refreshToken="",
@@ -825,20 +826,38 @@ class AuthService:
                     isNewUser=True,
                     pendingApproval=True,
                     message=(
-                        f"Your {role_external_name(norm_req_role)} registration has been submitted "
-                        "and is awaiting administrator approval."
+                        f"Your account presently has no {req_label} permissions. "
+                        "Your details have been submitted for Administrator approval — once approved in the Admin Portal, you can sign in and open this portal."
                     ),
                 )
         else:
             existing_status = (getattr(user, "approval_status", "APPROVED") or "APPROVED").upper()
-            if existing_status == "PENDING":
-                raise ValueError("APPROVAL_PENDING: Your account is awaiting administrator approval before sign-in.")
+            current_role = normalize_role(user.role)
             if existing_status == "REJECTED":
                 raise ValueError("APPROVAL_REJECTED: Your account registration was rejected by an administrator.")
+            if existing_status == "PENDING":
+                if norm_req_role in {ROLE_CLINICIAN, ROLE_LAB_TECH}:
+                    req_role_eff = user.requested_role or norm_req_role
+                    req_label = "Doctor / Clinician" if req_role_eff == ROLE_CLINICIAN else "Lab Technician"
+                    return AuthResponse(
+                        accessToken="",
+                        refreshToken="",
+                        tokenType="bearer",
+                        expiresIn=0,
+                        user=AuthService.user_to_profile(user),
+                        isNewUser=False,
+                        pendingApproval=True,
+                        message=(
+                            f"Your account presently has no {req_label} permissions and is awaiting Administrator approval. "
+                            "Once an Admin accepts your request, you can open this portal."
+                        ),
+                    )
+                raise ValueError("APPROVAL_PENDING: Your account is awaiting administrator approval before sign-in.")
             if not user.is_active:
                 raise ValueError("This account has been disabled. Please contact support.")
-            if is_trusted_bootstrap_admin and normalize_role(user.role) != ROLE_ADMIN:
+            if is_trusted_bootstrap_admin and current_role != ROLE_ADMIN:
                 user.role = ROLE_ADMIN
+                current_role = ROLE_ADMIN
             if email_verified and not user.is_email_verified:
                 user.is_email_verified = True
             if picture and not user.profile_image_url:
@@ -847,6 +866,35 @@ class AuthService:
                 user.full_name = name.strip()
             if auth_provider and user.auth_provider == "LOCAL":
                 user.auth_provider = auth_provider
+            if needs_admin_approval and current_role == ROLE_PATIENT:
+                user.requested_role = norm_req_role
+                user.approval_status = "PENDING"
+                user.is_active = False
+                if professional_license and professional_license.strip():
+                    user.professional_license = professional_license.strip()[:128]
+                if department and department.strip():
+                    user.department = department.strip()[:128]
+                if registration_notes and registration_notes.strip():
+                    user.approval_notes = registration_notes.strip()[:500]
+                await db.execute(
+                    update(UserSession).where(UserSession.user_id == user.id).values(is_revoked=True)
+                )
+                await db.commit()
+                await db.refresh(user)
+                req_label = "Doctor / Clinician" if norm_req_role == ROLE_CLINICIAN else "Lab Technician"
+                return AuthResponse(
+                    accessToken="",
+                    refreshToken="",
+                    tokenType="bearer",
+                    expiresIn=0,
+                    user=AuthService.user_to_profile(user),
+                    isNewUser=False,
+                    pendingApproval=True,
+                    message=(
+                        f"Your account presently has no {req_label} permissions. "
+                        "Your details have been submitted for Administrator approval — once approved in the Admin Portal, you can sign in and open this portal."
+                    ),
+                )
             await db.commit()
             await db.refresh(user)
 

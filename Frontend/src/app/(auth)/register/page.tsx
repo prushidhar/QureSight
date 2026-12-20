@@ -200,6 +200,15 @@ export default function RegisterPage() {
   }, [isGoogleLoading]);
 
   const completeFirebaseRegistration = useCallback((authResponse: Awaited<ReturnType<typeof AuthService.exchangeFirebaseToken>>, fallbackName = "Doctor") => {
+    if (authResponse.pendingApproval) {
+      setErrorMessage("");
+      setPendingApprovalMsg(
+        authResponse.message ||
+          "Your account presently has no Doctor / Lab Technician permissions. An administrator must approve your account before you can open the portal."
+      );
+      setIsGoogleLoading(false);
+      return;
+    }
     const rawName = authResponse?.user?.fullName || authResponse?.user?.username || fallbackName;
     const displayName = rawName.replace(/_/g, " ").trim() || "Doctor";
 
@@ -224,7 +233,11 @@ export default function RegisterPage() {
 
     setIsGoogleLoading(true);
     try {
-      const result = await AuthService.firebaseGoogleLogin();
+      const result = await AuthService.firebaseGoogleLogin(undefined, {
+        requestedRole,
+        professionalLicense: professionalLicense.trim() || undefined,
+        department: department.trim() || undefined,
+      });
       if (result.redirecting || !result.authResponse) {
         return;
       }

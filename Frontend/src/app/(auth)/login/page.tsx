@@ -54,6 +54,7 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [pendingApprovalMsg, setPendingApprovalMsg] = useState("");
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [waitElapsed, setWaitElapsed] = useState(0);
   const [decodedGoogleProfile, setDecodedGoogleProfile] = useState<{ email: string; name: string; avatar: string | null } | null>(null);
@@ -143,6 +144,15 @@ export default function LoginPage() {
   }, [isGoogleLoading]);
 
   const completeFirebaseAuth = useCallback((authResponse: Awaited<ReturnType<typeof AuthService.exchangeFirebaseToken>>, fallbackName = "Doctor") => {
+    if (authResponse.pendingApproval) {
+      setErrorMessage("");
+      setPendingApprovalMsg(
+        authResponse.message ||
+          "Your account presently has no permissions for this portal. Your details have been submitted for Administrator approval — once approved in the Admin Portal, you can sign in."
+      );
+      setIsGoogleLoading(false);
+      return;
+    }
     const rawName = authResponse?.user?.fullName || authResponse?.user?.username || fallbackName;
     const displayName = rawName.replace(/_/g, " ").trim() || "Doctor";
 
@@ -166,6 +176,7 @@ export default function LoginPage() {
 
   const handleGoogleClick = async () => {
     setErrorMessage("");
+    setPendingApprovalMsg("");
     if (!isFirebaseConfigured()) {
       setErrorMessage("Firebase Authentication is not configured yet. Please add NEXT_PUBLIC_FIREBASE_* environment variables.");
       return;
@@ -344,6 +355,14 @@ export default function LoginPage() {
               </p>
               <BackendStandbyBanner />
             </motion.div>
+
+            {/* Pending Admin Approval Notice */}
+            {pendingApprovalMsg && (
+              <div className="mb-6 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1 text-left">
+                <div className="font-bold text-amber-950">Administrator Approval Required</div>
+                <p className="leading-relaxed">{pendingApprovalMsg}</p>
+              </div>
+            )}
 
             {/* Error Message */}
             <AnimatePresence>

@@ -312,7 +312,13 @@ export class AuthService {
    * Sign in with Google via Firebase Authentication (popup with redirect fallback).
    */
   static async firebaseGoogleLogin(
-    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN'
+    expectedRole?: 'CLINICIAN' | 'LAB_TECH' | 'PATIENT' | 'ADMIN',
+    staffOptions?: {
+      requestedRole?: 'PATIENT' | 'CLINICIAN' | 'LAB_TECH';
+      professionalLicense?: string;
+      department?: string;
+      registrationNotes?: string;
+    }
   ): Promise<{
     authResponse: AuthResponse | null;
     firebaseUser: { email: string; displayName: string; photoURL: string | null };
@@ -328,7 +334,21 @@ export class AuthService {
         displayName: (cred.user.displayName || cred.user.email?.split('@')[0] || 'Doctor').replace(/_/g, ' ').trim(),
         photoURL: cred.user.photoURL || null,
       };
-      const authResponse = await AuthService.exchangeFirebaseToken(idToken, firebaseUser.displayName, 2, expectedRole);
+      const resolvedStaffOptions =
+        staffOptions ??
+        (expectedRole === 'CLINICIAN' || expectedRole === 'LAB_TECH'
+          ? { requestedRole: expectedRole }
+          : undefined);
+      const authResponse = await AuthService.exchangeFirebaseToken(
+        idToken,
+        firebaseUser.displayName,
+        2,
+        expectedRole,
+        resolvedStaffOptions
+      );
+      if (authResponse.pendingApproval) {
+        await signOut(auth).catch(() => {});
+      }
       return { authResponse, firebaseUser };
     } catch (error) {
       const code = (error as { code?: string })?.code;
