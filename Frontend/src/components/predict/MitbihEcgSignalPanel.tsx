@@ -3,10 +3,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   CheckCircle2,
+  Crosshair,
   Database,
   Download,
   FileDown,
+  Filter,
   HeartPulse,
   Info,
   Loader2,
@@ -61,6 +64,9 @@ export default function MitbihEcgSignalPanel() {
   const [isSavingScreening, setIsSavingScreening] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [hoveredBeat, setHoveredBeat] = useState<DetectedEcgBeat | null>(null);
+  const [selectedBeatIdx, setSelectedBeatIdx] = useState<number | null>(null);
+  const [beatFilter, setBeatFilter] = useState<"all" | "abnormal">("all");
+  const [canvasResizeTick, setCanvasResizeTick] = useState<number>(0);
 
   // Optional custom numeric 1D signal upload mode
   const [uploadDrawerOpen, setUploadDrawerOpen] = useState<boolean>(false);
@@ -68,6 +74,15 @@ export default function MitbihEcgSignalPanel() {
   const [customFsHz, setCustomFsHz] = useState<number>(360);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const plotWrapperRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = plotWrapperRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setCanvasResizeTick((t) => t + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [analysis]);
 
   useEffect(() => {
     let active = true;
@@ -111,6 +126,7 @@ export default function MitbihEcgSignalPanel() {
         });
         setAnalysis(res);
         setHoveredBeat(null);
+        setSelectedBeatIdx(null);
         if (saveAnalysisRecord) {
           const upList = await EcgService.listUploads().catch(() => null);
           if (upList) setSavedUploads(upList);
@@ -192,6 +208,7 @@ export default function MitbihEcgSignalPanel() {
       });
       setAnalysis(res);
       setHoveredBeat(null);
+      setSelectedBeatIdx(null);
       if (saveAnalysisRecord) {
         const upList = await EcgService.listUploads().catch(() => null);
         if (upList) setSavedUploads(upList);
@@ -203,7 +220,60 @@ export default function MitbihEcgSignalPanel() {
     }
   };
 
-  // ── Draw Real ECG Strip with Axes, Grid, Detected Beats & Distinct Reference Track ──
+  // ── Match Detected Beats Against Optional .atr Reference Annotations (±100 ms, eval-only) ──
+  const beatComparisons = useMemo(() => {
+    if (!analysis) return [];
+    const refs = analysis.reference_annotations || [];
+    return analysis.detected_beats.map((beat, idx) => {
+      const prev = idx > 0 ? analysis.detected_beats[idx - 1] : null;
+      const rrSec = prev ? Math.max(0.05, beat.time_sec - prev.time_sec) : null;
+      let matchedRef = null as (typeof refs)[number] | null;
+      let bestDt = 0.1; // 100 ms matching tolerance (matches evaluation_report.json)
+      for (const r of refs) {
+        const dt = Math.abs(r.time_sec - beat.time_sec);
+        if (dt <= bestDt) {
+          bestDt = dt;
+          matchedRef = r;
+        }
+      }
+      const isMatch = matchedRef ? matchedRef.aami_label === beat.prediction : null;
+      return { beat, rrSec, matchedRef, isMatch };
+    });
+  }, [analysis]);
+
+  const windowEvalSummary = useMemo(() => {
+    const matched = beatComparisons.filter((c) => c.matchedRef !== null);
+    if (!matched.length) return null;
+    const correct = matched.filter((c) => c.isMatch).length;
+    const refAbnormal = matched.filter((c) => c.matchedRef?.aami_label === "Arrhythmia");
+    const detectedRefAbnormal = refAbnormal.filter((c) => c.beat.is_abnormal).length;
+    return {
+      totalMatched: matched.length,
+      correct,
+      accuracyPct: Number(((correct / matched.length) * 100).toFixed(1)),
+      refAbnormalTotal: refAbnormal.length,
+      refAbnormalFound: detectedRefAbnormal,
+    };
+  }, [beatComparisons]);
+
+  const maxBeatArrhProbPct = useMemo(() => {
+    if (!analysis || !analysis.detected_beats.length) return null;
+    const maxP = Math.max(...analysis.detected_beats.map((b) => b.arrhythmia_probability));
+    return Number((maxP * 100).toFixed(1));
+  }, [analysis]);
+
+  const activeFocusBeat = useMemo(() => {
+    if (hoveredBeat) return hoveredBeat;
+    if (selectedBeatIdx === null || !analysis) return null;
+    return analysis.detected_beats.find((b) => b.beat_index === selectedBeatIdx) || null;
+  }, [hoveredBeat, selectedBeatIdx, analysis]);
+
+  const activeFocusComparison = useMemo(() => {
+    if (!activeFocusBeat) return null;
+    return beatComparisons.find((c) => c.beat.beat_index === activeFocusBeat.beat_index) || null;
+  }, [activeFocusBeat, beatComparisons]);
+
+  // ── Draw High-Contrast Real ECG Strip with Highlighted QRS Segments & Callout Pills ──
   const waveformBounds = useMemo(() => {
     if (!analysis) return null;
     const ys = showFilteredTrace ? analysis.waveform.filtered_mv : analysis.waveform.amplitude_mv;
@@ -211,9 +281,9 @@ export default function MitbihEcgSignalPanel() {
     if (!ys.length || !xs.length) return null;
     let minY = Math.min(...ys);
     let maxY = Math.max(...ys);
-    const pad = Math.max(0.25, (maxY - minY) * 0.18);
+    const pad = Math.max(0.28, (maxY - minY) * 0.2);
     minY -= pad;
-    maxY += pad * 1.35; // headroom for distinct upper .atr reference track
+    maxY += pad * 1.55; // clean headroom for .atr track + beat callout pills
     return {
       minX: xs[0],
       maxX: xs[xs.length - 1],
@@ -229,20 +299,22 @@ export default function MitbihEcgSignalPanel() {
     if (!canvas || !analysis || !waveformBounds) return;
 
     const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const widthCss = canvas.clientWidth || 880;
-    const heightCss = 320;
+    const widthCss = Math.max(280, canvas.clientWidth || 880);
+    const isNarrow = widthCss < 520;
+    const heightCss = isNarrow ? 280 : 370;
     canvas.width = Math.round(widthCss * dpr);
     canvas.height = Math.round(heightCss * dpr);
+    canvas.style.height = `${heightCss}px`;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const padLeft = 56;
-    const padRight = 18;
-    const padTop = 34;
-    const padBottom = 38;
+    const padLeft = isNarrow ? 44 : 58;
+    const padRight = 16;
+    const padTop = 36;
+    const padBottom = 42;
     const plotW = Math.max(100, widthCss - padLeft - padRight);
-    const plotH = Math.max(80, heightCss - padTop - padBottom);
+    const plotH = Math.max(100, heightCss - padTop - padBottom);
 
     const { minX, maxX, minY, maxY, xs, ys } = waveformBounds;
     const spanX = Math.max(0.1, maxX - minX);
@@ -250,16 +322,16 @@ export default function MitbihEcgSignalPanel() {
     const toX = (t: number) => padLeft + ((t - minX) / spanX) * plotW;
     const toY = (mv: number) => padTop + ((maxY - mv) / spanY) * plotH;
 
-    // 1. Background & ECG Graph Paper Grid
-    ctx.fillStyle = "#FFFDFC";
+    // 1. Crisp Clinical ECG Graph Paper Grid
+    ctx.fillStyle = "#FFFFFF";
     ctx.fillRect(0, 0, widthCss, heightCss);
 
-    ctx.fillStyle = "#FFF8F7";
+    ctx.fillStyle = "#FFF9F8";
     ctx.fillRect(padLeft, padTop, plotW, plotH);
 
     // Minor vertical grid lines (0.2s) & horizontal grid lines (0.5 mV)
     ctx.lineWidth = 0.7;
-    ctx.strokeStyle = "#F7E2E2";
+    ctx.strokeStyle = "#F5E1E1";
     const minorStepX = spanX <= 15 ? 0.2 : 0.5;
     for (let t = Math.ceil(minX / minorStepX) * minorStepX; t <= maxX; t += minorStepX) {
       const px = toX(t);
@@ -268,7 +340,7 @@ export default function MitbihEcgSignalPanel() {
       ctx.lineTo(px, padTop + plotH);
       ctx.stroke();
     }
-    const mvStep = 0.5;
+    const mvStep = spanY > 6 ? 1.0 : 0.5;
     for (let mv = Math.ceil(minY / mvStep) * mvStep; mv <= maxY; mv += mvStep) {
       const py = toY(mv);
       ctx.beginPath();
@@ -278,9 +350,9 @@ export default function MitbihEcgSignalPanel() {
     }
 
     // Major vertical grid lines (1.0s)
-    ctx.strokeStyle = "#EBC4C4";
+    ctx.strokeStyle = "#E8C3C3";
     ctx.lineWidth = 1;
-    const majorStepX = spanX <= 15 ? 1.0 : 2.0;
+    const majorStepX = isNarrow ? 2.0 : spanX <= 15 ? 1.0 : 2.0;
     for (let t = Math.ceil(minX); t <= maxX; t += majorStepX) {
       const px = toX(t);
       ctx.beginPath();
@@ -289,56 +361,85 @@ export default function MitbihEcgSignalPanel() {
       ctx.stroke();
     }
 
-    // 2. Abnormal Beat Red Highlight Bands (Model Predictions)
+    // 0 mV baseline reference guide
+    if (minY < 0 && maxY > 0) {
+      const y0 = toY(0);
+      ctx.save();
+      ctx.strokeStyle = "rgba(100, 116, 139, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, y0);
+      ctx.lineTo(padLeft + plotW, y0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Highlight Windows for Detected Abnormal Beats (soft crimson column + border)
+    const refTrackH = showRefAnnotations && analysis.reference_annotations.length > 0 ? 22 : 0;
+    const focusIdx = activeFocusBeat?.beat_index ?? null;
     for (const beat of analysis.detected_beats) {
-      if (!beat.is_abnormal) continue;
-      const xStart = Math.max(padLeft, toX(beat.time_sec - 0.14));
-      const xEnd = Math.min(padLeft + plotW, toX(beat.time_sec + 0.18));
-      ctx.fillStyle = "rgba(220, 38, 38, 0.14)";
-      ctx.fillRect(xStart, padTop + 18, Math.max(4, xEnd - xStart), plotH - 18);
+      const isFocused = beat.beat_index === focusIdx;
+      if (beat.is_abnormal) {
+        const xStart = Math.max(padLeft, toX(beat.time_sec - 0.16));
+        const xEnd = Math.min(padLeft + plotW, toX(beat.time_sec + 0.2));
+        ctx.fillStyle = isFocused ? "rgba(220, 38, 38, 0.22)" : "rgba(220, 38, 38, 0.11)";
+        ctx.fillRect(xStart, padTop + refTrackH, Math.max(6, xEnd - xStart), plotH - refTrackH);
+        ctx.strokeStyle = isFocused ? "rgba(185, 28, 28, 0.75)" : "rgba(220, 38, 38, 0.35)";
+        ctx.lineWidth = isFocused ? 1.5 : 0.8;
+        ctx.strokeRect(xStart, padTop + refTrackH, Math.max(6, xEnd - xStart), plotH - refTrackH);
+      } else if (isFocused) {
+        const xStart = Math.max(padLeft, toX(beat.time_sec - 0.14));
+        const xEnd = Math.min(padLeft + plotW, toX(beat.time_sec + 0.16));
+        ctx.fillStyle = "rgba(13, 148, 136, 0.14)";
+        ctx.fillRect(xStart, padTop + refTrackH, Math.max(6, xEnd - xStart), plotH - refTrackH);
+      }
     }
 
     // 3. Distinct Upper Track for PhysioNet .atr Reference Annotations
-    if (showRefAnnotations && analysis.reference_annotations.length > 0) {
+    if (refTrackH > 0) {
       ctx.save();
       ctx.fillStyle = "#EEF2FF";
-      ctx.fillRect(padLeft, padTop, plotW, 18);
+      ctx.fillRect(padLeft, padTop, plotW, refTrackH);
       ctx.strokeStyle = "#C7D2FE";
+      ctx.lineWidth = 1;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.moveTo(padLeft, padTop + 18);
-      ctx.lineTo(padLeft + plotW, padTop + 18);
+      ctx.moveTo(padLeft, padTop + refTrackH);
+      ctx.lineTo(padLeft + plotW, padTop + refTrackH);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.font = "600 9px monospace";
-      ctx.fillStyle = "#3730A3";
-      ctx.fillText("REF (.atr)", padLeft + 4, padTop + 12);
+      ctx.font = "700 9.5px monospace";
+      ctx.fillStyle = "#312E81";
+      ctx.textAlign = "left";
+      ctx.fillText(isNarrow ? "REF" : "REF (.atr)", padLeft + 5, padTop + 14);
 
       for (const ann of analysis.reference_annotations) {
         const ax = toX(ann.time_sec);
-        if (ax < padLeft + 52 || ax > padLeft + plotW) continue;
-        const ay = padTop + 9;
+        if (ax < padLeft + (isNarrow ? 28 : 66) || ax > padLeft + plotW - 6) continue;
+        const ay = padTop + refTrackH / 2;
         const isRefAbn = ann.aami_label === "Arrhythmia";
-        ctx.fillStyle = isRefAbn ? "#4F46E5" : "#64748B";
+        ctx.fillStyle = isRefAbn ? "#4338CA" : "#64748B";
         ctx.beginPath();
-        ctx.moveTo(ax, ay - 4);
-        ctx.lineTo(ax + 4, ay);
-        ctx.lineTo(ax, ay + 4);
-        ctx.lineTo(ax - 4, ay);
+        ctx.moveTo(ax, ay - 4.5);
+        ctx.lineTo(ax + 4.5, ay);
+        ctx.lineTo(ax, ay + 4.5);
+        ctx.lineTo(ax - 4.5, ay);
         ctx.closePath();
         ctx.fill();
-        if (isRefAbn) {
-          ctx.font = "bold 9px monospace";
-          ctx.fillText(ann.symbol, ax + 5, ay + 3);
+        if (isRefAbn && !isNarrow) {
+          ctx.font = "700 9.5px monospace";
+          ctx.fillText(ann.symbol, ax + 6, ay + 3.5);
         }
       }
       ctx.restore();
     }
 
-    // 4. Plot Actual ECG Waveform Line
+    // 4. Plot Full ECG Waveform Baseline Trace (Crisp Slate)
     ctx.strokeStyle = "#0F172A";
-    ctx.lineWidth = 1.45;
+    ctx.lineWidth = isNarrow ? 1.35 : 1.65;
+    ctx.lineJoin = "round";
     ctx.beginPath();
     for (let i = 0; i < xs.length; i++) {
       const px = toX(xs[i]);
@@ -348,37 +449,102 @@ export default function MitbihEcgSignalPanel() {
     }
     ctx.stroke();
 
-    // 5. Plot Model-Detected Beat Markers
+    // 5. Re-stroke Abnormal Beat QRS Waveform Segments Directly in Vivid Crimson
+    ctx.strokeStyle = "#DC2626";
+    ctx.lineWidth = isNarrow ? 2.1 : 2.55;
+    for (const beat of analysis.detected_beats) {
+      if (!beat.is_abnormal) continue;
+      const tLo = beat.time_sec - 0.16;
+      const tHi = beat.time_sec + 0.2;
+      let started = false;
+      ctx.beginPath();
+      for (let i = 0; i < xs.length; i++) {
+        if (xs[i] < tLo) continue;
+        if (xs[i] > tHi) break;
+        const px = toX(xs[i]);
+        const py = toY(ys[i]);
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+      }
+      if (started) ctx.stroke();
+    }
+
+    // 6. Plot Model-Detected Peak Markers & Non-Overlapping Callout Pills
+    const placedPillBoxes: Array<{ x1: number; x2: number; y: number }> = [];
     for (const beat of analysis.detected_beats) {
       const bx = toX(beat.time_sec);
       const yVal = showFilteredTrace ? beat.filtered_mv : beat.amplitude_mv;
       const by = toY(yVal);
-      const isHover = hoveredBeat?.beat_index === beat.beat_index;
+      const isFocused = beat.beat_index === focusIdx;
 
       if (beat.is_abnormal) {
-        ctx.fillStyle = "#DC2626";
+        // Outer halo ring for instant visibility
+        ctx.fillStyle = isFocused ? "rgba(220, 38, 38, 0.32)" : "rgba(220, 38, 38, 0.2)";
         ctx.beginPath();
-        ctx.arc(bx, by, isHover ? 6 : 4.2, 0, Math.PI * 2);
+        ctx.arc(bx, by, isFocused ? 11 : 7.5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Red upward caret tag
-        ctx.font = "bold 9.5px monospace";
-        ctx.fillStyle = "#991B1B";
-        ctx.fillText(`A#${beat.beat_index}`, Math.min(padLeft + plotW - 26, bx - 10), Math.max(padTop + 28, by - 9));
-      } else {
-        ctx.fillStyle = "#0D9488";
+        ctx.fillStyle = "#DC2626";
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(bx, by, isHover ? 4.8 : 2.8, 0, Math.PI * 2);
+        ctx.arc(bx, by, isFocused ? 6 : 4.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+
+        // Crisp pill badge: e.g. "#2 · 99%" (staggered if neighbors are close)
+        if (!isNarrow || isFocused || analysis.beat_counts.abnormal_beats <= 6) {
+          const pctLabel = (beat.arrhythmia_probability * 100).toFixed(1);
+          const label = isNarrow ? `#${beat.beat_index}` : `#${beat.beat_index} · ${pctLabel}%`;
+          ctx.font = "700 9.5px monospace";
+          const tw = ctx.measureText(label).width;
+          const pw = tw + 10;
+          const ph = 15;
+          let px = Math.min(padLeft + plotW - pw - 2, Math.max(padLeft + 2, bx - pw / 2));
+          let py = Math.max(padTop + refTrackH + 5, by - ph - 10);
+          // Avoid overlapping adjacent callout pills
+          for (const box of placedPillBoxes) {
+            if (Math.abs(py - box.y) < ph + 2 && px < box.x2 + 2 && px + pw > box.x1 - 2) {
+              py = Math.max(padTop + refTrackH + 5, box.y + ph + 3);
+            }
+          }
+          placedPillBoxes.push({ x1: px, x2: px + pw, y: py });
+
+          ctx.fillStyle = isFocused ? "#7F1D1D" : "#B91C1C";
+          ctx.beginPath();
+          ctx.roundRect(px, py, pw, ph, 4);
+          ctx.fill();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.textAlign = "left";
+          ctx.fillText(label, px + 5, py + 10.5);
+        }
+      } else {
+        if (isFocused) {
+          ctx.fillStyle = "rgba(13, 148, 136, 0.25)";
+          ctx.beginPath();
+          ctx.arc(bx, by, 9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = "#0D9488";
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bx, by, isFocused ? 5 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     }
 
-    // 6. Plot Axes Borders & Numeric Ticks
+    // 7. Axes Borders & Numeric Ticks
     ctx.strokeStyle = "#334155";
     ctx.lineWidth = 1.2;
     ctx.strokeRect(padLeft, padTop, plotW, plotH);
 
-    // X-Axis Time (s) Ticks & Label
+    // X-Axis Time (s)
     ctx.fillStyle = "#334155";
     ctx.font = "11px monospace";
     ctx.textAlign = "center";
@@ -388,17 +554,17 @@ export default function MitbihEcgSignalPanel() {
       ctx.moveTo(px, padTop + plotH);
       ctx.lineTo(px, padTop + plotH + 4);
       ctx.stroke();
-      ctx.fillText(`${t.toFixed(0)}s`, px, padTop + plotH + 16);
+      ctx.fillText(`${t.toFixed(0)}s`, px, padTop + plotH + 17);
     }
-    ctx.font = "bold 11px sans-serif";
-    ctx.fillText("Time (seconds)", padLeft + plotW / 2, heightCss - 6);
+    ctx.font = "700 11px sans-serif";
+    ctx.fillText("Time (seconds)", padLeft + plotW / 2, heightCss - 8);
 
-    // Y-Axis Amplitude (mV) Ticks & Label
+    // Y-Axis Amplitude (mV)
     ctx.textAlign = "right";
     ctx.font = "10.5px monospace";
     for (let mv = Math.ceil(minY / mvStep) * mvStep; mv <= maxY; mv += mvStep) {
       const py = toY(mv);
-      if (py < padTop + 10 || py > padTop + plotH - 6) continue;
+      if (py < padTop + refTrackH + 6 || py > padTop + plotH - 6) continue;
       ctx.beginPath();
       ctx.moveTo(padLeft - 4, py);
       ctx.lineTo(padLeft, py);
@@ -406,27 +572,26 @@ export default function MitbihEcgSignalPanel() {
       ctx.fillText(`${mv.toFixed(1)}`, padLeft - 7, py + 3.5);
     }
     ctx.save();
-    ctx.translate(14, padTop + plotH / 2);
+    ctx.translate(13, padTop + plotH / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = "center";
-    ctx.font = "bold 11px sans-serif";
+    ctx.font = "700 11px sans-serif";
     ctx.fillText("Amplitude (mV)", 0, 0);
     ctx.restore();
-  }, [analysis, waveformBounds, showRefAnnotations, showFilteredTrace, hoveredBeat]);
+  }, [analysis, waveformBounds, showRefAnnotations, showFilteredTrace, activeFocusBeat, canvasResizeTick]);
 
-  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const findClosestBeat = (clientX: number): DetectedEcgBeat | null => {
     const canvas = canvasRef.current;
-    if (!canvas || !analysis || !waveformBounds) return;
+    if (!canvas || !analysis || !waveformBounds) return null;
     const rect = canvas.getBoundingClientRect();
-    const relX = e.clientX - rect.left;
-    const padLeft = 56;
-    const padRight = 18;
+    const isNarrow = rect.width < 520;
+    const padLeft = isNarrow ? 44 : 58;
+    const padRight = 16;
     const plotW = Math.max(100, rect.width - padLeft - padRight);
     const { minX, maxX } = waveformBounds;
-    const timeAtMouse = minX + ((relX - padLeft) / plotW) * (maxX - minX);
-
+    const timeAtMouse = minX + ((clientX - rect.left - padLeft) / plotW) * (maxX - minX);
     let closest: DetectedEcgBeat | null = null;
-    let bestDist = 0.25;
+    let bestDist = 0.28;
     for (const beat of analysis.detected_beats) {
       const dist = Math.abs(beat.time_sec - timeAtMouse);
       if (dist < bestDist) {
@@ -434,7 +599,16 @@ export default function MitbihEcgSignalPanel() {
         closest = beat;
       }
     }
-    setHoveredBeat(closest);
+    return closest;
+  };
+
+  const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    setHoveredBeat(findClosestBeat(e.clientX));
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const hit = findClosestBeat(e.clientX);
+    if (hit) setSelectedBeatIdx((prev) => (prev === hit.beat_index ? null : hit.beat_index));
   };
 
   const handleDownloadPdfReport = () => {
@@ -666,10 +840,12 @@ export default function MitbihEcgSignalPanel() {
       <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-xs space-y-4">
         <div className="flex flex-wrap items-end gap-4">
           <div className="flex-1 min-w-[230px]">
-            <label className="block text-[11px] font-mono font-bold text-[#5A7470] uppercase mb-1">
+            <label htmlFor="mitdb-record-select" className="block text-[11px] font-mono font-bold text-[#5A7470] uppercase mb-1">
               PhysioNet MIT-BIH Record
             </label>
             <select
+              id="mitdb-record-select"
+              aria-label="Select PhysioNet MIT-BIH ECG record"
               value={selectedRecordId}
               onChange={(e) => setSelectedRecordId(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl border border-[#CBDCD8] bg-[#F8FBFA] text-xs font-semibold text-[#082827]"
@@ -690,10 +866,12 @@ export default function MitbihEcgSignalPanel() {
           </div>
 
           <div className="w-28">
-            <label className="block text-[11px] font-mono font-bold text-[#5A7470] uppercase mb-1">
+            <label htmlFor="mitdb-start-sec" className="block text-[11px] font-mono font-bold text-[#5A7470] uppercase mb-1">
               Start (sec)
             </label>
             <input
+              id="mitdb-start-sec"
+              aria-label="Window start time in seconds"
               type="number"
               min={0}
               max={1780}
@@ -705,10 +883,12 @@ export default function MitbihEcgSignalPanel() {
           </div>
 
           <div className="w-32">
-            <label className="block text-[11px] font-mono font-bold text-[#5A7470] uppercase mb-1">
+            <label htmlFor="mitdb-window-sec" className="block text-[11px] font-mono font-bold text-[#5A7470] uppercase mb-1">
               Window (sec)
             </label>
             <select
+              id="mitdb-window-sec"
+              aria-label="Window duration in seconds"
               value={durationSec}
               onChange={(e) => setDurationSec(Number(e.target.value))}
               className="w-full px-3 py-2.5 rounded-xl border border-[#CBDCD8] bg-[#F8FBFA] text-xs font-mono font-bold text-[#082827]"
@@ -761,7 +941,7 @@ export default function MitbihEcgSignalPanel() {
                 checked={showRefAnnotations}
                 onChange={(e) => setShowRefAnnotations(e.target.checked)}
               />
-              <span>Show PhysioNet `.atr` Ref Track</span>
+              <span>Show PhysioNet .atr Ref Track</span>
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -879,168 +1059,367 @@ export default function MitbihEcgSignalPanel() {
                 </span>
                 {showRefAnnotations && (
                   <span className="inline-flex items-center gap-1.5 text-indigo-700">
-                    <span className="w-2.5 h-2.5 rotate-45 bg-indigo-600 inline-block" />
-                    PhysioNet `.atr` Ref (Eval Only)
+                    <span className="w-2.5 h-2.5 rotate-45 bg-indigo-600 inline-block" aria-hidden={true} />
+                    PhysioNet .atr Ref (Eval Only)
+                  </span>
+                )}
+                {windowEvalSummary && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold text-[10.5px]">
+                    <CheckCircle2 size={11} aria-hidden={true} />
+                    Window Match vs .atr: {windowEvalSummary.correct}/{windowEvalSummary.totalMatched} ({windowEvalSummary.accuracyPct}%)
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="relative rounded-xl overflow-hidden border border-[#E2ECE9]">
+            <div ref={plotWrapperRef} className="relative rounded-xl overflow-hidden border border-[#CBDCD8] shadow-inner">
               <canvas
                 ref={canvasRef}
+                role="img"
+                aria-label={`ECG waveform for MIT-BIH record ${analysis.record_id}: ${analysis.beat_counts.normal_beats} normal beats and ${analysis.beat_counts.abnormal_beats} highlighted abnormal arrhythmia beats`}
                 onMouseMove={handleCanvasMouseMove}
+                onClick={handleCanvasClick}
                 onMouseLeave={() => setHoveredBeat(null)}
-                className="w-full h-[320px] block cursor-crosshair"
+                className="w-full h-[370px] block cursor-crosshair"
               />
-              {hoveredBeat && (
-                <div className="absolute top-3 right-3 px-3 py-2 rounded-xl bg-[#082827]/95 text-white text-[11px] font-mono shadow-lg space-y-0.5 pointer-events-none">
-                  <div className="font-bold">
-                    Beat #{hoveredBeat.beat_index} —{" "}
-                    <span className={hoveredBeat.is_abnormal ? "text-red-300" : "text-emerald-300"}>
-                      {hoveredBeat.prediction}
-                    </span>
-                  </div>
-                  <div>Time: {hoveredBeat.time_sec.toFixed(3)}s | Peak: {hoveredBeat.amplitude_mv.toFixed(3)} mV</div>
-                  <div>P(Arrhythmia): {(hoveredBeat.arrhythmia_probability * 100).toFixed(1)}%</div>
-                </div>
-              )}
             </div>
 
-            <div className="text-[11px] text-[#5A7470] flex items-center gap-1.5">
-              <Info size={12} className="shrink-0 text-[#006766]" />
-              <span>
-                Note: Model R-peak detection &amp; beat classification run strictly on raw waveform morphology; PhysioNet `.atr` reference annotations shown in the upper dashed track are for visual comparison only.
+            {activeFocusBeat && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="px-4 py-2.5 rounded-xl bg-[#082827] text-white text-xs font-mono flex flex-wrap items-center justify-between gap-2 border border-[#0D4F46]"
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="font-bold">Beat #{activeFocusBeat.beat_index}</span>
+                  <span className={activeFocusBeat.is_abnormal ? "text-red-300 font-bold" : "text-emerald-300 font-bold"}>
+                    {activeFocusBeat.prediction}
+                  </span>
+                  <span>Time: {activeFocusBeat.time_sec.toFixed(2)}s</span>
+                  <span>Peak: {activeFocusBeat.amplitude_mv.toFixed(2)} mV</span>
+                  <span>P(Arrh): <strong>{(activeFocusBeat.arrhythmia_probability * 100).toFixed(1)}%</strong></span>
+                  {activeFocusComparison?.rrSec && (
+                    <span>R-R: {Math.round(activeFocusComparison.rrSec * 1000)} ms</span>
+                  )}
+                </div>
+                {activeFocusComparison?.matchedRef && (
+                  <span className={activeFocusComparison.isMatch ? "text-emerald-300 font-bold" : "text-amber-300 font-bold"}>
+                    .atr Ref: &lsquo;{activeFocusComparison.matchedRef.symbol}&rsquo; ({activeFocusComparison.matchedRef.aami_label}) ·{" "}
+                    {activeFocusComparison.isMatch ? "Match" : "Diff"}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="text-[11px] text-[#5A7470] flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5">
+                <Info size={12} className="shrink-0 text-[#006766]" aria-hidden={true} />
+                Model R-peak detection &amp; beat classification run strictly on raw waveform morphology; PhysioNet .atr reference annotations in the top track are for visual comparison only.
+              </span>
+              <span className="font-mono text-[10.5px] text-[#006766] inline-flex items-center gap-1 shrink-0">
+                <Crosshair size={11} aria-hidden={true} />
+                Hover or click any beat / row to inspect
               </span>
             </div>
           </div>
 
-          {/* Prediction Summary + Actions + Evaluation Context */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Rhythm Prediction Card */}
-            <div
-              className={`p-5 rounded-2xl border shadow-xs space-y-3 ${
-                analysis.prediction.is_abnormal
-                  ? "bg-red-50/60 border-red-200"
-                  : "bg-emerald-50/60 border-emerald-200"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-mono font-bold uppercase text-[#5A7470]">
-                  Record Signal Classification
-                </span>
-                <span
-                  className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
+          {/* High-Impact Result Hero + Beat Counts + Balanced Metrics */}
+          <div
+            className={`p-5 sm:p-6 rounded-2xl border shadow-xs space-y-5 ${
+              analysis.prediction.is_abnormal
+                ? "bg-gradient-to-br from-red-50/85 via-white to-white border-red-200"
+                : "bg-gradient-to-br from-emerald-50/85 via-white to-white border-emerald-200"
+            }`}
+          >
+            {/* Top Status Strip + Primary Actions */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border ${
                     analysis.prediction.is_abnormal
-                      ? "bg-red-600 text-white"
-                      : "bg-emerald-600 text-white"
+                      ? "bg-red-100 border-red-200 text-red-700"
+                      : "bg-emerald-100 border-emerald-200 text-emerald-700"
                   }`}
                 >
-                  {analysis.prediction.is_abnormal ? "ARRHYTHMIA DETECTED" : "NORMAL RHYTHM"}
-                </span>
-              </div>
-              <div className="text-xl font-extrabold text-[#082827]">
-                {analysis.prediction.predicted_rhythm}
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2.5 rounded-xl bg-white/90 border border-[#DFEBE8]">
-                  <div className="text-[10px] font-mono text-[#5A7470]">Confidence</div>
-                  <div className="text-sm font-extrabold font-mono text-[#082827]">
-                    {analysis.prediction.confidence_pct}%
-                  </div>
+                  {analysis.prediction.is_abnormal ? (
+                    <AlertTriangle size={24} aria-hidden={true} />
+                  ) : (
+                    <CheckCircle2 size={24} aria-hidden={true} />
+                  )}
                 </div>
-                <div className="p-2.5 rounded-xl bg-white/90 border border-[#DFEBE8]">
-                  <div className="text-[10px] font-mono text-[#5A7470]">Risk Index</div>
-                  <div className="text-sm font-extrabold font-mono text-[#082827]">
-                    {analysis.prediction.risk_score} / 100
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Beat Counts Card */}
-            <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-xs space-y-3">
-              <div className="text-[11px] font-mono font-bold uppercase text-[#5A7470]">
-                NeuroKit2 Beat Counts ({analysis.duration_sec}s Window)
-              </div>
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-xl bg-[#F8FBFA] border border-[#E2ECE9]">
-                  <div className="text-[10px] text-[#5A7470]">Total Detected Beats</div>
-                  <div className="text-base font-extrabold font-mono text-[#082827]">
-                    {analysis.beat_counts.total_beats}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#F8FBFA] border border-[#E2ECE9]">
-                  <div className="text-[10px] text-[#5A7470]">Heart Rate</div>
-                  <div className="text-base font-extrabold font-mono text-[#082827]">
-                    {analysis.beat_counts.heart_rate_bpm} bpm
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                  <div className="text-[10px] text-emerald-800">Normal Beats</div>
-                  <div className="text-base font-extrabold font-mono text-emerald-800">
-                    {analysis.beat_counts.normal_beats}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-red-50/70 border border-red-200">
-                  <div className="text-[10px] text-red-800">Abnormal Beats ({analysis.beat_counts.abnormal_burden_pct}%)</div>
-                  <div className="text-base font-extrabold font-mono text-red-700">
-                    {analysis.beat_counts.abnormal_beats}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Model Benchmarks & Report Integration */}
-            <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-xs space-y-3 flex flex-col justify-between">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold uppercase text-[#5A7470]">
-                    Classifier &amp; Limitation
-                  </span>
-                  <span className="text-[10px] font-mono font-bold text-[#006766]">
-                    {analysis.model_version}
-                  </span>
-                </div>
-                {evalReport && (
-                  <div className="text-xs text-[#082827] font-medium">
-                    Held-Out Accuracy:{" "}
-                    <span className="font-mono font-bold text-emerald-700">
-                      {evalReport.held_out_evaluation.accuracy_pct}%
-                    </span>{" "}
-                    | Macro-F1:{" "}
-                    <span className="font-mono font-bold">
-                      {evalReport.held_out_evaluation.macro_f1}
-                    </span>{" "}
-                    | Normal Recall:{" "}
-                    <span className="font-mono font-bold">
-                      {(evalReport.held_out_evaluation.per_class_metrics.Normal.recall * 100).toFixed(1)}%
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#5A7470]">
+                      ECG Signal Result
+                    </span>
+                    <span
+                      className={`inline-flex items-center whitespace-nowrap shrink-0 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full ${
+                        analysis.prediction.is_abnormal
+                          ? "bg-red-700 text-white"
+                          : "bg-emerald-700 text-white"
+                      }`}
+                    >
+                      {analysis.prediction.is_abnormal ? "ARRHYTHMIA DETECTED" : "NORMAL SINUS RHYTHM"}
                     </span>
                   </div>
-                )}
-                <p className="text-[11px] text-[#5A7470] leading-relaxed">
-                  {analysis.limitation_statement}
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-[#082827] leading-tight">
+                    {analysis.prediction.predicted_rhythm}
+                  </h3>
+                  <p className="text-xs text-[#5A7470]">
+                    {analysis.beat_counts.abnormal_beats > 0
+                      ? `${analysis.beat_counts.abnormal_beats} of ${analysis.beat_counts.total_beats} detected beats (${analysis.beat_counts.abnormal_burden_pct}%) flagged as arrhythmia/ectopic in this ${analysis.duration_sec}s window.`
+                      : `All ${analysis.beat_counts.total_beats} detected beats show normal sinus morphology across this ${analysis.duration_sec}s window.`}{" "}
+                    <span className="italic">Research decision support — not a medical diagnosis.</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdfReport}
+                  className="px-4 py-2.5 rounded-xl bg-[#082827] hover:bg-[#0D3C3A] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <FileDown size={15} aria-hidden={true} />
+                  <span>Download 1-Page Clinician Report (.pdf)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveToScreeningsAndReport}
+                  disabled={isSavingScreening}
+                  className="px-4 py-2.5 rounded-xl bg-[#F0F7F5] hover:bg-[#E1EFEA] text-[#006766] border border-[#BFDAD5] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  title="Persist summary to screening history & report endpoint"
+                >
+                  <Save size={14} aria-hidden={true} />
+                  <span>{isSavingScreening ? "Saving..." : "Save to History"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Clean 4-Metric Count Row */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-white border border-[#DFEBE8]">
+                <div className="text-[11px] font-medium text-[#5A7470]">Total Detected Beats</div>
+                <div className="text-2xl font-extrabold font-mono text-[#082827] mt-0.5">
+                  {analysis.beat_counts.total_beats}
+                </div>
+                <div className="text-[10.5px] font-mono text-[#5A7470]">{analysis.duration_sec}s · {analysis.sampling_rate_hz} Hz</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-red-50/80 border border-red-200">
+                <div className="text-[11px] font-semibold text-red-800">Abnormal Beats</div>
+                <div className="text-2xl font-extrabold font-mono text-red-700 mt-0.5">
+                  {analysis.beat_counts.abnormal_beats}{" "}
+                  <span className="text-sm font-bold">({analysis.beat_counts.abnormal_burden_pct}%)</span>
+                </div>
+                <div className="text-[10.5px] font-mono text-red-700">Highlighted red on plot</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                <div className="text-[11px] font-semibold text-emerald-800">Normal Beats</div>
+                <div className="text-2xl font-extrabold font-mono text-emerald-800 mt-0.5">
+                  {analysis.beat_counts.normal_beats}
+                </div>
+                <div className="text-[10.5px] font-mono text-emerald-800">Sinus / baseline morphology</div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-white border border-[#DFEBE8]">
+                <div className="text-[11px] font-medium text-[#5A7470]">Heart Rate</div>
+                <div className="text-2xl font-extrabold font-mono text-[#082827] mt-0.5">
+                  {analysis.beat_counts.heart_rate_bpm} <span className="text-sm font-semibold">bpm</span>
+                </div>
+                <div className="text-[10.5px] font-mono text-[#5A7470]">Lead {analysis.lead_name}</div>
+              </div>
+            </div>
+
+            {/* Honest Score Breakdown + Balanced Held-Out Benchmarks */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1 border-t border-[#DFEBE8]/70">
+              <div className="p-3.5 rounded-xl bg-[#F8FBFA] border border-[#E2ECE9] space-y-1.5">
+                <div className="text-[10.5px] font-mono font-bold uppercase text-[#5A7470]">
+                  Score Breakdown (Window Telemetry)
+                </div>
+                <div className="grid grid-cols-3 gap-2 font-mono">
+                  <div>
+                    <div className="text-[10px] text-[#5A7470]">Burden Index</div>
+                    <div className="text-sm font-extrabold text-[#082827]">{analysis.prediction.risk_score} / 100</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#5A7470]">Peak Beat P(Arrh)</div>
+                    <div className="text-sm font-extrabold text-red-700">
+                      {maxBeatArrhProbPct !== null ? `${maxBeatArrhProbPct}%` : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#5A7470]">Mean Certainty</div>
+                    <div className="text-sm font-extrabold text-[#082827]">{analysis.prediction.confidence_pct}%</div>
+                  </div>
+                </div>
+                <p className="text-[10.5px] text-[#5A7470] leading-snug">
+                  Burden Index weights abnormal beat share (85%) and peak beat probability (15%); high peak beat P(Arrh) confirms individual ectopic beats even when overall burden is moderate.
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-2">
+              <div className="p-3.5 rounded-xl bg-[#F8FBFA] border border-[#E2ECE9] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-mono font-bold uppercase text-[#5A7470]">
+                    Held-Out Test Benchmark (8 Unseen Patients)
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-[#006766]">{analysis.model_version}</span>
+                </div>
+                {evalReport && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono">
+                    <div>
+                      <div className="text-[10px] text-[#5A7470]">Accuracy</div>
+                      <div className="text-sm font-extrabold text-emerald-700">{evalReport.held_out_evaluation.accuracy_pct}%</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#5A7470]">Macro-F1</div>
+                      <div className="text-sm font-extrabold text-[#082827]">{evalReport.held_out_evaluation.macro_f1}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#5A7470]">Normal Rec.</div>
+                      <div className="text-sm font-extrabold text-[#082827]">
+                        {(evalReport.held_out_evaluation.per_class_metrics.Normal.recall * 100).toFixed(1)}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#5A7470]">Arrh. Rec.</div>
+                      <div className="text-sm font-extrabold text-[#082827]">
+                        {(evalReport.held_out_evaluation.per_class_metrics.Arrhythmia.recall * 100).toFixed(1)}%
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <p className="text-[10.5px] text-[#5A7470] leading-snug">{analysis.limitation_statement}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Beat-by-Beat Classification Table */}
+          <div className="p-5 rounded-2xl bg-white border border-[#DFEBE8] shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-sm text-[#082827] flex items-center gap-2">
+                  <Activity size={15} className="text-[#006766]" aria-hidden={true} />
+                  Beat-by-Beat Detection &amp; Classification ({beatComparisons.length} Detected Beats)
+                </h3>
+                <p className="text-[11px] text-[#5A7470]">
+                  Click any row to highlight and inspect that exact heartbeat on the ECG waveform above.
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F2F7F6] border border-[#DFEBE8] text-[11px] font-semibold">
+                <Filter size={12} className="text-[#5A7470] ml-1.5" aria-hidden={true} />
                 <button
-                  onClick={handleDownloadPdfReport}
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#082827] hover:bg-[#0D3C3A] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  type="button"
+                  onClick={() => setBeatFilter("all")}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                    beatFilter === "all" ? "bg-white text-[#082827] shadow-2xs" : "text-[#5A7470]"
+                  }`}
                 >
-                  <FileDown size={14} />
-                  <span>1-Page Research Report (.pdf)</span>
+                  All ({beatComparisons.length})
                 </button>
                 <button
-                  onClick={handleSaveToScreeningsAndReport}
-                  disabled={isSavingScreening}
-                  className="px-3 py-2 rounded-xl bg-[#F0F7F5] hover:bg-[#E1EFEA] text-[#006766] border border-[#BFDAD5] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  title="Persist summary to screening history & report endpoint"
+                  type="button"
+                  onClick={() => setBeatFilter("abnormal")}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                    beatFilter === "abnormal" ? "bg-red-700 text-white shadow-2xs" : "text-red-700"
+                  }`}
                 >
-                  <Save size={14} />
-                  <span>{isSavingScreening ? "Saving..." : "Save History"}</span>
+                  Abnormal Only ({analysis.beat_counts.abnormal_beats})
                 </button>
               </div>
+            </div>
+
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Beat-by-beat ECG classification table"
+              className="overflow-x-auto max-h-[290px] overflow-y-auto border border-[#E2ECE9] rounded-xl"
+            >
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-[#F7FAF9] text-[#5A7470] font-mono uppercase text-[10px] border-b border-[#E2ECE9] z-10">
+                  <tr>
+                    <th className="py-2 px-3">Beat</th>
+                    <th className="py-2 px-3">Time</th>
+                    <th className="py-2 px-3">R-R (ms)</th>
+                    <th className="py-2 px-3">Peak (mV)</th>
+                    <th className="py-2 px-3">Model Result</th>
+                    <th className="py-2 px-3">Arrhythmia Prob.</th>
+                    {showRefAnnotations && <th className="py-2 px-3">PhysioNet .atr Ref</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF4F2]">
+                  {beatComparisons
+                    .filter((c) => beatFilter === "all" || c.beat.is_abnormal)
+                    .map(({ beat, rrSec, matchedRef, isMatch }) => {
+                      const pct = Math.round(beat.arrhythmia_probability * 1000) / 10;
+                      const isSel = selectedBeatIdx === beat.beat_index;
+                      return (
+                        <tr
+                          key={beat.beat_index}
+                          onClick={() => setSelectedBeatIdx(isSel ? null : beat.beat_index)}
+                          className={`cursor-pointer transition-colors ${
+                            isSel
+                              ? beat.is_abnormal
+                                ? "bg-red-100/80"
+                                : "bg-teal-100/70"
+                              : beat.is_abnormal
+                              ? "bg-red-50/45 hover:bg-red-50"
+                              : "hover:bg-[#F8FBFA]"
+                          }`}
+                        >
+                          <td className="py-2 px-3 font-mono font-bold text-[#082827]">#{beat.beat_index}</td>
+                          <td className="py-2 px-3 font-mono">{beat.time_sec.toFixed(2)}s</td>
+                          <td className="py-2 px-3 font-mono text-[#1E293B]">
+                            {rrSec !== null ? Math.round(rrSec * 1000) : "—"}
+                          </td>
+                          <td className="py-2 px-3 font-mono">{beat.amplitude_mv.toFixed(2)}</td>
+                          <td className="py-2 px-3">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                                beat.is_abnormal
+                                  ? "bg-red-100 text-red-800 border border-red-200"
+                                  : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                              }`}
+                            >
+                              {beat.is_abnormal ? (
+                                <AlertTriangle size={10} aria-hidden={true} />
+                              ) : (
+                                <CheckCircle2 size={10} aria-hidden={true} />
+                              )}
+                              {beat.prediction}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="flex items-center gap-2 min-w-[110px]">
+                              <div className="flex-1 h-2 rounded-full bg-[#E2ECE9] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${beat.is_abnormal ? "bg-red-600" : "bg-emerald-600"}`}
+                                  style={{ width: `${Math.min(100, Math.max(2, pct))}%` }}
+                                />
+                              </div>
+                              <span className="font-mono text-[11px] font-semibold w-11 text-right">{pct.toFixed(1)}%</span>
+                            </div>
+                          </td>
+                          {showRefAnnotations && (
+                            <td className="py-2 px-3 font-mono text-[11px]">
+                              {matchedRef ? (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold ${
+                                    isMatch
+                                      ? "bg-indigo-50 text-indigo-800 border border-indigo-200"
+                                      : "bg-amber-100 text-amber-900 border border-amber-200"
+                                  }`}
+                                >
+                                  {matchedRef.symbol} ({matchedRef.aami_label}) · {isMatch ? "Match" : "Diff"}
+                                </span>
+                              ) : (
+                                <span className="text-[#5A7470]">Unmatched</span>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -1100,7 +1479,7 @@ export default function MitbihEcgSignalPanel() {
             Analyze a PhysioNet record or custom waveform with &quot;Save to Account&quot; checked to store an ownership-protected ECG analysis summary.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label="Saved ECG signal analyses table" className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-[#E2ECE9] text-[10px] font-mono uppercase text-[#5A7470]">
