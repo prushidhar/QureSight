@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
-import { Eye, EyeOff, Loader2, X, Sparkles, Stethoscope, FlaskConical, HeartPulse, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Loader2, X, Sparkles, Stethoscope, FlaskConical, HeartPulse } from "lucide-react";
 import { AuthService } from "@/services/auth.service";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { useBackendStatus } from "@/services/backend-warmer.service";
@@ -371,8 +371,8 @@ export default function LoginPage() {
                     Verified by Server
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {ROLE_ORDER.map((roleKey) => {
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {ROLE_ORDER.filter((roleKey) => roleKey !== "ADMIN").map((roleKey) => {
                     const meta = ROLE_METADATA[roleKey];
                     const isSelected = selectedPortal === roleKey;
                     const PortalIcon =
@@ -380,9 +380,7 @@ export default function LoginPage() {
                         ? Stethoscope
                         : roleKey === "LAB_TECH"
                         ? FlaskConical
-                        : roleKey === "PATIENT"
-                        ? HeartPulse
-                        : ShieldCheck;
+                        : HeartPulse;
                     return (
                       <button
                         key={roleKey}
