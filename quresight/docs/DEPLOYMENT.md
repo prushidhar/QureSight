@@ -27,7 +27,7 @@ Follow these exact steps using Windows PowerShell:
 ### Step 1: Open PowerShell as Administrator or Standard User
 Navigate to your project root:
 ```powershell
-cd "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight"
+cd "<REPO_ROOT>\quresight"
 ```
 
 ### Step 2: Configure Python Virtual Environment
@@ -80,7 +80,7 @@ Verify the backend is live by opening:
 ### Step 7: Start the Next.js Frontend
 Open a **new** Windows PowerShell terminal window:
 ```powershell
-cd "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\frontend"
+cd "<REPO_ROOT>\quresight\frontend"
 npm run dev
 ```
 Open your browser and navigate to:

@@ -1141,4 +1141,4 @@ if __name__ == "__main__":
             f.write(content)
 
 if __name__ == "__main__":
-    create_files(r"c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight")
+    create_files(r"<REPO_ROOT>\quresight")

@@ -6,7 +6,7 @@
 - **Issue:** `ModuleNotFoundError: No module named 'pennylane'` or `'xgboost'`
 - **Fix:** Ensure execution uses the virtual environment python interpreter:
   ```powershell
-  & "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\Backend\.venv\Scripts\python.exe" -m pip install -r quresight/requirements.txt
+  & "<REPO_ROOT>\Backend\.venv\Scripts\python.exe" -m pip install -r quresight/requirements.txt
   ```
 
 ### 1.2 Windows PowerShell Command Execution
@@ -58,7 +58,7 @@
 ### 4.1 Running the Automated Test Suite
 Execute the full pytest suite:
 ```powershell
-& "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\Backend\.venv\Scripts\python.exe" -m pytest "quresight/tests" -v
+& "<REPO_ROOT>\Backend\.venv\Scripts\python.exe" -m pytest "quresight/tests" -v
 ```
 All 17 tests across API, classical ML, quantum simulation, and preprocessing should report `PASSED`.
 

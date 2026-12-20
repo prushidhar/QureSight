@@ -254,7 +254,6 @@ async function makeVideo(frameDir, frameCount) {
   const ffmpegCandidates = [
     process.env.FFMPEG_PATH,
     "C:\\ffmpeg\\bin\\ffmpeg.exe",
-    "C:\\Users\\P RUSHIDHAR\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.0.2-full_build\\bin\\ffmpeg.exe",
     "ffmpeg",
   ].filter(Boolean);
   const ffmpeg = ffmpegCandidates.find((candidate) => candidate === "ffmpeg" || fs.existsSync(candidate));

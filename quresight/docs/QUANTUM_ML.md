@@ -8,7 +8,7 @@ The QureSight Quantum Machine Learning module implements parameterized quantum c
 ## 2. Model Architectures
 
 ### 2.1 Variational Quantum Classifier (VQC)
-Implemented in [`quresight/ml/quantum/vqc.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/quantum/vqc.py):
+Implemented in [`quresight/ml/quantum/vqc.py`](./quresight/ml/quantum/vqc.py):
 - **Feature Map / State Preparation:**
   - $R_X(x_i)$ angle embedding on each wire $i \in \{0, \dots, n_{\text{qubits}}-1\}$.
   - Features are pre-scaled to $[-\pi, \pi]$ via PCA and MinMax scaling.
@@ -27,7 +27,7 @@ Implemented in [`quresight/ml/quantum/vqc.py`](file:///c:/Users/P%20RUSHIDHAR/On
   - Batching accelerates convergence by ~12x compared to full-batch autograd while reducing gradient variance.
 
 ### 2.2 Quantum Kernel Support Vector Machine (QSVM)
-Implemented in [`quresight/ml/quantum/quantum_kernel.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/quantum/quantum_kernel.py):
+Implemented in [`quresight/ml/quantum/quantum_kernel.py`](./quresight/ml/quantum/quantum_kernel.py):
 - **Feature Map:**
   - Hadamard layer creates equal superposition: $H^{\otimes n} |0\rangle^{\otimes n}$.
   - $R_Z(x_i)$ single-qubit phase rotations.
@@ -44,7 +44,7 @@ Implemented in [`quresight/ml/quantum/quantum_kernel.py`](file:///c:/Users/P%20R
 ---
 
 ## 3. Simulator & Hardware Abstraction
-Implemented in [`quresight/ml/quantum/backend.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/quantum/backend.py):
+Implemented in [`quresight/ml/quantum/backend.py`](./quresight/ml/quantum/backend.py):
 - **Default Simulator:** PennyLane `default.qubit` statevector simulator (explicitly labeled across all reports and UI headers as a simulation backend).
 - **Resource Estimator:** Tracks qubit allocations, circuit depth, total single-qubit rotation gates, and 2-qubit CNOT entangling gates.
 - **Hardware Portability:**

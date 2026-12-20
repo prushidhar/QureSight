@@ -11,14 +11,14 @@
 
 ## 1. System Identification & Locations
 
-- **Workspace Root:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight`
-- **Backend Directory:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\backend`
-- **Frontend Directory:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\frontend`
-- **ML / QML Engine:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\ml`
-- **Embedded Database:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\results\quresight.db`
-- **Empirical Results Registry:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\results\full_experiment_results.json`
-- **Trained Model Binaries:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\models\`
-- **Python Virtual Environment:** `c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\Backend\.venv`
+- **Workspace Root:** `<REPO_ROOT>\quresight`
+- **Backend Directory:** `<REPO_ROOT>\quresight\backend`
+- **Frontend Directory:** `<REPO_ROOT>\quresight\frontend`
+- **ML / QML Engine:** `<REPO_ROOT>\quresight\ml`
+- **Embedded Database:** `<REPO_ROOT>\quresight\results\quresight.db`
+- **Empirical Results Registry:** `<REPO_ROOT>\quresight\results\full_experiment_results.json`
+- **Trained Model Binaries:** `<REPO_ROOT>\quresight\models\`
+- **Python Virtual Environment:** `<REPO_ROOT>\Backend\.venv`
 
 ---
 
@@ -27,20 +27,20 @@
 ### Backend Server (FastAPI / Uvicorn):
 ```powershell
 # From workspace root:
-& "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\Backend\.venv\Scripts\uvicorn.exe" quresight.backend.main:app --port 8001 --host 127.0.0.1
+& "<REPO_ROOT>\Backend\.venv\Scripts\uvicorn.exe" quresight.backend.main:app --port 8001 --host 127.0.0.1
 ```
 
 ### Frontend Production Server (Next.js 16):
 ```powershell
 # From quresight/frontend directory:
-cd "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight\frontend"
+cd "<REPO_ROOT>\quresight\frontend"
 npm.cmd run build
 npm.cmd run start -- -p 3001
 ```
 
 ### Full Benchmark & Experiment Execution Script:
 ```powershell
-& "c:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\Backend\.venv\Scripts\python.exe" "quresight\scripts\run_full_experiment.py"
+& "<REPO_ROOT>\Backend\.venv\Scripts\python.exe" "quresight\scripts\run_full_experiment.py"
 ```
 
 ---
@@ -63,7 +63,7 @@ npm.cmd run start -- -p 3001
 Executed via `pytest -v quresight/tests`:
 ```
 platform win32 -- Python 3.12.10, pytest-9.1.1, pluggy-1.6.0
-rootdir: C:\Users\P RUSHIDHAR\OneDrive\Desktop\SIH26139\quresight
+rootdir: <REPO_ROOT>\quresight
 configfile: pytest.ini
 collected 17 items
 

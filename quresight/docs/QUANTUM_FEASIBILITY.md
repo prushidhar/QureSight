@@ -42,6 +42,6 @@ $$\mathcal{E}(\rho) = (1 - p)\rho + \frac{p}{3}\left(X\rho X + Y\rho Y + Z\rho Z
 ---
 
 ## 4. Hardware Readiness & OpenQASM 2.0 Export
-QureSight generates syntactically valid OpenQASM 2.0 output for every synthesized quantum circuit via [`backend.export_qasm()`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/quantum/backend.py). 
+QureSight generates syntactically valid OpenQASM 2.0 output for every synthesized quantum circuit via [`backend.export_qasm()`](./quresight/ml/quantum/backend.py). 
 
 Researchers can copy the generated QASM directly into IBM Quantum Composer or dispatch jobs to cloud QPUs via the provided `IBMQuantumBackend` adapter.

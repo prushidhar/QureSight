@@ -1,7 +1,7 @@
 # QureSight Classical Machine Learning Architecture
 
 ## 1. Overview
-Implemented in [`quresight/ml/classical/trainer.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/classical/trainer.py), QureSight integrates four distinct classical algorithmic paradigms to establish rigorous, empirically grounded diagnostic baselines.
+Implemented in [`quresight/ml/classical/trainer.py`](./quresight/ml/classical/trainer.py), QureSight integrates four distinct classical algorithmic paradigms to establish rigorous, empirically grounded diagnostic baselines.
 
 ---
 
@@ -34,7 +34,7 @@ Each classical model executes:
 1. `fit(X_train, y_train)` on standardized, leakage-free partitions.
 2. `predict(X_test)` to obtain binary classification decisions.
 3. `predict_proba(X_test)[:, 1]` to obtain well-calibrated continuous risk scores.
-4. Comprehensive metric calculation via [`MetricsCalculator`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/evaluation/metrics.py):
+4. Comprehensive metric calculation via [`MetricsCalculator`](./quresight/ml/evaluation/metrics.py):
    - ROC-AUC
    - Accuracy, Precision, Recall (Sensitivity)
    - Specificity

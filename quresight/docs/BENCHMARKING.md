@@ -8,7 +8,7 @@ QureSight enforces an empirical benchmarking standard. Quantum models are evalua
 ---
 
 ## 2. Evaluation Metric Suite
-Implemented in [`quresight/ml/evaluation/metrics.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/evaluation/metrics.py):
+Implemented in [`quresight/ml/evaluation/metrics.py`](./quresight/ml/evaluation/metrics.py):
 
 1. **ROC-AUC (Area Under ROC Curve):** Primary metric for diagnostic discrimination across all risk thresholds.
 2. **Clinical Sensitivity (Recall / True Positive Rate):**
@@ -23,7 +23,7 @@ Implemented in [`quresight/ml/evaluation/metrics.py`](file:///c:/Users/P%20RUSHI
 ---
 
 ## 3. Evidence-Based Routing Engine
-Implemented in [`quresight/ml/routing/router.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/routing/router.py):
+Implemented in [`quresight/ml/routing/router.py`](./quresight/ml/routing/router.py):
 
 The `ModelRouter` compares all trained models using a deterministic, multi-criteria scoring function:
 $$\text{Score} = 0.40 \cdot \text{AUC} + 0.30 \cdot \text{Sensitivity} + 0.20 \cdot \text{F1} + 0.10 \cdot \text{Accuracy}$$

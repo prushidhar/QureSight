@@ -1,7 +1,7 @@
 # QureSight Database Architecture & Persistence
 
 ## 1. Overview
-QureSight employs an embedded SQLite database located at [`quresight/results/quresight.db`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/results/quresight.db). Managed by [`quresight/backend/db/database.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/backend/db/database.py), it provides zero-configuration, ACID-compliant persistence for benchmark experiments, clinical prediction audits, background worker jobs, and generated clinical reports.
+QureSight employs an embedded SQLite database located at [`quresight/results/quresight.db`](./quresight/results/quresight.db). Managed by [`quresight/backend/db/database.py`](./quresight/backend/db/database.py), it provides zero-configuration, ACID-compliant persistence for benchmark experiments, clinical prediction audits, background worker jobs, and generated clinical reports.
 
 ---
 

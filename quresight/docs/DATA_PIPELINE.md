@@ -6,7 +6,7 @@ The QureSight Biomedical Data Pipeline transforms raw clinical cytology, cardiov
 ---
 
 ## 2. Ingestion & Multi-Dataset Registry
-Located in [`quresight/ml/datasets/registry.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/datasets/registry.py), the platform includes three pre-loaded clinical diagnostic benchmark datasets:
+Located in [`quresight/ml/datasets/registry.py`](./quresight/ml/datasets/registry.py), the platform includes three pre-loaded clinical diagnostic benchmark datasets:
 
 | Dataset Identifier | Clinical Domain | Rows | Features | Target Definition | Positive Class (1) |
 |---|---|---|---|---|---|
@@ -19,7 +19,7 @@ The system also supports arbitrary CSV upload with automatic binary column detec
 ---
 
 ## 3. Data Quality & Pre-Flight Validation
-Before model training, [`DatasetEngine.profile_dataframe()`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/datasets/registry.py) executes automated statistical checks:
+Before model training, [`DatasetEngine.profile_dataframe()`](./quresight/ml/datasets/registry.py) executes automated statistical checks:
 1. **Missing Value Profiling:** Detects NaN / Null cells and reports column-level missing rates.
 2. **Duplicate Detection:** Scans for exact duplicate clinical observations.
 3. **Zero-Variance Checks:** Identifies uninformative or constant biomarker columns.
@@ -29,7 +29,7 @@ Before model training, [`DatasetEngine.profile_dataframe()`](file:///c:/Users/P%
 ---
 
 ## 4. Leakage-Free Preprocessing Pipeline
-Implemented in [`quresight/ml/preprocessing/pipeline.py`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/preprocessing/pipeline.py):
+Implemented in [`quresight/ml/preprocessing/pipeline.py`](./quresight/ml/preprocessing/pipeline.py):
 
 ```
 Raw Data → Stratified Split (80/20) → Fit Preprocessor on Train Only → Transform Test
@@ -43,7 +43,7 @@ Raw Data → Stratified Split (80/20) → Fit Preprocessor on Train Only → Tra
 ---
 
 ## 5. Quantum Feature Selection & Angle Scaling
-Quantum circuits on NISQ architectures have limited qubit budgets ($2$ to $8$ qubits) and shallow coherent circuit depths. The feature selection pipeline [`FeatureSelector`](file:///c:/Users/P%20RUSHIDHAR/OneDrive/Desktop/SIH26139/quresight/ml/feature_selection/selector.py) bridges the dimensionality gap:
+Quantum circuits on NISQ architectures have limited qubit budgets ($2$ to $8$ qubits) and shallow coherent circuit depths. The feature selection pipeline [`FeatureSelector`](./quresight/ml/feature_selection/selector.py) bridges the dimensionality gap:
 
 1. **Dimensionality Reduction via PCA:**
    - Projects standardized features into $N$ orthogonal principal components ($N \in \{2, 4, 6, 8\}$).
