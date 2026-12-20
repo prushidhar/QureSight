@@ -292,7 +292,7 @@ export default function ChronicKidneyStudioPage() {
           );
 
           await ScreeningService.createScreening({
-            id: patientId || `QS-CKD-${Math.floor(1000 + Math.random() * 9000)}`,
+            patientId: patientId || `QS-CKD-${Math.floor(1000 + Math.random() * 9000)}`,
             patientName: patientName || "Renal Function Patient",
             patientAge: values.age,
             patientGender: "Unspecified",
@@ -312,8 +312,13 @@ export default function ChronicKidneyStudioPage() {
             inputFeatures: values,
             telemetryJson: data.telemetry,
           });
-        } catch {
-          // ignore cache error
+        } catch (saveErr: any) {
+          console.warn("CKD screening save failed:", saveErr);
+          showToast({
+            title: "History Save Failed",
+            message: saveErr?.response?.data?.detail || "Could not save this CKD screening to your doctor dashboard.",
+            type: "warning",
+          });
         }
 
         showToast({

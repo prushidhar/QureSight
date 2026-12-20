@@ -62,11 +62,13 @@ export default function DoctorDashboardPage() {
   const [assignedPatients, setAssignedPatients] = useState<AssignedPatientSummaryItem[]>([]);
   const [labReports, setLabReports] = useState<LabRequestItem[]>([]);
   const [selectedHistory, setSelectedHistory] = useState<PatientMedicalHistoryResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [guardCheck, setGuardCheck] = useState<{ status: number; detail: string } | null>(null);
 
   const loadDoctorData = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
+    setLoadError(null);
     try {
       const me = await AuthService.getCurrentUser();
       setUser(me);
@@ -83,6 +85,8 @@ export default function DoctorDashboardPage() {
       ]);
       if (scRes.status === "fulfilled") {
         setScreenings(Array.isArray(scRes.value.data) ? scRes.value.data : []);
+      } else {
+        setLoadError("Unable to load saved screenings from the backend server. Click Refresh to retry.");
       }
       if (dsRes.status === "fulfilled") {
         setDatasets(dsRes.value);
@@ -209,6 +213,15 @@ export default function DoctorDashboardPage() {
           </Link>
         </div>
       </div>
+
+      {/* Load Error Banner (never silently show 0 records when server fails) */}
+      {loadError && (
+        <AccessibleAlertBanner
+          severity="warning"
+          title="History Load Warning"
+          message={loadError}
+        />
+      )}
 
       {/* High-risk accessible banner + non-sensitive voice/audio cue for doctors */}
       {highRiskCount > 0 && (
@@ -386,7 +399,7 @@ export default function DoctorDashboardPage() {
             )}
           </div>
           {selectedHistory && (
-            <div className="mt-3 p-3.5 rounded-2xl bg-[#F7FAF9] border border-[#DFEBE8] space-y-1.5 text-xs">
+            <div className="mt-3 p-4 rounded-2xl bg-[#F7FAF9] border border-[#DFEBE8] space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#082827]">{tKey("doctor.historyLabel", { id: selectedHistory.patientId })}</span>
                 <button
@@ -397,13 +410,48 @@ export default function DoctorDashboardPage() {
                   {tKey("form.close")}
                 </button>
               </div>
-              <div className="text-[#5A7470]">
+              <div className="text-[#5A7470] font-mono text-[11px]">
                 {tKey("doctor.patientCounts", {
                   s: selectedHistory.screenings.length,
                   l: selectedHistory.labReports.length,
                   e: selectedHistory.ecgReports.length,
                 })}
               </div>
+              {selectedHistory.screenings.length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-[#DFEBE8]">
+                  {selectedHistory.screenings.slice(0, 5).map((sc) => (
+                    <div key={sc.id} className="p-2 rounded-xl bg-white border border-[#DFEBE8] flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-[#082827]">{sc.diseaseType}</div>
+                        <div className="text-[10.5px] font-mono text-[#5A7470]">
+                          {sc.classicalPrediction} / {sc.quantumPrediction} · {new Date(sc.createdAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                          sc.riskLevel === "High"
+                            ? "bg-red-50 text-red-700 border border-red-200"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        }`}
+                      >
+                        {sc.riskLevel}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {selectedHistory.ecgReports.length > 0 && (
+                <div className="space-y-1.5 pt-1 border-t border-[#DFEBE8]">
+                  {selectedHistory.ecgReports.slice(0, 5).map((er) => (
+                    <div key={er.id} className="p-2 rounded-xl bg-white border border-[#DFEBE8] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                      <span className="font-semibold text-[#082827]">ECG #{er.recordId}: {er.predictedRhythm}</span>
+                      <span className={er.isAbnormal ? "text-red-700 font-bold" : "text-emerald-700 font-bold"}>
+                        HR {Math.round(er.heartRateBpm)} bpm
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

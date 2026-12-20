@@ -31,7 +31,7 @@ import {
 import HelpTooltip from "@/components/common/HelpTooltip";
 import { ScreeningService, type StoredPrediction } from "@/services/screening.service";
 import { AuthService } from "@/services/auth.service";
-import { downloadCombinedReport, type ReportPayload, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
+import { downloadCombinedReport, downloadOnePageClinicianReport, type ReportPayload, type BiomarkerEntry } from "@/lib/pdfReportGenerator";
 import { getBatchSessions, type BatchSession, exportBatchAsCSV, exportBatchAsJSON, exportBatchAsPdfZip } from "@/services/batch.service";
 import { showToast } from "@/components/common/ToastNotification";
 import { useLanguage } from "@/context/LanguageContext";
@@ -214,6 +214,104 @@ export default function HistoryPage() {
     const ecgCtxRaw = pred.inputFeatures?.ecg_context;
     const isMitdbEcg = Boolean(ecgCtxRaw) || (pred.disease || pred.diseaseType || "").toLowerCase().includes("mit-bih");
     const isCardiac = isMitdbEcg || (pred.disease || pred.diseaseType || "").toLowerCase().includes("cardiac") || (pred.disease || pred.diseaseType || "").toLowerCase().includes("heart");
+
+    // R3 MIT-BIH is a single classical signal classifier (mitdb-rf-v1.0.0) — never export it as a fake Dual Quantum/Classical 12-lead pair.
+    if (isMitdbEcg) {
+      const bc = ecgCtxRaw?.beat_counts || {};
+      const totalBeats = Number(bc.total_beats || 0);
+      const normalBeats = Number(bc.normal_beats || 0);
+      const abnormalBeats = Number(bc.abnormal_beats || 0);
+      const abnPct = Number(bc.abnormal_burden_pct || (totalBeats > 0 ? (abnormalBeats / totalBeats) * 100 : 0));
+      const hrBpm = Number(bc.heart_rate_bpm || 0);
+      const recId = String(ecgCtxRaw?.record_id || pred.patientId || "MITDB");
+      const leadName = String(ecgCtxRaw?.lead_name || "MLII");
+      const fsHz = Number(ecgCtxRaw?.sampling_rate_hz || 360);
+      const modelVer = String(ecgCtxRaw?.model_version || pred.modelFamily || "mitdb-rf-v1.0.0");
+      const isAbnormal = pred.riskLevel === "High" || abnormalBeats > 0;
+      const riskScore = Number(pred.quantumRiskScore ?? pred.classicalRiskScore ?? 0);
+      const confPct = Number(pred.quantumConfidence ?? pred.classicalConfidence ?? 0);
+      try {
+        downloadOnePageClinicianReport({
+          moduleTitle: "PhysioNet MIT-BIH Single-Lead ECG Beat Classifier (R3)",
+          cohortName: `MIT-BIH Arrhythmia Database (${fsHz} Hz, Lead ${leadName}, ODC-By 1.0)`,
+          patient: {
+            patientName: pred.patientName || `MIT-BIH Record ${recId}`,
+            patientId: pred.patientId || pred.id || `MITDB-${recId}`,
+            patientAge: pred.patientAge ? String(pred.patientAge) : "Public Cohort",
+            patientGender: pred.patientGender || "De-identified",
+          },
+          overallPrediction: pred.classicalPrediction || pred.quantumPrediction || "Arrhythmia Beats Detected",
+          riskScore,
+          riskTier: isAbnormal ? "Elevated Ectopic Burden" : "Normal Sinus Rhythm",
+          confidencePercentage: confPct,
+          consensusStatus: "Single-Model Signal Pipeline (No Quantum Engine)",
+          classicalSummary: {
+            modelName: `${modelVer} (HistGradientBoostingClassifier)`,
+            prediction: pred.classicalPrediction || pred.quantumPrediction || "Unknown",
+            probabilityPct: Number((Number(ecgCtxRaw?.prediction?.mean_arrhythmia_probability ?? 0) * 100 || confPct).toFixed(1)),
+          },
+          quantumSummary: {
+            modelName: "Held-Out MIT-BIH (8 Unseen Patients)",
+            prediction: "97.09% Acc (R3 Signal — No QML)",
+            probabilityPct: Number(confPct.toFixed(1)),
+          },
+          clinicalMetrics: [
+            { label: "Total Beats", value: `${totalBeats}` },
+            { label: "Abnormal Beats", value: `${abnormalBeats} (${abnPct.toFixed(1)}%)` },
+            { label: "Heart Rate", value: `${hrBpm} bpm` },
+          ],
+          topContributingFeatures: [
+            {
+              featureName: "Abnormal Beat Burden",
+              measuredValue: `${abnormalBeats} / ${totalBeats} beats`,
+              normalReference: "< 5% ectopic beats",
+              impactPercentage: Number(abnPct.toFixed(1)),
+              direction: abnormalBeats > 0 ? "risk_elevating" : "protective",
+              statusLabel: abnormalBeats > 0 ? "Elevated Ectopy" : "Within Normal",
+            },
+            {
+              featureName: "Estimated Ventricular Rate",
+              measuredValue: `${hrBpm} bpm`,
+              normalReference: "60 - 100 bpm",
+              impactPercentage: Number(Math.min(100, Math.abs(hrBpm - 75) / 0.75).toFixed(1)),
+              direction: hrBpm > 100 || hrBpm < 50 ? "risk_elevating" : "protective",
+              statusLabel: hrBpm > 100 || hrBpm < 50 ? "Rate Deviation" : "Physiological Rate",
+            },
+          ],
+          clinicalAction: isAbnormal
+            ? `Research signal classifier detected ${abnormalBeats} ectopic/arrhythmic beat(s) on single-lead ${leadName} (${fsHz} Hz). Confirm findings on a standard 12-lead ECG. Not a medical diagnosis.`
+            : `Research signal classifier observed predominantly normal sinus beat morphology (${normalBeats}/${totalBeats} beats). Research decision support only — not a medical diagnosis.`,
+          explainabilityNote:
+            "Single-lead (MLII) 360 Hz MIT-BIH classifier (patient-disjoint held-out accuracy 97.09%). Paced records excluded per AAMI EC57. This saved R3 record uses a single classical signal model (not Quantum VQC or 12-lead ST-elevation detection).",
+          ecgSignalContext: {
+            recordId: recId,
+            sourceType: "physionet_mitdb",
+            leadName,
+            samplingRateHz: fsHz,
+            durationSec: 12,
+            totalBeats,
+            normalBeats,
+            abnormalBeats,
+            abnormalBurdenPct: Number(abnPct.toFixed(1)),
+            heartRateBpm: hrBpm,
+            modelVersion: modelVer,
+            heldOutAccuracyPct: 97.09,
+          },
+        });
+        showToast({
+          title: "1-Page ECG Report Downloaded",
+          message: `Saved honest single-model R3 report for MIT-BIH Record ${recId}.`,
+          type: "success",
+        });
+      } catch (err: any) {
+        showToast({
+          title: "Download Failed",
+          message: err?.message || "Could not generate ECG PDF report.",
+          type: "warning",
+        });
+      }
+      return;
+    }
 
     const numericBiomarkers: BiomarkerEntry[] = pred.inputFeatures
       ? Object.entries(pred.inputFeatures)

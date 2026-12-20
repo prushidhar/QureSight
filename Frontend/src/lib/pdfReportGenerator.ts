@@ -265,8 +265,9 @@ export function generateCombinedReport(payload: ReportPayload): jsPDF {
   doc.text("Combined Clinical Diagnostic Screening Dossier", M, 23);
 
   doc.setFontSize(7.2);
+  doc.setFontSize(6.6);
   doc.setTextColor(170, 185, 215);
-  doc.text("Dual-Engine Analysis: Classical Baseline + Quantum Hybrid (8-Qubit VQC) | SIH26139", M, 30);
+  doc.text("Dual-Engine: Classical + Quantum VQC (Simulator) | SIH26139", M, 30);
   doc.text(`Report: ${sig}  |  Generated: ${reportDate}`, PW - M, 30, { align: "right" });
 
   // Patient Intake & Clinical Profile Card

@@ -152,8 +152,8 @@ function normalizeScreeningRecord(s: any): StoredPrediction {
       ((s.quantumPrediction || s.quantum_prediction) === (s.classicalPrediction || s.classical_prediction)
         ? "Concordant"
         : "Discordant"),
-    quantumExecutionTimeMs: Number(s.quantumExecutionTimeMs ?? s.quantum_execution_time_ms ?? 700.0),
-    classicalExecutionTimeMs: Number(s.classicalExecutionTimeMs ?? s.classical_execution_time_ms ?? 104.0),
+    quantumExecutionTimeMs: Number(s.quantumExecutionTimeMs ?? s.quantum_execution_time_ms ?? 0),
+    classicalExecutionTimeMs: Number(s.classicalExecutionTimeMs ?? s.classical_execution_time_ms ?? 0),
     inputFeatures: s.inputFeatures || s.input_features || {},
     gateAttributions: s.gateAttributions || s.gate_attributions || [],
     clinicalNote: s.clinicalNote || s.clinical_note || "",
@@ -173,6 +173,45 @@ function normalizeScreeningRecord(s: any): StoredPrediction {
           })
         : "Recent"),
   };
+}
+
+function sanitizeRecordId(raw: string, fallbackPrefix: string): string {
+  const cleaned = String(raw || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return (cleaned || `${fallbackPrefix}-${Math.floor(1000 + Math.random() * 9000)}`).slice(0, 64);
+}
+
+function sanitizePatientId(raw: string, fallback: string): string {
+  const cleaned = String(raw || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_.-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return (cleaned || fallback).slice(0, 64);
+}
+
+function clampFinite(val: unknown, low: number, high: number, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(high, Math.max(low, n));
+}
+
+function makeUniqueRecordId(base: string, fallbackPrefix: string): string {
+  const cleanBase = sanitizeRecordId(base, fallbackPrefix).slice(0, 50);
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const stamp = Date.now().toString(36).slice(-4).toUpperCase();
+  return `${cleanBase}-${stamp}${rand}`.slice(0, 64);
+}
+
+function normalizeRiskLevelStrict(raw: unknown, pred: string): "High" | "Low" | "Borderline" {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "high" || s.includes("critical")) return "High";
+  if (s === "borderline" || s.includes("moderate") || s.includes("elevated")) return "Borderline";
+  if (s === "low" || s.includes("normal")) return "Low";
+  return pred.toLowerCase().includes("malignant") ? "High" : "Low";
 }
 
 export class ScreeningService {
@@ -243,7 +282,9 @@ export class ScreeningService {
   }
 
   /**
-   * Save a new screening record to local storage and remote backend database.
+   * Save a new screening record to the authenticated backend database and user-scoped cache.
+   * Generates a unique screening ID whenever id is missing or matches patientId so repeat
+   * screenings and multi-doctor records for the same patient never collide (409/403).
    */
   static async createScreening(payload: Partial<StoredPrediction>): Promise<StoredPrediction> {
     const defaultPrefix = payload.diseaseType?.toLowerCase().includes("ecg")
@@ -262,7 +303,14 @@ export class ScreeningService {
       ? "QS-NEU"
       : "QS-BC";
 
-    const recordId = payload.id || payload.patientId || `${defaultPrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const rawPatientId = payload.patientId || payload.id || `${defaultPrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const patientId = sanitizePatientId(rawPatientId, `${defaultPrefix}-${Math.floor(1000 + Math.random() * 9000)}`);
+    // Ensure every screening row has its own unique primary key even when callers pass id === patientId
+    const recordId =
+      !payload.id || payload.id.trim() === "" || payload.id.trim() === rawPatientId.trim()
+        ? makeUniqueRecordId(patientId, defaultPrefix)
+        : sanitizeRecordId(payload.id, defaultPrefix);
+
     const nowStr = new Date().toLocaleDateString([], {
       month: "short",
       day: "numeric",
@@ -271,34 +319,48 @@ export class ScreeningService {
       minute: "2-digit",
     });
 
+    const safeQuantumPred = String(payload.quantumPrediction || "Benign").trim().slice(0, 120) || "Benign";
+    const safeClassicalPred = String(payload.classicalPrediction || "Benign").trim().slice(0, 120) || "Benign";
+    const safeRiskLevel = normalizeRiskLevelStrict(payload.riskLevel, safeQuantumPred);
+    const safeAgeRaw = payload.patientAge !== undefined && payload.patientAge !== null ? Number(payload.patientAge) : 50;
+    const safeAge = Number.isFinite(safeAgeRaw) ? Math.min(120, Math.max(0, Math.round(safeAgeRaw))) : undefined;
+    const safeQConf = Number(clampFinite(payload.quantumConfidence, 0, 100, 50.0).toFixed(2));
+    const safeCConf = Number(clampFinite(payload.classicalConfidence, 0, 100, 70.0).toFixed(2));
+    const safeQRisk = Number(clampFinite(payload.quantumRiskScore, 0, 100, 40.0).toFixed(2));
+    const safeCRisk = Number(clampFinite(payload.classicalRiskScore, 0, 100, 40.0).toFixed(2));
+    const safeDiseaseType = String(payload.diseaseType || payload.disease || "Breast Cytology (Fine Needle Aspirate)").trim().slice(0, 120);
+    const safePatientName = String(payload.patientName || patientId || "Patient Record").trim().slice(0, 120);
+    const safeTopDriver = String(payload.topDriver || "Primary Clinical Marker").trim().slice(0, 120);
+    const safeNote = String(payload.clinicalNote || "").trim().slice(0, 4000);
+
     const newRecord: StoredPrediction = normalizeScreeningRecord({
       ...payload,
       id: recordId,
-      patientId: payload.patientId || recordId,
-      patientName: payload.patientName || payload.patientId || "Patient Record",
-      patientAge: payload.patientAge || 50,
-      patientGender: payload.patientGender || "Female",
-      diseaseType: payload.diseaseType || "Breast Cytology (Fine Needle Aspirate)",
-      disease: payload.disease || "Breast Cancer Screening",
+      patientId,
+      patientName: safePatientName,
+      patientAge: safeAge,
+      patientGender: String(payload.patientGender || "Unspecified").trim().slice(0, 32),
+      diseaseType: safeDiseaseType,
+      disease: payload.disease || safeDiseaseType,
       cohort: payload.cohort || "Fine Needle Aspirate (WDBC)",
-      modelFamily: payload.modelFamily || "aegis_classical_v1",
-      executionMode: payload.executionMode || "hybrid_quantum_simulator",
-      quantumPrediction: payload.quantumPrediction || "Benign",
-      quantumRiskScore: payload.quantumRiskScore ?? 40.0,
-      quantumConfidence: payload.quantumConfidence ?? 50.0,
-      classicalPrediction: payload.classicalPrediction || "Benign",
-      classicalRiskScore: payload.classicalRiskScore ?? 40.0,
-      classicalConfidence: payload.classicalConfidence ?? 70.0,
-      riskLevel: payload.riskLevel || (payload.quantumPrediction === "Malignant" ? "High" : "Low"),
-      topDriver: payload.topDriver || "Cell Size (Radius)",
-      topDriverImpact: payload.topDriverImpact ?? 6.0,
+      modelFamily: String(payload.modelFamily || "aegis_classical_v1").trim().slice(0, 64),
+      executionMode: String(payload.executionMode || "hybrid_quantum_simulator").trim().slice(0, 64),
+      quantumPrediction: safeQuantumPred,
+      quantumRiskScore: safeQRisk,
+      quantumConfidence: safeQConf,
+      classicalPrediction: safeClassicalPred,
+      classicalRiskScore: safeCRisk,
+      classicalConfidence: safeCConf,
+      riskLevel: safeRiskLevel,
+      topDriver: safeTopDriver,
+      topDriverImpact: clampFinite(payload.topDriverImpact, 0, 1000, 6.0),
       consensusStatus:
         payload.consensusStatus ||
-        (payload.quantumPrediction === payload.classicalPrediction ? "Concordant" : "Discordant"),
-      quantumExecutionTimeMs: payload.quantumExecutionTimeMs ?? 700.0,
-      classicalExecutionTimeMs: payload.classicalExecutionTimeMs ?? 104.0,
+        (safeQuantumPred === safeClassicalPred ? "Concordant" : "Discordant"),
+      quantumExecutionTimeMs: clampFinite(payload.quantumExecutionTimeMs, 0, 3_600_000, 0),
+      classicalExecutionTimeMs: clampFinite(payload.classicalExecutionTimeMs, 0, 3_600_000, 0),
       inputFeatures: payload.inputFeatures || {},
-      clinicalNote: payload.clinicalNote || "",
+      clinicalNote: safeNote,
       imageUrl: payload.imageUrl,
       imageMeta: payload.imageMeta,
       telemetryJson: payload.telemetryJson,
@@ -306,63 +368,79 @@ export class ScreeningService {
       timestamp: nowStr,
     });
 
-    // Save to strictly user-scoped localStorage for responsive UI updates
+    const buildBackendPayload = (idOverride: string) => ({
+      id: idOverride,
+      patient_id: patientId,
+      patient_name: safePatientName,
+      patient_age: safeAge,
+      patient_gender: String(newRecord.patientGender || "Unspecified").slice(0, 32),
+      disease_type: safeDiseaseType,
+      model_family: String(newRecord.modelFamily || "aegis_classical_v1").slice(0, 64),
+      execution_mode: String(newRecord.executionMode || "hybrid_quantum_simulator").slice(0, 64),
+      quantum_prediction: safeQuantumPred,
+      quantum_confidence: safeQConf,
+      classical_prediction: safeClassicalPred,
+      classical_confidence: safeCConf,
+      risk_level: safeRiskLevel,
+      risk_score: safeQRisk,
+      top_driver: safeTopDriver,
+      quantum_execution_time_ms: clampFinite(newRecord.quantumExecutionTimeMs, 0, 3_600_000, 0),
+      classical_execution_time_ms: clampFinite(newRecord.classicalExecutionTimeMs, 0, 3_600_000, 0),
+      input_features: newRecord.inputFeatures,
+      gate_attributions: newRecord.gateAttributions,
+      clinical_note: safeNote,
+    });
+
+    // Persist to backend database FIRST so UI never reports false "saved" state
+    let savedRecord = newRecord;
+    let activeId = recordId;
+    try {
+      let res;
+      try {
+        res = await apiClient.post("/screenings", buildBackendPayload(activeId));
+      } catch (firstErr: any) {
+        if (firstErr?.response?.status === 409) {
+          activeId = makeUniqueRecordId(patientId, defaultPrefix);
+          res = await apiClient.post("/screenings", buildBackendPayload(activeId));
+        } else {
+          throw firstErr;
+        }
+      }
+      if (res?.data && typeof res.data === "object") {
+        savedRecord = normalizeScreeningRecord({ ...newRecord, ...res.data });
+      }
+    } catch (err: any) {
+      console.warn("Could not persist screening record to backend:", err);
+      throw err;
+    }
+
+    // Update user-scoped local cache strictly after backend persistence succeeded
     if (typeof window !== "undefined") {
       try {
         const storageKey = getUserScreeningKey();
         const currentList = ScreeningService.getCachedScreenings();
-        const filtered = currentList.filter((r) => r.id !== newRecord.id);
-        const updatedList = [newRecord, ...filtered];
+        const filtered = currentList.filter((r) => r.id !== savedRecord.id);
+        const updatedList = [savedRecord, ...filtered];
         localStorage.setItem(storageKey, JSON.stringify(updatedList));
       } catch (e) {
         console.warn("Could not save screening to localStorage:", e);
       }
     }
 
-    // Persist to backend database (FastAPI / Supabase)
-    try {
-      const backendPayload = {
-        id: newRecord.id,
-        patient_id: newRecord.patientId,
-        patient_name: newRecord.patientName,
-        patient_age: newRecord.patientAge,
-        patient_gender: newRecord.patientGender,
-        disease_type: newRecord.diseaseType || newRecord.disease || "Breast Cytology (Fine Needle Aspirate)",
-        model_family: newRecord.modelFamily || "aegis_classical_v1",
-        execution_mode: newRecord.executionMode || "hybrid_quantum_simulator",
-        quantum_prediction: newRecord.quantumPrediction,
-        quantum_confidence: newRecord.quantumConfidence,
-        classical_prediction: newRecord.classicalPrediction,
-        classical_confidence: newRecord.classicalConfidence,
-        risk_level: newRecord.riskLevel,
-        risk_score: newRecord.quantumRiskScore ?? newRecord.classicalRiskScore ?? 40.0,
-        top_driver: newRecord.topDriver,
-        quantum_execution_time_ms: newRecord.quantumExecutionTimeMs,
-        classical_execution_time_ms: newRecord.classicalExecutionTimeMs,
-        input_features: newRecord.inputFeatures,
-        gate_attributions: newRecord.gateAttributions,
-        clinical_note: newRecord.clinicalNote,
-      };
-
-      await apiClient.post("/screenings", backendPayload);
-    } catch (err) {
-      console.warn("Could not persist screening record to backend:", err);
-    }
-
-    // Dispatch persistent clinical notification
+    // Dispatch persistent clinical notification (non-blocking)
     try {
       await NotificationService.createNotification({
-        id: `notif-${recordId}`,
-        title: `Screening Completed: ${newRecord.patientName}`,
+        id: `notif-${savedRecord.id}`,
+        title: `Screening Completed: ${savedRecord.patientName}`,
         category: "disease",
-        message: `${newRecord.disease || "Clinical Screening"} result: ${newRecord.quantumPrediction} (${newRecord.riskLevel} Risk) (${(newRecord.quantumConfidence || 90).toFixed(1)}% confidence).`,
+        message: `${savedRecord.disease || "Clinical Screening"} result: ${savedRecord.quantumPrediction} (${savedRecord.riskLevel} Risk) (${(savedRecord.quantumConfidence || 90).toFixed(1)}% confidence).`,
         actionUrl: "/history",
       });
     } catch (err) {
       console.warn("Could not create screening notification:", err);
     }
 
-    return newRecord;
+    return savedRecord;
   }
 
   /**

@@ -608,8 +608,7 @@ export default function HeartDiseaseStudioPage() {
         const gCam = data.pinpointing_gradcam;
         const isHighRisk = rStrat.severity_tier.includes("CRITICAL") || rStrat.severity_tier.includes("HIGH");
 
-        ScreeningService.createScreening({
-          id: patientId || `QS-ECG-${Math.floor(1000 + Math.random() * 9000)}`,
+        await ScreeningService.createScreening({
           patientId: patientId || `QS-ECG-${Math.floor(1000 + Math.random() * 9000)}`,
           patientName: patientName.trim() || "Unspecified",
           patientAge: Number(patientAge),
@@ -635,9 +634,14 @@ export default function HeartDiseaseStudioPage() {
           imageUrl: uploadedImage || undefined,
           imageMeta: imageMeta || undefined,
           telemetryJson: data,
-        }).catch((e) => console.warn("Failed to persist cardiac screening record:", e));
-      } catch (err) {
+        });
+      } catch (err: any) {
         console.warn("ScreeningService save error:", err);
+        showToast({
+          title: "History Save Failed",
+          message: err?.response?.data?.detail || "Could not save this ECG screening to your doctor dashboard.",
+          type: "warning",
+        });
       }
 
       // Trigger Gemini AI multimodal clinical synthesis for Cardiac ECG

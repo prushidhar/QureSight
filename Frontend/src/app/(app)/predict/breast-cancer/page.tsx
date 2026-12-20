@@ -492,8 +492,7 @@ export default function BreastCancerDetailPage() {
         const topDriverName = topAttr?.feature_name || topAttr?.featureName || "Cell Size (Radius)";
         const topDriverImpactVal = Math.abs(topAttr?.impact_percentage ?? topAttr?.impactPercentage ?? 6.6);
 
-        ScreeningService.createScreening({
-          id: pId,
+        await ScreeningService.createScreening({
           patientId: pId,
           patientName: pName || "Patient Record",
           patientAge: typeof pAge === "number" ? pAge : 55,
@@ -517,7 +516,14 @@ export default function BreastCancerDetailPage() {
           quantumExecutionTimeMs: tfData?.latency_ms ?? 700.4,
           classicalExecutionTimeMs: cxData?.latency_ms ?? 104.4,
           inputFeatures: vals,
-        }).catch((err) => console.warn("Failed to persist screening record:", err));
+        }).catch((err: any) => {
+          console.warn("Failed to persist screening record:", err);
+          showToast({
+            title: "History Save Failed",
+            message: err?.response?.data?.detail || "Could not save this screening to your doctor dashboard.",
+            type: "warning",
+          });
+        });
 
         // 3. Trigger Gemini AI Multimodal Cytopathology Synthesis
         authFetch("/api/ai/synthesize-analysis", {
