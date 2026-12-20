@@ -104,6 +104,89 @@
 
 ---
 
+## Exact Measured Data Tables (Verbatim from Committed JSON Artifacts)
+
+### R2 — 5-Fold Cross-Validation Results (`small_data_cv_benchmark.json`)
+
+**WDBC Breast Cancer (8 canonical features, `N = 569`, PennyLane `default.qubit`):**
+
+| Split | Model | Accuracy (%) | F1-Score | Train Time / Fold |
+|-------|-------|--------------|----------|-------------------|
+| 100% | Logistic Regression | 94.20 ± 1.59% | 0.9199 | 0.0045 s |
+| 100% | SVM (RBF Kernel) | **94.73 ± 2.40%** | **0.9265** | **0.0029 s** |
+| 100% | Random Forest | 93.85 ± 1.23% | 0.9170 | 0.1189 s |
+| 100% | XGBoost | 93.85 ± 1.85% | 0.9171 | 0.0436 s |
+| 100% | 8-Qubit PennyLane VQC (ZZ + Rot) | 92.80 ± 2.58% | 0.9008 | 5.8302 s |
+| 50% | Logistic Regression | 93.85 ± 1.74% | 0.9148 | 0.0041 s |
+| 50% | SVM (RBF Kernel) | 93.33 ± 2.94% | 0.9068 | 0.0016 s |
+| 50% | Random Forest | 92.98 ± 2.14% | 0.9032 | 0.1149 s |
+| 50% | XGBoost | **94.21 ± 1.91%** | **0.9206** | **0.0388 s** |
+| 50% | 8-Qubit PennyLane VQC (ZZ + Rot) | 92.98 ± 2.69% | 0.9004 | 4.1379 s |
+| 15% | Logistic Regression | **93.68 ± 2.58%** | **0.9155** | **0.0030 s** |
+| 15% | SVM (RBF Kernel) | 92.45 ± 3.07% | 0.8951 | 0.0010 s |
+| 15% | Random Forest | 91.92 ± 3.18% | 0.8892 | 0.1041 s |
+| 15% | XGBoost | 90.52 ± 3.46% | 0.8691 | 0.0265 s |
+| 15% | 8-Qubit PennyLane VQC (ZZ + Rot) | 90.34 ± 2.46% | 0.8649 | 2.8943 s |
+
+**UCI Cleveland Heart Disease (4 shared PCA components, `N = 303`, PennyLane `default.qubit`):**
+
+| Split | Model | Accuracy (%) | F1-Score | Train Time / Fold |
+|-------|-------|--------------|----------|-------------------|
+| 100% | Logistic Regression | **82.52 ± 8.06%** | **0.7946** | **0.0020 s** |
+| 100% | SVM (RBF Kernel) | 80.52 ± 6.93% | 0.7629 | 0.0018 s |
+| 100% | Random Forest | 78.53 ± 5.88% | 0.7315 | 0.1026 s |
+| 100% | XGBoost | 78.87 ± 4.42% | 0.7562 | 0.0380 s |
+| 100% | 4-Qubit PennyLane VQC (Angle + StronglyEntangling) | 81.53 ± 7.61% | 0.7822 | 1.3945 s |
+| 50% | Logistic Regression | **83.84 ± 5.93%** | **0.8123** | **0.0025 s** |
+| 50% | SVM (RBF Kernel) | 80.86 ± 7.37% | 0.7639 | 0.0012 s |
+| 50% | Random Forest | 79.19 ± 5.10% | 0.7526 | 0.1053 s |
+| 50% | XGBoost | 76.23 ± 5.92% | 0.7246 | 0.0338 s |
+| 50% | 4-Qubit PennyLane VQC (Angle + StronglyEntangling) | 80.54 ± 7.17% | 0.7722 | 1.3429 s |
+| 15% | Logistic Regression | 79.86 ± 9.62% | **0.7656** | 0.0021 s |
+| 15% | SVM (RBF Kernel) | **80.19 ± 5.59%** | 0.7583 | **0.0010 s** |
+| 15% | Random Forest | 80.17 ± 8.09% | 0.7526 | 0.0892 s |
+| 15% | XGBoost | 76.54 ± 7.76% | 0.7169 | 0.0263 s |
+| 15% | 4-Qubit PennyLane VQC (Angle + StronglyEntangling) | 78.55 ± 8.36% | 0.7427 | 1.2648 s |
+
+### R3 — MIT-BIH Held-Out Metrics (`evaluation_report.json`, Seed `42`)
+
+- **Per-Class Metrics (`19,826` unseen beats across `8` test records):**
+  - `Normal (0)`: Precision `0.9739`, Recall `0.9939`, F1 `0.9838`, Support `17,577`
+  - `Arrhythmia (1)`: Precision `0.9433`, Recall `0.7915`, F1 `0.8607`, Support `2,249`
+  - Overall: **Accuracy `97.09%`**, Macro-F1 `0.9223`, Weighted-F1 `0.9698`, ROC-AUC `0.9708`, CM `[[17470, 107], [469, 1780]]`
+
+| Held-Out Record | Total Beats | Normal Beats | Arrhythmia Beats | Accuracy (%) |
+|-----------------|-------------|--------------|------------------|--------------|
+| `#103` | 2,084 | 2,082 | 2 | 99.90% |
+| `#116` | 2,396 | 2,287 | 109 | 99.62% |
+| `#117` | 1,534 | 1,533 | 1 | 100.00% |
+| `#202` | 2,135 | 2,061 | 74 | 96.25% |
+| `#213` | 3,247 | 2,639 | 608 | 90.70% |
+| `#223` | 2,605 | 2,045 | 560 | 95.59% |
+| `#233` | 3,072 | 2,230 | 842 | 98.96% |
+| `#234` | 2,753 | 2,700 | 53 | 98.69% |
+
+### R5 — 17 Audited `360×800` Routes (`results/e2e_a11y_report.json`)
+
+All **17/17 routes** scored **`axeRuleScorePct = 100`**, **`overflowPx = 0`**, **`criticalOrSeriousCount = 0`**, `hasMain = true`, `hasH1 = true`:
+`/`, `/login`, `/register`, `/home`, `/doctor`, `/lab`, `/patient`, `/admin`, `/predict`, `/predict/chronic-kidney`, `/predict/breast-cancer`, `/predict/heart-disease`, `/benchmarks`, `/evidence-matrix`, `/vault`, `/history`, `/settings`.
+
+### NFR — Latency, Warm-Up, Batch-100 & Memory (`results/performance_benchmark.json`)
+
+- **Environment:** Windows 11, Python `3.14.3`, `12` CPUs, `15.67 GB` RAM · RSS: `107.5 MB` start → `354.7 MB` post warm-up → `377.6 MB` end
+- **Startup Warm-Up:** `3,282.83 ms` total (`breast_cancer_cx_01`: `1,738.74 ms`, `breast_cancer_transfinite_1`: `1,184.90 ms`, `chronic_kidney`: `45.31 ms`, `cardiac_ecg_onnx_load`: `229.26 ms`, `0` errors)
+- **Cold Unwarmed (pre-warm-up diagnostic):** Breast Cancer `cx_01` `1,868.14 ms`, CKD `1,255.42 ms`, Cardiac ECG ONNX `540.31 ms`
+- **First Production Request (post warm-up):** Breast Cancer `cx_01` `79.70 ms`, `transfinite_1` **`198.98 ms`**, CKD `69.19 ms`, Cardiac ECG ONNX `127.49 ms` (all `< 2,000 ms`)
+
+| Workload | n | Failures | p50 (ms) | p95 (ms) | Max (ms) | Throughput / Wall |
+|----------|---|----------|----------|----------|----------|-------------------|
+| Breast Cancer (`cx_01` + `transfinite_1`) | 20 | 0 | 105.16 | 213.40 | 338.52 | 8.95 req/s |
+| Chronic Kidney Disease (Cls + 4Q VQC) | 20 | 0 | 57.52 | 115.23 | 239.86 | 14.11 req/s |
+| 12-Lead ECG ONNX INT8 + 8Q VQC | 10 | 0 | 190.44 | 309.55 | 370.88 | 4.83 req/s |
+| **Batch of 100 Mixed Patients (`c=4`)** | **100** | **0** | **361.42** | **509.92** | **618.14** | **`9.7139 s` (`10.29 req/s`)** |
+
+---
+
 ## Honest Limitations & Environment Caveats (`*`)
 
 | Area | Limitation | Mitigation / Disclosure |
